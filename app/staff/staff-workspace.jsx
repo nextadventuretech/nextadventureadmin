@@ -10,6 +10,25 @@ const normalizePhone = (value) => value.trim().replace(/[\s().-]/g, "");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const phonePattern = /^\+?[0-9]{8,15}$/;
 
+const sidebarIcons = {
+  customer_service: "M3 4h2l2.5 11h11l2-8H6 M9 20h.01 M17 20h.01",
+  operations: "M3 17V7h12v10H3 M15 10h4l2 3v4h-6 M7 19h.01 M17 19h.01",
+  accounting: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M15 8h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9 M12 6v2m0 8v2",
+  settings: "M4 7h16 M4 12h16 M4 17h16 M8 5v4 M16 10v4 M10 15v4",
+  collapse: "M7 4v16 M19 12H9m4-4-4 4 4 4",
+  expand: "M7 4v16 M9 12h10m-4-4 4 4-4 4",
+  logout: "M10 5H5v14h5 M9 12h12m-4-4 4 4-4 4",
+};
+
+function SidebarIcon({ name }) {
+  return (
+    <svg className="staff-sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={sidebarIcons[name]} />
+    </svg>
+  );
+}
+
 export default function StaffWorkspace({ url, publishableKey, demo }) {
   const client = useMemo(() => url && createClient(url, publishableKey, {
     auth: { persistSession: false, detectSessionInUrl: false },
@@ -21,6 +40,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [selection, setSelection] = useState(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pendingOrder = useRef(null);
   const activeModule = selection?.moduleId;
   const activePage = selection?.page;
@@ -200,30 +220,53 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     <button type="button" disabled={busy} onClick={() => navigate(moduleId, page)}
       aria-current={activeModule === moduleId && activePage === page ? "page" : undefined}>{label}</button>
   );
+  const sidebarSummary = (id, label) => (
+    <summary title={sidebarCollapsed ? label : undefined} onClick={(event) => {
+      if (!sidebarCollapsed) return;
+      event.preventDefault();
+      event.currentTarget.parentElement.open = true;
+      setSidebarCollapsed(false);
+    }}>
+      <SidebarIcon name={id} /><span className="staff-sidebar-label">{label}</span>
+    </summary>
+  );
 
   return (
-    <main className="staff staff-workspace">
+    <main className={`staff staff-workspace${sidebarCollapsed ? " staff-workspace-collapsed" : ""}`}>
       <aside className="staff-sidebar">
         <header>
-          <span className="staff-sidebar-brand">NEXA</span>
-          <p>{profile.email}{owner && <><br />Chủ/Admin</>}</p>
+          <span className="staff-sidebar-mark" aria-hidden="true">N</span>
+          <div className="staff-sidebar-brand staff-sidebar-label">NEXA</div>
         </header>
-        <nav aria-label="Các module được cấp">
+        <nav id="staff-sidebar-nav" aria-label="Các module được cấp">
           {profile.modules.map((id) => (
-            <details key={id} open={activeModule === id ? true : undefined}>
-              <summary>{modules[id].name}</summary>
+            <details key={id} open={activeModule === id ? true : undefined}
+              data-active={activeModule === id ? "true" : undefined}>
+              {sidebarSummary(id, modules[id].name)}
               {modules[id].canCreate && navButton(id, "create", "Tạo đơn")}
               {navButton(id, "orders", modules[id].orderPage)}
             </details>
           ))}
           {owner && (
-            <details open={activePage === "accounts" ? true : undefined}>
-              <summary>Cài đặt</summary>
+            <details open={activePage === "accounts" ? true : undefined}
+              data-active={activePage === "accounts" ? "true" : undefined}>
+              {sidebarSummary("settings", "Cài đặt")}
               {navButton(null, "accounts", "Quản lý tài khoản")}
             </details>
           )}
         </nav>
-        <button className="staff-sidebar-logout" type="button" onClick={logout} disabled={busy}>Đăng xuất</button>
+        <footer className="staff-sidebar-footer">
+          <button type="button" aria-expanded={!sidebarCollapsed} aria-controls="staff-sidebar-nav"
+            aria-label={sidebarCollapsed ? "Mở rộng menu" : "Thu gọn menu"}
+            title={sidebarCollapsed ? "Mở rộng menu" : undefined}
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>
+            <SidebarIcon name={sidebarCollapsed ? "expand" : "collapse"} />
+            <span className="staff-sidebar-label">{sidebarCollapsed ? "Mở rộng" : "Thu gọn"}</span>
+          </button>
+          <button type="button" onClick={logout} disabled={busy} title={sidebarCollapsed ? "Đăng xuất" : undefined}>
+            <SidebarIcon name="logout" /><span className="staff-sidebar-label">Đăng xuất</span>
+          </button>
+        </footer>
       </aside>
       <section className="staff-content">
         <h1>{title}</h1>
