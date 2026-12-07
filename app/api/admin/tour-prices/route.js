@@ -3,21 +3,52 @@ import { adminCookie, adminCredentials, validAdminSession } from "../../../admin
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
 
-export async function POST(request) {
+async function ownerPricingClient(request) {
   const origin = URL.parse(request.headers.get("origin") ?? "");
-  if (!origin || origin.host !== request.headers.get("host")
-    || request.headers.get("sec-fetch-site") === "cross-site") {
+  if (request.method !== "GET" && (!origin || origin.host !== request.headers.get("host")
+    || request.headers.get("sec-fetch-site") === "cross-site")) {
     return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   }
   const admin = validAdminSession(request.cookies.get(adminCookie)?.value, adminCredentials());
   if (!admin && !(await canOpenOwnerWorkspace(request.cookies.get(ownerWorkspaceCookie)?.value))) {
-    return reply({ error: "Chỉ Chủ/Admin được xác nhận bảng giá." }, 403);
+    return reply({ error: "Chỉ Chủ/Admin được quản lý bảng giá." }, 403);
   }
+  const url = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");
+  const key = process.env.NEXA_SUPABASE_SERVICE_KEY;
+  if (url?.protocol !== "https:" || !key) return reply({ error: "Chưa cấu hình Supabase." }, 503);
+  return createClient(url.origin, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
 
+const validTour = (tour) => typeof tour === "string" && tour === tour.trim() && tour.length > 0 && tour.length <= 120;
+
+export async function GET(request) {
+  const client = await ownerPricingClient(request);
+  if (client instanceof Response) return client;
+  const tour = request.nextUrl.searchParams.get("tour");
+  if (!validTour(tour)) return reply({ error: "Kiểm tra tên cung." }, 400);
+  const { data, error } = await client.from("nexa_retired_tour_services").select("service").eq("tour", tour);
+  return error ? reply({ error: "Chưa tải được trạng thái gói." }, 503) : reply(data.map((row) => row.service));
+}
+
+export async function DELETE(request) {
+  const client = await ownerPricingClient(request);
+  if (client instanceof Response) return client;
+  const { tour, service } = await request.json().catch(() => null) ?? {};
+  if (!validTour(tour) || typeof service !== "string" || (!["base", "one", "round"].includes(service)
+    && !(service.startsWith("custom:") && service.slice(7).trim() && service.length <= 87))) {
+    return reply({ error: "Kiểm tra tên cung và gói dịch vụ." }, 400);
+  }
+  const { error } = await client.rpc("nexa_retire_tour_service", { p_tour: tour, p_service: service });
+  return error ? reply({ error: "Chưa xóa được gói dịch vụ." }, 503) : reply({ retired: true });
+}
+
+export async function POST(request) {
+  const client = await ownerPricingClient(request);
+  if (client instanceof Response) return client;
   const row = await request.json().catch(() => null);
   const { tour, effective_from, base, one, round, extra = {} } = row ?? {};
   const validAmount = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 999999999999;
-  if (typeof tour !== "string" || tour !== tour.trim() || !tour || tour.length > 120
+  if (!validTour(tour)
     || typeof effective_from !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(effective_from)
     || ![base, one, round].every(validAmount) || !extra || typeof extra !== "object" || Array.isArray(extra)
     || Object.keys(extra).length > 30
@@ -26,10 +57,6 @@ export async function POST(request) {
     return reply({ error: "Kiểm tra tên cung, ngày áp dụng và giá dịch vụ." }, 400);
   }
 
-  const url = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");
-  const key = process.env.NEXA_SUPABASE_SERVICE_KEY;
-  if (url?.protocol !== "https:" || !key) return reply({ error: "Chưa cấu hình Supabase." }, 503);
-  const client = createClient(url.origin, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { error } = await client.from("nexa_tour_prices")
     .upsert({ tour, effective_from, base, one, round, extra }, { onConflict: "tour,effective_from" });
   return error ? reply({ error: "Chưa xác nhận được bảng giá trên Supabase. Hãy thử lại." }, 503) : reply({ confirmed: true });

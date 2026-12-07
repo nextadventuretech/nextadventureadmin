@@ -40,6 +40,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [orders, setOrders] = useState([]);
   const [guests, setGuests] = useState([emptyGuest]);
   const [tourPrices, setTourPrices] = useState([]);
+  const [retiredServices, setRetiredServices] = useState([]);
   const [tour, setTour] = useState("");
   const [departureDate, setDepartureDate] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,8 +57,13 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   );
   const extraServices = departureDate ? Object.keys(confirmedPrice?.extra ?? {})
     : [...new Set(tourPrices.filter((entry) => entry.tour === tour).flatMap((entry) => Object.keys(entry.extra ?? {})))];
-  const availableServices = [...tourServices, ...extraServices.map((id) => [id, id.slice(7)])];
-  const serviceAmount = (id) => id.startsWith("custom:") ? confirmedPrice?.extra?.[id] : confirmedPrice?.[id];
+  const retiredForTour = new Set(retiredServices.filter((entry) => entry.tour === tour).map((entry) => entry.service));
+  const availableServices = [...tourServices, ...extraServices.map((id) => [id, id.slice(7)])]
+    .filter(([id]) => !retiredForTour.has(id));
+  const serviceAmount = (id) => {
+    if (retiredForTour.has(id)) return undefined;
+    return id.startsWith("custom:") ? confirmedPrice?.extra?.[id] : confirmedPrice?.[id];
+  };
   const allGuestsPriced = Boolean(confirmedPrice) && guests.every((guest) => serviceAmount(guest.service) != null);
   const getToken = useCallback(async () => {
     const { data } = await client.auth.getSession();
@@ -98,18 +104,27 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     }
   }
 
-  async function refreshTourPrices() {
-    setTourPrices([]);
+  async function readCatalog(query) {
     const rows = [];
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await client.from("nexa_tour_prices").select("tour,effective_from,base,one,round,extra")
-        .order("effective_from", { ascending: false }).order("tour").range(offset, offset + pageSize - 1);
+      const { data, error } = await query().range(offset, offset + pageSize - 1);
       if (error) throw error;
       rows.push(...data);
       if (data.length < pageSize) break;
     }
-    setTourPrices(rows);
+    return rows;
+  }
+
+  async function refreshTourPrices() {
+    setTourPrices([]);
+    const [prices, retired] = await Promise.all([
+      readCatalog(() => client.from("nexa_tour_prices").select("tour,effective_from,base,one,round,extra")
+        .order("effective_from", { ascending: false }).order("tour")),
+      readCatalog(() => client.from("nexa_retired_tour_services").select("tour,service").order("tour").order("service")),
+    ]);
+    setRetiredServices(retired);
+    setTourPrices(prices);
   }
 
   async function login(event) {
@@ -171,6 +186,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       setOrders([]);
       setGuests([emptyGuest]);
       setTourPrices([]);
+      setRetiredServices([]);
       setTour("");
       setDepartureDate("");
       setNotice("");
@@ -225,7 +241,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       });
       if (failure) {
         if (failure.code === "P0010") {
-          setError("Bảng giá đã thay đổi. Hãy kiểm tra lại giá trước khi lưu đơn.");
+          setError("Giá hoặc gói dịch vụ đã thay đổi. Hãy kiểm tra lại trước khi lưu đơn.");
           await refreshTourPrices().catch(() => setError("Chưa tải lại được giá. Hãy mở lại Tạo đơn."));
           return;
         }
@@ -367,6 +383,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
               ))}
               {!tourPrices.length && !busy && <p>Chưa có bảng giá được xác nhận.</p>}
               {tour && departureDate && !confirmedPrice && !busy && <p>Chưa có giá áp dụng cho ngày khởi hành này.</p>}
+              {tour && departureDate && confirmedPrice && !availableServices.length && <p>Cung này không còn gói dịch vụ để chọn.</p>}
               <div className="staff-actions">
                 <button type="button" disabled={guests.length >= 100} onClick={() => setGuests((previous) => [...previous, emptyGuest])}>Thêm khách</button>
                 <button className="staff-primary" disabled={!allGuestsPriced}>{busy ? "Đang xử lý…" : "Lưu đơn"}</button>

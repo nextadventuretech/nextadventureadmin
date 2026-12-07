@@ -41,7 +41,8 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
    `supabase/002_operations.sql`, `supabase/004_staff_create_order.sql` và
    `supabase/005_staff_account_management.sql` và
    `supabase/006_staff_modules.sql`, `supabase/007_confirmed_tour_prices.sql` và
-   `supabase/008_custom_tour_services.sql`. Bỏ qua các migration đã áp dụng.
+   `supabase/008_custom_tour_services.sql`, rồi `supabase/009_retired_tour_services.sql`.
+   Bỏ qua các migration đã áp dụng.
 2. Đặt `NEXA_SUPABASE_URL` và `NEXA_SUPABASE_PUBLISHABLE_KEY` (khóa
    `sb_publishable_...`) trong `.env.local` hoặc môi trường staging. Dùng
    `.env.example` làm mẫu. Khởi động lại ứng dụng sau khi đổi cấu hình.
@@ -61,6 +62,8 @@ Trong **Cung đường → Danh sách Cung**, Chủ/Admin chọn cung rồi bấ
 dòng cần đưa lên Supabase. Cổng nhân viên hiển thị các cung đã có giá xác nhận.
 Trong chi tiết cung, nhập tên để thêm gói dịch vụ. Dùng **Sửa giá** để nhập
 giá gói cho bảng giá đã có, lưu lại và xác nhận để nhân viên chọn được gói.
+Nút **Xóa** ngừng cho phép đặt gói đó cho riêng cung đã chọn ngay trên
+Supabase. Các đơn đã lưu và giá lịch sử được giữ nguyên.
 Khi tạo đơn, mỗi khách có thể chọn Chân núi, Một chiều hoặc Hai chiều. Giá lấy
 từ bảng giá xác nhận gần nhất có ngày áp dụng không sau ngày khởi hành.
 

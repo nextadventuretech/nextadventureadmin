@@ -48,6 +48,7 @@ const mapFields = [
   "guideAssignments",
   "points",
   "routeServices",
+  "retiredRouteServices",
   "documents",
   "templates",
   "customerProfiles",
@@ -89,6 +90,7 @@ function normalizeWorkspace(state) {
     guideAssignments: {},
     points: {},
     routeServices: {},
+    retiredRouteServices: {},
     documents: {},
     templates: { contract: "", waiver: "" },
     customerProfiles: {},
@@ -347,6 +349,20 @@ const servicePrices = [["base", "Chân núi", "pb"], ["one", "Một chiều", "p
 const serviceLabel = (key) => servicePrices.find(([id]) => id === key)?.[1]
   ?? (key?.startsWith("custom:") ? key.slice(7) : key);
 const customServices = (route) => Object.hasOwn(db.routeServices, route) ? db.routeServices[route] : [];
+const retiredServices = (route) => Object.hasOwn(db.retiredRouteServices, route) ? db.retiredRouteServices[route] : [];
+const activeServices = (route, entries) => entries.filter(([id]) => !retiredServices(route).includes(id));
+
+async function loadRetiredServices(route) {
+  const response = await fetch("/api/admin/tour-prices?tour=" + encodeURIComponent(route));
+  if (!response.ok) throw new Error("Could not load services");
+  const retired = await response.json();
+  const changed = JSON.stringify(retired) !== JSON.stringify(retiredServices(route));
+  if (changed) {
+    db.retiredRouteServices = { ...db.retiredRouteServices, [route]: retired };
+    save();
+  }
+  return changed;
+}
 
 function routeCatalog() {
   $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="newRoute">
@@ -379,20 +395,23 @@ function openRoutePricing(name) {
   editPriceDate = "";
   render();
   $("routePricingTitle")?.focus();
+  loadRetiredServices(name).then((changed) => {
+    if (changed && page === "Danh sách Cung" && priceRoute === name) render();
+  }).catch(() => {});
 }
 
 function priceList() {
   const extra = customServices(priceRoute);
-  const packages = [...servicePrices, ...extra.map((name, index) => [`custom:${name}`, name, `extra-price-${index}`])];
+  const packages = activeServices(priceRoute, [...servicePrices, ...extra.map((name, index) => [`custom:${name}`, name, `extra-price-${index}`])]);
   const existing = db.prices.find((entry) => entry.name === priceRoute && entry.from === editPriceDate);
   $("main").insertAdjacentHTML("beforeend", `<div class="panel">
     <button type="button" class="alt" onclick="go('Danh sách Cung')">Quay lại danh sách cung</button>
     <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${esc(priceRoute)}</h3>
-    ${extra.length ? `<ul aria-label="Gói dịch vụ bổ sung">
-      ${extra.map((name) => `<li>${esc(name)}
-        <button type="button" class="alt" data-remove-service="${esc(name)}"
-          aria-label="Xóa gói ${esc(name)}">Xóa</button></li>`).join("")}
-    </ul>` : ""}
+    ${packages.length ? `<ul aria-label="Gói dịch vụ">
+      ${packages.map(([key, label]) => `<li>${esc(label)}
+        <button type="button" class="alt" data-remove-service="${esc(key)}"
+          aria-label="Xóa gói ${esc(label)}">Xóa</button></li>`).join("")}
+    </ul>` : "<p>Cung này chưa có gói đang sử dụng.</p>"}
     <form id="serviceForm">
       <label for="serviceName">Tên gói dịch vụ mới</label>
       <input id="serviceName" maxlength="80" required>
@@ -437,19 +456,31 @@ function priceList() {
   $("priceForm").addEventListener("submit", addPrice);
 }
 
-function removeRouteService(name) {
-  if (!isOwner() || page !== "Danh sách Cung" || !customServices(priceRoute).includes(name)) return;
-  const key = `custom:${name}`;
-  const affected = db.prices.filter((entry) => entry.name === priceRoute && Object.hasOwn(entry.extra ?? {}, key));
-  if (!confirm(`Xóa gói “${name}” khỏi cung “${priceRoute}”? Các đơn đã lưu vẫn giữ nguyên.`
-    + (affected.length ? " Cần xác nhận lại các bảng giá có gói này để cập nhật cho nhân viên." : ""))) return;
-  db.routeServices[priceRoute] = customServices(priceRoute).filter((service) => service !== name);
-  for (const entry of affected) delete entry.extra[key];
-  editPriceDate = "";
-  save();
-  render();
-  $("routePricingTitle").insertAdjacentHTML("afterend", `<p role="status">Đã xóa gói ${esc(name)}.
-    ${affected.length ? `Xác nhận lại bảng giá có ngày áp dụng ${esc(affected.map((entry) => entry.from).join(", "))} để cập nhật trên Supabase.` : ""}</p>`);
+async function removeRouteService(button) {
+  if (!isOwner() || page !== "Danh sách Cung" || button.disabled) return;
+  const tour = priceRoute;
+  const service = button.dataset.removeService;
+  if (!servicePrices.some(([id]) => id === service) && !customServices(tour).some((name) => `custom:${name}` === service)) return;
+  const label = serviceLabel(service);
+  if (!confirm(`Xóa gói “${label}” khỏi cung “${tour}”? Các đơn đã lưu vẫn giữ nguyên.`)) return;
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/admin/tour-prices", {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tour, service }),
+    });
+    if (!response.ok) throw new Error("Retirement failed");
+    db.retiredRouteServices = { ...db.retiredRouteServices, [tour]: [...new Set([...retiredServices(tour), service])] };
+    save();
+    if (page === "Danh sách Cung" && priceRoute === tour) {
+      render();
+      $("routePricingTitle").insertAdjacentHTML("afterend", `<p role="status">Đã xóa gói ${esc(label)} khỏi lựa chọn tạo đơn mới.</p>`);
+    }
+  } catch {
+    alert("Chưa xóa được gói dịch vụ trên Supabase. Hãy thử lại.");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function confirmPrice(button) {
@@ -480,18 +511,24 @@ function addPrice(event) {
   const name = priceRoute;
   const from = $("pf").value;
   if (!db.routes.includes(name) || !from) return alert("Chọn cung và ngày áp dụng.");
-  const amounts = servicePrices.map(([, , id]) => parseMoney($(id).value));
-  if (amounts.some((amount, index) => !$(servicePrices[index][2]).value.trim()
-    || !Number.isSafeInteger(amount) || amount < 0)) return alert("Nhập giá hợp lệ cho cả ba dịch vụ.");
   const index = db.prices.findIndex((entry) => entry.name === name && entry.from === from);
   if (index !== -1 && from !== editPriceDate) {
     return alert("Cung này đã có bảng giá cho ngày áp dụng đó.");
   }
+  const previous = index === -1 ? undefined : db.prices[index];
+  const amounts = servicePrices.map(([key, , id]) => $(id) ? parseMoney($(id).value) : previous?.[key] ?? 0);
+  if (amounts.some((amount, index) => ($(servicePrices[index][2]) && !$(servicePrices[index][2]).value.trim())
+    || !Number.isSafeInteger(amount) || amount < 0 || amount > 999999999999)) return alert("Nhập giá hợp lệ cho các dịch vụ.");
   const [base, one, round] = amounts;
-  const extra = {};
+  const extra = { ...previous?.extra };
   for (const [i, label] of customServices(name).entries()) {
-    const value = $(`extra-price-${i}`).value.trim();
-    if (!value) continue;
+    const field = $(`extra-price-${i}`);
+    if (!field) continue;
+    const value = field.value.trim();
+    if (!value) {
+      delete extra[`custom:${label}`];
+      continue;
+    }
     const amount = parseMoney(value);
     if (!Number.isSafeInteger(amount) || amount < 0 || amount > 999999999999) return alert("Kiểm tra giá gói " + label);
     extra[`custom:${label}`] = amount;
@@ -557,15 +594,17 @@ function change(i, k, v) {
   calc();
 }
 function reprice() {
-  const entries = [...servicePrices, ...customServices($("tour").value).map((name) => [`custom:${name}`, name])];
+  const tour = $("tour").value;
+  const entries = activeServices(tour, [...servicePrices, ...customServices(tour).map((name) => [`custom:${name}`, name])]);
   draft.rows.forEach((guest, index) => {
-    if (!entries.some(([key]) => key === guest.service)) guest.service = "one";
+    if (!entries.some(([key]) => key === guest.service)) guest.service = entries[0]?.[0] ?? "";
     $("service" + index).innerHTML = entries.map(([key, label]) =>
       `<option value="${esc(key)}" ${guest.service === key ? "selected" : ""}>${esc(label)}</option>`).join("");
   });
   calc();
 }
 function price(g) {
+  if (!g.service || retiredServices($("tour").value).includes(g.service)) return null;
   let p = db.prices
     .filter((p) => p.name === $("tour").value && p.from <= $("date").value)
     .sort((a, b) => b.from.localeCompare(a.from))[0];
@@ -2138,7 +2177,7 @@ async function cloudPush() {
 
 $("main").addEventListener("click", (event) => {
   const removeService = event.target.closest("[data-remove-service]");
-  if (removeService) removeRouteService(removeService.dataset.removeService);
+  if (removeService) removeRouteService(removeService);
   const editPrice = event.target.closest("[data-edit-price]");
   if (editPrice && isOwner() && page === "Danh sách Cung") {
     editPriceDate = editPrice.dataset.editPrice;
