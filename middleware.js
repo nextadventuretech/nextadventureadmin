@@ -4,7 +4,7 @@ import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "./app/owner-workspa
 
 const ownerWorkspacePaths = new Set([
   "/", "/workspace.html", "/workspace.css", "/workspace.js", "/workspace-xlsx.js",
-  "/admin/accounts", "/api/guest-links",
+  "/admin/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
 
 export async function middleware(request) {

@@ -5,11 +5,11 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import AccountManager from "../admin/accounts/account-manager";
 import { accountModules, modules } from "./roles";
 
-const emptyGuest = { name: "", phone: "", price: "" };
+const emptyGuest = { name: "", phone: "", service: "one" };
+const tourServices = [["base", "Chân núi"], ["one", "Một chiều"], ["round", "Hai chiều"]];
 const normalizePhone = (value) => value.trim().replace(/[\s().-]/g, "");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const priceFormatter = new Intl.NumberFormat("vi-VN", { useGrouping: true });
-const pricePattern = "(?:[0-9]{1,12}|[0-9]{1,3}(?:[.][0-9]{3}){1,3})";
 const phonePattern = /^\+?[0-9]{8,15}$/;
 
 const sidebarIcons = {
@@ -39,6 +39,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [ownerWorkspaceOpen, setOwnerWorkspaceOpen] = useState(false);
   const [orders, setOrders] = useState([]);
   const [guests, setGuests] = useState([emptyGuest]);
+  const [tourPrices, setTourPrices] = useState([]);
+  const [tour, setTour] = useState("");
+  const [departureDate, setDepartureDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -48,6 +51,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const activeModule = selection?.moduleId;
   const activePage = selection?.page;
   const module = modules[activeModule];
+  const confirmedPrice = departureDate && tourPrices.find(
+    (entry) => entry.tour === tour && entry.effective_from <= departureDate,
+  );
   const getToken = useCallback(async () => {
     const { data } = await client.auth.getSession();
     return data.session?.access_token;
@@ -73,16 +79,32 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setSelection({ moduleId, page });
     setError("");
     setNotice("");
-    if (page !== "orders") return;
-    setOrders([]);
+    if (page !== "orders" && page !== "create") return;
+    if (page === "orders") setOrders([]);
     setBusy(true);
     try {
-      await refreshOrders(profile, moduleId);
+      if (page === "create") await refreshTourPrices();
+      else await refreshOrders(profile, moduleId);
     } catch {
-      setError("Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
+      setError(page === "create" ? "Chưa tải được bảng giá. Hãy mở lại Tạo đơn."
+        : "Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function refreshTourPrices() {
+    setTourPrices([]);
+    const rows = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await client.from("nexa_tour_prices").select("tour,effective_from,base,one,round")
+        .order("effective_from", { ascending: false }).order("tour").range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < pageSize) break;
+    }
+    setTourPrices(rows);
   }
 
   async function login(event) {
@@ -143,6 +165,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       setProfile(null);
       setOrders([]);
       setGuests([emptyGuest]);
+      setTourPrices([]);
+      setTour("");
+      setDepartureDate("");
       setNotice("");
       setSelection(null);
       pendingOrder.current = null;
@@ -160,19 +185,20 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function createOrder(event) {
     event.preventDefault();
-    if (busy || activePage !== "create" || !module?.canCreate) return;
+    if (busy || activePage !== "create" || !module?.canCreate || !confirmedPrice) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const details = {
-      p_tour: fields.get("tour").trim(),
-      p_date: fields.get("date"),
+      p_tour: tour,
+      p_date: departureDate,
       p_name: fields.get("name").trim(),
       p_phone: normalizePhone(fields.get("phone")),
       p_source: fields.get("source").trim(),
       p_guests: guests.map((guest, index) => ({
         name: guest.name.trim() || (index === 0 ? fields.get("name").trim() : ""),
         phone: normalizePhone(guest.phone) || (index === 0 && !guest.name.trim() ? normalizePhone(fields.get("phone")) : ""),
-        price: Number(guest.price.replaceAll(".", "")),
+        service: guest.service,
+        price: Number(confirmedPrice[guest.service]),
       })),
     };
     if (!details.p_tour || !details.p_name || !phonePattern.test(details.p_phone)
@@ -188,17 +214,24 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setError("");
     setNotice("");
     try {
-      const { data: id, error: failure } = await client.rpc("nexa_create_order", {
+      const { data: id, error: failure } = await client.rpc("nexa_book_priced_order", {
         p_order_id: pendingOrder.current.id,
         ...details,
       });
       if (failure) {
+        if (failure.code === "P0010") {
+          setError("Bảng giá đã thay đổi. Hãy kiểm tra lại giá trước khi lưu đơn.");
+          await refreshTourPrices().catch(() => setError("Chưa tải lại được giá. Hãy mở lại Tạo đơn."));
+          return;
+        }
         setError(failure.code === "42501" ? "Tài khoản hiện không có quyền tạo đơn." : "Chưa xác nhận lưu được đơn. Hãy thử lại với cùng thông tin.");
         return;
       }
       pendingOrder.current = null;
       form.reset();
       setGuests([emptyGuest]);
+      setTour("");
+      setDepartureDate("");
       setNotice(`Đã lưu đơn ${id}.`);
       setSelection({ moduleId: activeModule, page: "orders" });
       setOrders([]);
@@ -302,8 +335,13 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
               <div className="staff-grid">
                 <label>Người đại diện<input name="name" maxLength={120} required /></label>
                 <label>Điện thoại đại diện<input name="phone" type="tel" maxLength={30} required /></label>
-                <label>Cung / tour<input name="tour" maxLength={120} required /></label>
-                <label>Ngày khởi hành<input name="date" type="date" required /></label>
+                <label>Cung / tour<select name="tour" value={tour} required onChange={(event) => setTour(event.target.value)}>
+                  <option value="">Chọn cung</option>
+                  {[...new Set(tourPrices.map((entry) => entry.tour))].sort((a, b) => a.localeCompare(b, "vi"))
+                    .map((name) => <option key={name}>{name}</option>)}
+                </select></label>
+                <label>Ngày khởi hành<input name="date" type="date" value={departureDate}
+                  onChange={(event) => setDepartureDate(event.target.value)} required /></label>
                 <label>Nguồn khách<input name="source" maxLength={120} /></label>
               </div>
               {guests.map((guest, index) => (
@@ -312,20 +350,19 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                   <div className="staff-grid">
                     <label>Họ tên<input value={guest.name} onChange={(event) => updateGuest(index, "name", event.target.value)} placeholder={index === 0 ? "Mặc định là người đại diện" : undefined} maxLength={120} required={index > 0} /></label>
                     <label>Điện thoại<input value={guest.phone} onChange={(event) => updateGuest(index, "phone", event.target.value)} type="tel" maxLength={30} /></label>
-                    <label>Giá (VNĐ)<input value={guest.price} type="text" inputMode="numeric" pattern={pricePattern} required
-                      onChange={(event) => updateGuest(index, "price", event.target.value)}
-                      onBlur={(event) => {
-                        if (event.target.value && event.target.validity.valid) {
-                          updateGuest(index, "price", priceFormatter.format(Number(event.target.value.replaceAll(".", ""))));
-                        }
-                      }} /></label>
+                    <label>Dịch vụ<select value={guest.service} onChange={(event) => updateGuest(index, "service", event.target.value)}>
+                      {tourServices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                    </select></label>
+                    <label>Giá (VNĐ)<input value={confirmedPrice ? priceFormatter.format(confirmedPrice[guest.service]) : ""} readOnly /></label>
                   </div>
                   {index > 0 && <button type="button" onClick={() => setGuests((previous) => previous.filter((_, position) => index !== position))}>Xóa khách {index + 1}</button>}
                 </fieldset>
               ))}
+              {!tourPrices.length && !busy && <p>Chưa có bảng giá được xác nhận.</p>}
+              {tour && departureDate && !confirmedPrice && !busy && <p>Chưa có giá áp dụng cho ngày khởi hành này.</p>}
               <div className="staff-actions">
                 <button type="button" disabled={guests.length >= 100} onClick={() => setGuests((previous) => [...previous, emptyGuest])}>Thêm khách</button>
-                <button className="staff-primary">{busy ? "Đang lưu…" : "Lưu đơn"}</button>
+                <button className="staff-primary" disabled={!confirmedPrice}>{busy ? "Đang xử lý…" : "Lưu đơn"}</button>
               </div>
             </fieldset>
           </form>

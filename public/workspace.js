@@ -385,12 +385,37 @@ function priceList() {
       </div>
       <p><button type="submit">Lưu bảng giá</button> <button type="button" class="alt" onclick="go('Danh sách Cung')">Danh sách Cung</button></p>
     </form>
-    <div class="scroll"><table><tr><th>Cung</th><th>Từ ngày</th>${servicePrices.map(([, label]) => `<th>${label}</th>`).join("")}</tr>
-      ${db.prices.map((entry) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.from)}</td>
-        ${servicePrices.map(([key]) => `<td>${money(entry[key])}</td>`).join("")}</tr>`).join("")}
+    <div class="scroll"><table><tr><th>Cung</th><th>Từ ngày</th>${servicePrices.map(([, label]) => `<th>${label}</th>`).join("")}<th>Xác nhận</th></tr>
+      ${db.prices.map((entry, index) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.from)}</td>
+        ${servicePrices.map(([key]) => `<td>${money(entry[key])}</td>`).join("")}
+        <td><button type="button" class="alt" data-confirm-price="${index}">Xác nhận bảng giá</button>
+          <span role="status"></span></td></tr>`).join("")}
     </table></div>
   </div>`);
   $("priceForm").addEventListener("submit", addPrice);
+}
+
+async function confirmPrice(button) {
+  if (!isOwner() || button.disabled) return;
+  const entry = db.prices[Number(button.dataset.confirmPrice)];
+  if (!entry) return;
+  const status = button.nextElementSibling;
+  button.disabled = true;
+  status.textContent = "Đang xác nhận…";
+  try {
+    const response = await fetch("/api/admin/tour-prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tour: entry.name, effective_from: entry.from,
+        base: entry.base, one: entry.one, round: entry.round }),
+    });
+    if (!response.ok) throw new Error("Publication failed");
+    status.textContent = "Đã xác nhận trên Supabase";
+  } catch {
+    status.textContent = "Chưa xác nhận được. Hãy thử lại.";
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function addPrice(event) {
@@ -2048,6 +2073,8 @@ async function cloudPush() {
 }
 
 $("main").addEventListener("click", (event) => {
+  const priceConfirmation = event.target.closest("[data-confirm-price]");
+  if (priceConfirmation) confirmPrice(priceConfirmation);
   const route = event.target.closest("[data-price-route]");
   if (route && allowed().includes("Bảng giá")) openRoutePricing(route.dataset.priceRoute);
   const button = event.target.closest("button[data-guest-form-order]");

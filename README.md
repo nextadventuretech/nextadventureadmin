@@ -40,7 +40,9 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
 1. Trên project Supabase thử nghiệm, áp dụng theo thứ tự
    `supabase/002_operations.sql`, `supabase/004_staff_create_order.sql` và
    `supabase/005_staff_account_management.sql` và
-   `supabase/006_staff_modules.sql`. Bỏ qua các migration đã áp dụng.
+   `supabase/006_staff_modules.sql`, rồi `supabase/007_confirmed_tour_prices.sql`.
+   Bỏ qua các migration đã áp dụng. Áp dụng migration 007 trước khi triển khai
+   phiên bản yêu cầu bảng giá đã xác nhận.
 2. Đặt `NEXA_SUPABASE_URL` và `NEXA_SUPABASE_PUBLISHABLE_KEY` (khóa
    `sb_publishable_...`) trong `.env.local` hoặc môi trường staging. Dùng
    `.env.example` làm mẫu. Khởi động lại ứng dụng sau khi đổi cấu hình.
@@ -55,6 +57,11 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
    và có thể tạo đơn. Kế toán xem số khách và giá trị đơn. Chủ/Admin có toàn bộ
    module và có thể thay đổi module được cấp cho từng tài khoản. Thay đổi quyền
    được thực thi trong cơ sở dữ liệu ngay khi lưu, giao diện cập nhật khi đăng nhập lại.
+
+Trong **Cung đường → Bảng giá**, Chủ/Admin bấm **Xác nhận bảng giá** ở mỗi
+dòng cần đưa lên Supabase. Cổng nhân viên hiển thị các cung đã có giá xác nhận.
+Khi tạo đơn, mỗi khách có thể chọn Chân núi, Một chiều hoặc Hai chiều. Giá lấy
+từ bảng giá xác nhận gần nhất có ngày áp dụng không sau ngày khởi hành.
 
 Cổng nhân viên hiển thị tối đa 20 đơn gần đây theo phạm vi của vai trò. Phiên đăng nhập
 được giữ trong tab và cần đăng nhập lại sau khi tải lại trang. Mỗi đơn được lưu
