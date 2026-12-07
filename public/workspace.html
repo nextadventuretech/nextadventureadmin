@@ -4,13 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NEXA Management</title>
-    <link rel="stylesheet" href="./workspace.css?v=nexa-original-workspace" />
+    <link rel="stylesheet" href="./workspace.css?v=nexa-light-menu" />
   </head>
   <body>
     <aside>
-      <h1>NEXA</h1>
-      <p>Quản lý tour · V5</p>
-      <div class="sidebar-role"><label style="color: white">Vai trò mô phỏng</label
+      <header class="workspace-brand"><span class="workspace-brand-mark" aria-hidden="true">N</span><h1>NEXA</h1></header>
+      <div class="sidebar-role"><label for="role">Vai trò mô phỏng</label
       ><select id="role" onchange="switchRole(this.value)">
         <option>Chủ/Admin</option>
         <option>CSKH</option>
@@ -20,13 +19,13 @@
       <nav id="nav" aria-label="Quản trị"></nav>
       <p>Bản thử nghiệm · chỉ nhập dữ liệu giả</p>
       <form class="admin-logout" action="/api/admin/session" method="post" target="_top">
-        <button class="alt" type="button" id="sidebar-toggle" aria-controls="nav" aria-expanded="true" onclick="toggleSidebar()"><span aria-hidden="true">⇤</span> <span class="nav-label">Thu gọn</span></button>
+        <button class="alt" type="button" id="sidebar-toggle" aria-controls="nav" aria-expanded="true" title="Thu gọn" onclick="toggleSidebar()"><span aria-hidden="true">⇤</span> <span class="nav-label">Thu gọn</span></button>
         <button class="alt" name="intent" value="logout" title="Đăng xuất"><span aria-hidden="true">↪</span> <span class="nav-label">Đăng xuất</span></button>
       </form>
     </aside>
     <main id="main"></main>
     <dialog id="dlg"></dialog>
     <script src="./workspace-xlsx.js?v=4.1.1"></script>
-    <script src="./workspace.js?v=nexa-original-workspace"></script>
+    <script src="./workspace.js?v=nexa-light-menu"></script>
   </body>
 </html>

@@ -141,8 +141,12 @@ const navGroups = {
 };
 
 const navIcons = {
-  "Tổng quan": "◴", "Quản lý đơn hàng": "▤", "Khách hàng": "♙",
-  "Cung đường": "◇", "Tài chính": "₫", "Cài đặt": "⚙",
+  "Tổng quan": "M11 3a9 9 0 1 0 10 10H11z M14 3v7h7a9 9 0 0 0-7-7z",
+  "Quản lý đơn hàng": "M7 3h10a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 8h6m-6 4h6m-6 4h4",
+  "Khách hàng": "M5 4h14v16H5z M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M8 17a4 4 0 0 1 8 0",
+  "Cung đường": "M3 19 9 7l4 7 2-4 6 9z M16 5h.01",
+  "Tài chính": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M15 8h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9 M12 6v2m0 8v2",
+  "Cài đặt": "M4 7h16 M4 12h16 M4 17h16 M8 5v4 M16 10v4 M10 15v4",
 };
 
 function toggleSidebar() {
@@ -150,6 +154,7 @@ function toggleSidebar() {
   const toggle = $("sidebar-toggle");
   toggle.setAttribute("aria-expanded", String(!compact));
   toggle.querySelector(".nav-label").textContent = compact ? "Mở rộng menu" : "Thu gọn";
+  toggle.title = toggle.querySelector(".nav-label").textContent;
   toggle.firstElementChild.textContent = compact ? "⇥" : "⇤";
 }
 
@@ -165,7 +170,8 @@ function renderNavigation() {
   const nav = $("nav");
   const pages = allowed();
   const label = (name) => navIcons[name]
-    ? `<span class="nav-icon" aria-hidden="true">${navIcons[name]}</span><span class="nav-label">${name}</span>`
+    ? `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${navIcons[name]}"/></svg><span class="nav-label">${name}</span>`
     : name;
   const openGroups = new Set(Array.from(nav.querySelectorAll("details[open]"), (group) => group.dataset.navGroup));
   const button = (target) => `<button type="button" ${target === page ? 'class="active" aria-current="page"' : ""}
