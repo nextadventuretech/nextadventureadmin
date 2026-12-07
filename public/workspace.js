@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id),
-  money = (n) => Number(n || 0).toLocaleString("vi-VN") + " đ",
+  money = (n) => formatMoney(n || 0) + " đ",
   esc = (s) =>
     String(s ?? "").replace(
       /[&<>"']/g,
@@ -133,6 +133,40 @@ const save = () => localStorage.setItem(storageKey, JSON.stringify(db)),
     day: "2-digit",
   }),
   valid = (c) => balance(c) > 0 && (!c.expiry || c.expiry >= vietnamDate.format(new Date()));
+const moneyFormatter = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumFractionDigits: 20 });
+const formatMoney = (value) => moneyFormatter.format(value);
+function parseMoney(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return 0;
+  if (!/^-?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]+)?$/.test(text)) return NaN;
+  return Number(text.replaceAll(".", "").replace(",", "."));
+}
+
+document.addEventListener("focusout", (event) => {
+  if (!event.target.matches("input[data-money]") || !event.target.value.trim()) return;
+  const value = parseMoney(event.target.value);
+  if (Number.isFinite(value)) event.target.value = formatMoney(value);
+});
+
+function askMoney(label, initialValue) {
+  const dialog = document.createElement("dialog");
+  dialog.innerHTML = `<form method="dialog">
+    <label>${esc(label)}<input name="amount" type="text" inputmode="numeric" data-money required autofocus></label>
+    <p><button class="gold" value="confirm">Xác nhận</button>
+      <button class="alt" value="cancel" formnovalidate>Hủy</button></p>
+  </form>`;
+  const input = dialog.querySelector("input");
+  input.value = formatMoney(initialValue);
+  document.body.append(dialog);
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      resolve(dialog.returnValue === "confirm" ? parseMoney(input.value) : null);
+      dialog.remove();
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
 const navGroups = {
   "Quản lý đơn hàng": ["Tạo đơn", "Đơn hàng"],
   "Khách hàng": ["Khách hàng", "Bảo lưu"],
@@ -234,7 +268,7 @@ function render() {
   if (page === "Bảo lưu")
     m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
   if (page === "Bảng giá")
-    m.innerHTML += `<div class="panel"><div class="grid"><div><label>Cung</label><input id="pn"></div><div><label>Áp dụng từ</label><input id="pf" type="date"></div><div><label>Chân núi</label><input id="pb" type="number"></div><div><label>Một chiều</label><input id="po" type="number"></div><div><label>Hai chiều</label><input id="pr" type="number"></div></div><p><button onclick="addPrice()">Lưu bảng giá</button></p><table><tr><th>Cung</th><th>Từ ngày</th><th>Chân núi</th><th>Một chiều</th><th>Hai chiều</th></tr>${db.prices.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.from}</td><td>${money(p.base)}</td><td>${money(p.one)}</td><td>${money(p.round)}</td></tr>`).join("")}</table></div>`;
+    m.innerHTML += `<div class="panel"><div class="grid"><div><label>Cung</label><input id="pn"></div><div><label>Áp dụng từ</label><input id="pf" type="date"></div><div><label>Chân núi</label><input id="pb" type="text" inputmode="numeric" data-money></div><div><label>Một chiều</label><input id="po" type="text" inputmode="numeric" data-money></div><div><label>Hai chiều</label><input id="pr" type="text" inputmode="numeric" data-money></div></div><p><button onclick="addPrice()">Lưu bảng giá</button></p><table><tr><th>Cung</th><th>Từ ngày</th><th>Chân núi</th><th>Một chiều</th><th>Hai chiều</th></tr>${db.prices.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.from}</td><td>${money(p.base)}</td><td>${money(p.one)}</td><td>${money(p.round)}</td></tr>`).join("")}</table></div>`;
 
 }
 function customerName(value) {
@@ -296,12 +330,14 @@ function customers() {
 
 function addPrice() {
   if (!$("pn").value || !$("pf").value) return alert("Nhập cung và ngày");
+  const [base, one, round] = ["pb", "po", "pr"].map((id) => parseMoney($(id).value));
+  if (![base, one, round].every(Number.isFinite)) return alert("Kiểm tra số tiền trong bảng giá.");
   db.prices.push({
     name: $("pn").value,
     from: $("pf").value,
-    base: num($("pb").value),
-    one: num($("po").value),
-    round: num($("pr").value),
+    base: num(base),
+    one: num(one),
+    round: num(round),
   });
   save();
   render();
@@ -309,7 +345,7 @@ function addPrice() {
 function form() {
   draft = { rows: [] };
   $("main").innerHTML +=
-    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="reprice()">${[...new Set(db.prices.map((p) => p.name))].map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><input type="date" id="date" value="2027-01-09" onchange="reprice()"></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="number" min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500k/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1 triệu/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
+    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="reprice()">${[...new Set(db.prices.map((p) => p.name))].map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><input type="date" id="date" value="2027-01-09" onchange="reprice()"></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
   rows();
 }
 function rows() {
@@ -337,12 +373,12 @@ function drawRows() {
         `<div class="panel"><b>Khách ${i + 1}</b><div class="grid">${[
           ["name", "Họ tên", "text"],
           ["phone", "Điện thoại", "text"],
-          ["discount", "Giảm cá nhân (đ)", "number"],
-          ["deposit", "Cọc yêu cầu", "number"],
+          ["discount", "Giảm cá nhân (đ)", "money"],
+          ["deposit", "Cọc yêu cầu", "money"],
         ]
           .map(
             ([k, l, t]) =>
-              `<div><label>${l}</label><input type="${t}" value="${esc(g[k])}" oninput="change(${i},'${k}',this.value)"></div>`,
+              `<div><label>${l}</label><input type="text" ${t === "money" ? 'inputmode="numeric" data-money' : ""} value="${esc(t === "money" ? formatMoney(g[k]) : g[k])}" oninput="change(${i},'${k}',this.value)"></div>`,
           )
           .join(
             "",
@@ -364,6 +400,7 @@ function drawRows() {
   calc();
 }
 function change(i, k, v) {
+  if (["discount", "deposit", "paid"].includes(k)) v = parseMoney(v);
   draft.rows[i][k] = v;
   if (k === "credit") draft.rows[i].manualCredit = true;
   if (k === "phone") draft.rows[i].manualCredit = false;
@@ -412,7 +449,7 @@ function calc() {
   $("totals").innerHTML =
     `<p><b>Tổng giá: ${money(t)}</b> · Tiền phân bổ: ${money(a)}</p>`;
   if ($("draftSummary")) {
-    let received = Number($("draftAmount").value);
+    let received = parseMoney($("draftAmount").value);
     $("draftSummary").textContent =
       "Đã phân bổ: " +
       money(a) +
@@ -435,7 +472,7 @@ function calc() {
 function create() {
   if (!allowed().includes("Tạo đơn")) return;
   syncCredits();
-  let received = Number($("draftAmount").value);
+  let received = parseMoney($("draftAmount").value);
   if (
     !Number.isSafeInteger(received) ||
     received < 0 ||
@@ -452,7 +489,8 @@ function create() {
   let uses = {};
   for (let g of draft.rows) {
     let p = price(g);
-    if (p === null || num(g.paid) > p || num(g.deposit) > p)
+    if (p === null || !Number.isFinite(Number(g.discount)) || !Number.isFinite(Number(g.deposit))
+        || num(g.paid) > p || num(g.deposit) > p)
       return alert("Kiểm tra giá, cọc và tiền nhận");
     if (g.credit) {
       let c = db.credits.find((c) => c.id === g.credit.trim());
@@ -514,11 +552,10 @@ function create() {
 function find(o, g) {
   return db.orders.find((x) => x.id === o).guests.find((x) => x.id === g);
 }
-function pay(o, g) {
-  let x = find(o, g),
-    v = prompt("Số tiền thực nhận thêm (VNĐ)");
-  if (v === null) return;
-  let n = Number(v);
+async function pay(o, g) {
+  const x = find(o, g);
+  const n = await askMoney("Số tiền thực nhận thêm (VNĐ)", 0);
+  if (n === null) return;
   if (
     x.status !== "Xác nhận" ||
     !Number.isSafeInteger(n) ||
@@ -542,14 +579,14 @@ function pay(o, g) {
 function reserve(o, g) {
   let x = find(o, g);
   $("dlg").innerHTML =
-    `<h3>Bảo lưu · ${esc(x.name)}</h3><p>Đã thanh toán: ${money(x.paid)}</p><label>Nguyên nhân</label><select id="rt"><option value="010">010 · Khách hàng · 3 tháng</option><option value="020">020 · Công ty · Vĩnh viễn</option><option value="030">030 · Bất khả kháng · 12 tháng</option><option value="040">040 · Đặc biệt</option></select><label>Hạn riêng (chỉ loại 040, bỏ trống = vĩnh viễn)</label><input type="date" id="re"><label>Số tiền bảo lưu được duyệt</label><input type="number" id="ra" value="${x.paid}"><label>Lý do / xác nhận điều kiện</label><textarea id="rn"></textarea><p><button onclick="confirmReserve('${o}','${g}')">Xác nhận</button> <button class="alt" onclick="$('dlg').close()">Đóng</button></p>`;
+    `<h3>Bảo lưu · ${esc(x.name)}</h3><p>Đã thanh toán: ${money(x.paid)}</p><label>Nguyên nhân</label><select id="rt"><option value="010">010 · Khách hàng · 3 tháng</option><option value="020">020 · Công ty · Vĩnh viễn</option><option value="030">030 · Bất khả kháng · 12 tháng</option><option value="040">040 · Đặc biệt</option></select><label>Hạn riêng (chỉ loại 040, bỏ trống = vĩnh viễn)</label><input type="date" id="re"><label>Số tiền bảo lưu được duyệt</label><input type="text" inputmode="numeric" data-money id="ra" value="${formatMoney(x.paid)}"><label>Lý do / xác nhận điều kiện</label><textarea id="rn"></textarea><p><button onclick="confirmReserve('${o}','${g}')">Xác nhận</button> <button class="alt" onclick="$('dlg').close()">Đóng</button></p>`;
   $("dlg").showModal();
 }
 function confirmReserve(o, g) {
   let x = find(o, g),
     order = db.orders.find((z) => z.id === o),
     t = $("rt").value,
-    a = num($("ra").value),
+    a = Math.max(0, parseMoney($("ra").value)),
     note = $("rn").value;
   if (x.status !== "Xác nhận" || !note.trim() || a !== x.paid || !a || !x.phone)
     return alert(
@@ -762,7 +799,7 @@ function bulk(k) {
   let o = db.orders.find((x) => x.id === k),
     gs = o.guests.filter((g) => g.status === "Xác nhận");
   $("dlg").innerHTML =
-    `<h3>Thu tiền nhóm · ${k}</h3><label>Người thanh toán</label><input id="payer" value="${esc(o.rep)}"><label>Số tiền thực nhận</label><input id="bulkAmount" type="number" min="1" oninput="bulkTotal()"><label>Mã giao dịch / ghi chú</label><input id="bulkRef"><p><button class="alt" onclick="allocate('${k}','deposit')">Theo cọc còn thiếu</button> <button class="alt" onclick="allocate('${k}','equal')">Chia đều</button> <button class="alt" onclick="allocate('${k}','full')">Thanh toán đủ</button></p><table><tr><th>Khách</th><th>Còn thiếu</th><th>Phân bổ</th></tr>${gs.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price - g.paid)}</td><td><input class="alloc" data-id="${g.id}" type="number" min="0" max="${g.price - g.paid}" value="0" oninput="bulkTotal()"></td></tr>`).join("")}</table><p id="bulkTotal"></p><button class="gold" onclick="commitBulk('${k}')">Lưu giao dịch</button> <button class="alt" onclick="$('dlg').close()">Đóng</button>`;
+    `<h3>Thu tiền nhóm · ${k}</h3><label>Người thanh toán</label><input id="payer" value="${esc(o.rep)}"><label>Số tiền thực nhận</label><input id="bulkAmount" type="text" inputmode="numeric" data-money min="1" oninput="bulkTotal()"><label>Mã giao dịch / ghi chú</label><input id="bulkRef"><p><button class="alt" onclick="allocate('${k}','deposit')">Theo cọc còn thiếu</button> <button class="alt" onclick="allocate('${k}','equal')">Chia đều</button> <button class="alt" onclick="allocate('${k}','full')">Thanh toán đủ</button></p><table><tr><th>Khách</th><th>Còn thiếu</th><th>Phân bổ</th></tr>${gs.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price - g.paid)}</td><td><input class="alloc" data-id="${g.id}" type="text" inputmode="numeric" data-money data-max="${g.price - g.paid}" value="0" oninput="bulkTotal()"></td></tr>`).join("")}</table><p id="bulkTotal"></p><button class="gold" onclick="commitBulk('${k}')">Lưu giao dịch</button> <button class="alt" onclick="$('dlg').close()">Đóng</button>`;
   $("dlg").showModal();
   bulkTotal();
 }
@@ -770,8 +807,8 @@ function allocations() {
   return [...document.querySelectorAll(".alloc")];
 }
 function bulkTotal() {
-  let n = Number($("bulkAmount").value) || 0,
-    a = allocations().reduce((s, x) => s + Number(x.value || 0), 0);
+  let n = parseMoney($("bulkAmount").value) || 0,
+    a = allocations().reduce((s, x) => s + parseMoney(x.value), 0);
   $("bulkTotal").textContent =
     "Đã phân bổ: " + money(a) + " · Chênh lệch: " + money(n - a);
 }
@@ -789,31 +826,32 @@ function allocate(k, mode) {
         ),
       );
     });
-    $("bulkAmount").value = xs.reduce((s, x) => s + Number(x.value), 0);
+    $("bulkAmount").value = formatMoney(xs.reduce((s, x) => s + Number(x.value), 0));
   } else {
-    let left = Math.floor(num($("bulkAmount").value));
+    let left = Math.floor(num(parseMoney($("bulkAmount").value)));
     xs.forEach((x) => (x.value = 0));
     while (left > 0) {
-      let eligible = xs.filter((x) => Number(x.value) < Number(x.max));
+      let eligible = xs.filter((x) => Number(x.value) < Number(x.dataset.max));
       if (!eligible.length) break;
       let share = Math.max(1, Math.floor(left / eligible.length));
       for (let x of eligible) {
-        let v = Math.min(left, share, Number(x.max) - Number(x.value));
+        let v = Math.min(left, share, Number(x.dataset.max) - Number(x.value));
         x.value = Number(x.value) + v;
         left -= v;
         if (!left) break;
       }
     }
   }
+  xs.forEach((x) => { x.value = formatMoney(x.value); });
   bulkTotal();
 }
 function commitBulk(k) {
   let o = db.orders.find((x) => x.id === k),
-    n = Number($("bulkAmount").value),
+    n = parseMoney($("bulkAmount").value),
     payer = $("payer").value.trim(),
     xs = allocations().map((x) => ({
       booking: x.dataset.id,
-      amount: Number(x.value),
+      amount: parseMoney(x.value),
     }));
   if (
     !payer ||
@@ -853,12 +891,12 @@ function commitBulk(k) {
 
 function drawDraftAlloc() {
   $("draftAlloc").innerHTML =
-    `<table><tr><th>Khách</th><th>Giá tour</th><th>Tiền phân bổ</th><th>Bảo lưu</th><th>Còn thiếu</th></tr>${draft.rows.map((g, i) => `<tr><td>Khách ${i + 1}${i === 0 ? " (Đại diện)" : ""}</td><td id="dp${i}"></td><td><input id="da${i}" type="number" min="0" value="${esc(g.paid)}" oninput="change(${i},'paid',this.value)"></td><td id="dc${i}"></td><td id="dr${i}"></td></tr>`).join("")}</table>`;
+    `<table><tr><th>Khách</th><th>Giá tour</th><th>Tiền phân bổ</th><th>Bảo lưu</th><th>Còn thiếu</th></tr>${draft.rows.map((g, i) => `<tr><td>Khách ${i + 1}${i === 0 ? " (Đại diện)" : ""}</td><td id="dp${i}"></td><td><input id="da${i}" type="text" inputmode="numeric" data-money value="${formatMoney(g.paid)}" oninput="change(${i},'paid',this.value)"></td><td id="dc${i}"></td><td id="dr${i}"></td></tr>`).join("")}</table>`;
 }
 function draftAllocate(mode) {
   let gs = draft.rows;
   if (mode === "equal") {
-    let left = Math.floor(num($("draftAmount").value));
+    let left = Math.floor(num(parseMoney($("draftAmount").value)));
     gs.forEach((g) => (g.paid = 0));
     while (left > 0) {
       let eligible = gs.filter(
@@ -885,7 +923,7 @@ function draftAllocate(mode) {
           mode === "full" ? Infinity : Math.max(0, mode - creditAvailable(g)),
         )),
     );
-    $("draftAmount").value = gs.reduce((a, g) => a + g.paid, 0);
+    $("draftAmount").value = formatMoney(gs.reduce((a, g) => a + g.paid, 0));
   }
   drawDraftAlloc();
   calc();
@@ -1255,8 +1293,8 @@ function openExpense(selectedTrip) {
       </select></label>
       <label>Hạng mục<select name="category">${options(["Xe", "Guide", "Ăn uống", "Local", "Bảo hiểm", "Thiết bị", "Khác"])}</select></label>
       <div class="grid">
-        <label>Dự toán (đồng)<input name="plan" type="number" min="0"></label>
-        <label>Chi thực tế (đồng)<input name="actual" type="number" min="0"></label>
+        <label>Dự toán (đồng)<input name="plan" type="text" inputmode="numeric" data-money></label>
+        <label>Chi thực tế (đồng)<input name="actual" type="text" inputmode="numeric" data-money></label>
       </div>
       <p class="muted">Nhập số tiền sau khi loại phần VAT được khấu trừ, nếu có.</p>
       <label>Ghi chú<input name="note"></label>
@@ -1283,12 +1321,15 @@ function openExpense(selectedTrip) {
     const { plan, actual } = form.elements;
     if (!keys.includes(trip.value)) return;
     if (!plan.value && !actual.value) return alert("Nhập dự toán hoặc số tiền chi thực tế.");
+    const planned = parseMoney(plan.value);
+    const spent = parseMoney(actual.value);
+    if (![planned, spent].every(Number.isFinite)) return alert("Kiểm tra số tiền dự toán và chi thực tế.");
     db.expenses.push({
       id: id("EX-"),
       trip: trip.value,
       cat: form.elements.category.value,
-      plan: num(plan.value),
-      actual: num(actual.value),
+      plan: num(planned),
+      actual: num(spent),
       note: form.elements.note.value.trim(),
     });
     save();
@@ -1836,11 +1877,12 @@ function refundPage() {
         "",
       ) || '<p class="muted">Chưa có khoản cần hoàn.</p>'}<details><summary>Lịch sử hoàn tiền (${db.refunds.length})</summary>${db.refunds.map((r) => `<p>${esc(r.id)} · ${esc(r.credit)} · ${money(r.amount)} · ${esc(r.note)}</p>`).join("") || '<p class="muted">Chưa có giao dịch.</p>'}</details></div>`;
 }
-function refundCredit(k) {
+async function refundCredit(k) {
   if (!allowed().includes("Hoàn tiền")) return;
-  let c = db.credits.find((x) => x.id === k),
-    n = Number(prompt("Số tiền đã thực hoàn")),
-    note = prompt("Mã giao dịch và lý do");
+  const c = db.credits.find((x) => x.id === k);
+  const n = await askMoney("Số tiền đã thực hoàn (VNĐ)", 0);
+  if (!Number.isSafeInteger(n) || n <= 0 || n > balance(c)) return;
+  const note = prompt("Mã giao dịch và lý do");
   if (!Number.isSafeInteger(n) || n <= 0 || n > balance(c) || !note) return;
   c.closed += n;
   db.refunds.push({

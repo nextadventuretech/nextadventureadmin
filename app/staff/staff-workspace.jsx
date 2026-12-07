@@ -8,6 +8,8 @@ import { accountModules, modules } from "./roles";
 const emptyGuest = { name: "", phone: "", price: "" };
 const normalizePhone = (value) => value.trim().replace(/[\s().-]/g, "");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+const priceFormatter = new Intl.NumberFormat("vi-VN", { useGrouping: true });
+const pricePattern = "(?:[0-9]{1,12}|[0-9]{1,3}(?:[.][0-9]{3}){1,3})";
 const phonePattern = /^\+?[0-9]{8,15}$/;
 
 const sidebarIcons = {
@@ -170,7 +172,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       p_guests: guests.map((guest, index) => ({
         name: guest.name.trim() || (index === 0 ? fields.get("name").trim() : ""),
         phone: normalizePhone(guest.phone) || (index === 0 && !guest.name.trim() ? normalizePhone(fields.get("phone")) : ""),
-        price: Number(guest.price),
+        price: Number(guest.price.replaceAll(".", "")),
       })),
     };
     if (!details.p_tour || !details.p_name || !phonePattern.test(details.p_phone)
@@ -310,7 +312,13 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                   <div className="staff-grid">
                     <label>Họ tên<input value={guest.name} onChange={(event) => updateGuest(index, "name", event.target.value)} placeholder={index === 0 ? "Mặc định là người đại diện" : undefined} maxLength={120} required={index > 0} /></label>
                     <label>Điện thoại<input value={guest.phone} onChange={(event) => updateGuest(index, "phone", event.target.value)} type="tel" maxLength={30} /></label>
-                    <label>Giá (VNĐ)<input value={guest.price} onChange={(event) => updateGuest(index, "price", event.target.value)} type="number" min="0" max="999999999999" step="1" required /></label>
+                    <label>Giá (VNĐ)<input value={guest.price} type="text" inputMode="numeric" pattern={pricePattern} required
+                      onChange={(event) => updateGuest(index, "price", event.target.value)}
+                      onBlur={(event) => {
+                        if (event.target.value && event.target.validity.valid) {
+                          updateGuest(index, "price", priceFormatter.format(Number(event.target.value.replaceAll(".", ""))));
+                        }
+                      }} /></label>
                   </div>
                   {index > 0 && <button type="button" onClick={() => setGuests((previous) => previous.filter((_, position) => index !== position))}>Xóa khách {index + 1}</button>}
                 </fieldset>
