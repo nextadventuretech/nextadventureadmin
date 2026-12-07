@@ -388,6 +388,11 @@ function priceList() {
   $("main").insertAdjacentHTML("beforeend", `<div class="panel">
     <button type="button" class="alt" onclick="go('Danh sách Cung')">Quay lại danh sách cung</button>
     <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${esc(priceRoute)}</h3>
+    ${extra.length ? `<ul aria-label="Gói dịch vụ bổ sung">
+      ${extra.map((name) => `<li>${esc(name)}
+        <button type="button" class="alt" data-remove-service="${esc(name)}"
+          aria-label="Xóa gói ${esc(name)}">Xóa</button></li>`).join("")}
+    </ul>` : ""}
     <form id="serviceForm">
       <label for="serviceName">Tên gói dịch vụ mới</label>
       <input id="serviceName" maxlength="80" required>
@@ -430,6 +435,21 @@ function priceList() {
     render();
   });
   $("priceForm").addEventListener("submit", addPrice);
+}
+
+function removeRouteService(name) {
+  if (!isOwner() || page !== "Danh sách Cung" || !customServices(priceRoute).includes(name)) return;
+  const key = `custom:${name}`;
+  const affected = db.prices.filter((entry) => entry.name === priceRoute && Object.hasOwn(entry.extra ?? {}, key));
+  if (!confirm(`Xóa gói “${name}” khỏi cung “${priceRoute}”? Các đơn đã lưu vẫn giữ nguyên.`
+    + (affected.length ? " Cần xác nhận lại các bảng giá có gói này để cập nhật cho nhân viên." : ""))) return;
+  db.routeServices[priceRoute] = customServices(priceRoute).filter((service) => service !== name);
+  for (const entry of affected) delete entry.extra[key];
+  editPriceDate = "";
+  save();
+  render();
+  $("routePricingTitle").insertAdjacentHTML("afterend", `<p role="status">Đã xóa gói ${esc(name)}.
+    ${affected.length ? `Xác nhận lại bảng giá có ngày áp dụng ${esc(affected.map((entry) => entry.from).join(", "))} để cập nhật trên Supabase.` : ""}</p>`);
 }
 
 async function confirmPrice(button) {
@@ -2117,6 +2137,8 @@ async function cloudPush() {
 }
 
 $("main").addEventListener("click", (event) => {
+  const removeService = event.target.closest("[data-remove-service]");
+  if (removeService) removeRouteService(removeService.dataset.removeService);
   const editPrice = event.target.closest("[data-edit-price]");
   if (editPrice && isOwner() && page === "Danh sách Cung") {
     editPriceDate = editPrice.dataset.editPrice;
