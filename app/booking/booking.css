@@ -1,0 +1,33 @@
+.booking-form {
+  max-width: 620px;
+  margin: 24px auto;
+  padding: 0 18px;
+  color: #183047;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+.booking-form header {
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: #0b3158;
+  color: white;
+}
+.booking-form header strong { color: #fea219; }
+.booking-form h1 { margin: 4px 0 0; font-size: 24px; }
+.booking-form form { display: grid; gap: 14px; }
+.booking-form label { display: grid; gap: 4px; }
+.booking-form input, .booking-form textarea {
+  padding: 10px;
+  border: 1px solid #b8c5d2;
+  border-radius: 6px;
+  font: inherit;
+}
+.booking-form .booking-consent { display: flex; align-items: flex-start; }
+.booking-form button {
+  justify-self: start;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: #0b3158;
+  color: white;
+  font: inherit;
+}

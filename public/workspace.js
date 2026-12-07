@@ -1,0 +1,1935 @@
+const $ = (id) => document.getElementById(id),
+  money = (n) => Number(n || 0).toLocaleString("vi-VN") + " đ",
+  esc = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+const seed = [
+  {
+    name: "Langbiang",
+    from: "2026-12-01",
+    base: 890000,
+    one: 1190000,
+    round: 1510000,
+  },
+  {
+    name: "Langbiang",
+    from: "2027-01-01",
+    base: 970000,
+    one: 1290000,
+    round: 1610000,
+  },
+];
+const storageKey = "nexa_mvp_v5";
+const listFields = [
+  "orders",
+  "credits",
+  "prices",
+  "payments",
+  "sources",
+  "audit",
+  "refunds",
+  "expenses",
+  "fields",
+  "settingsEditors",
+];
+const mapFields = [
+  "costs",
+  "assignments",
+  "guideAssignments",
+  "points",
+  "documents",
+  "templates",
+  "customerProfiles",
+];
+
+function normalizeWorkspace(state) {
+  if (!state || typeof state !== "object" || Array.isArray(state)) {
+    throw new Error("Dữ liệu workspace không hợp lệ.");
+  }
+  const defaults = {
+    orders: [],
+    credits: [],
+    prices: seed,
+    payments: [],
+    sources: [
+      "Facebook Ads",
+      "Facebook Organic",
+      "TikTok Ads",
+      "TikTok Organic",
+      "Google Ads",
+      "Google Search",
+      "Instagram",
+      "Zalo OA",
+      "Website",
+      "Khách hàng cũ",
+      "Giới thiệu",
+      "KOC/KOL",
+      "Đối tác",
+      "Khác",
+    ],
+    audit: [],
+    refunds: [],
+    expenses: [],
+    fields: [],
+    settingsEditors: [],
+    costs: {},
+    assignments: {},
+    guideAssignments: {},
+    points: {},
+    documents: {},
+    templates: { contract: "", waiver: "" },
+    customerProfiles: {},
+    seq: 0,
+  };
+  const workspace = { ...defaults, ...state };
+  if (
+    listFields.some((key) => !Array.isArray(workspace[key])) ||
+    mapFields.some(
+      (key) =>
+        !workspace[key] ||
+        typeof workspace[key] !== "object" ||
+        Array.isArray(workspace[key]),
+    ) ||
+    workspace.orders.some((order) => !order || !Array.isArray(order.guests)) ||
+    !Number.isSafeInteger(workspace.seq) ||
+    workspace.seq < 0
+  ) {
+    throw new Error("Cấu trúc dữ liệu workspace không hợp lệ.");
+  }
+  workspace.templates = { ...defaults.templates, ...workspace.templates };
+  return workspace;
+}
+
+let db;
+try {
+  db = normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey) ?? "{}"));
+} catch (error) {
+  $("main").textContent =
+    "Không thể mở dữ liệu đã lưu. Dữ liệu gốc vẫn còn trong bộ nhớ trình duyệt.";
+  throw error;
+}
+let page = "Tổng quan",
+  draft = null;
+const save = () => localStorage.setItem(storageKey, JSON.stringify(db)),
+  id = (p) => p + String(++db.seq).padStart(6, "0"),
+  num = (v) => Math.max(0, Number(v) || 0),
+  guests = () =>
+    db.orders.flatMap((o) => o.guests.map((g) => ({ ...g, order: o }))),
+  active = () => guests().filter((g) => g.status === "Xác nhận"),
+  balance = (c) => c.amount - c.used - c.closed,
+  vietnamDate = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }),
+  valid = (c) => balance(c) > 0 && (!c.expiry || c.expiry >= vietnamDate.format(new Date()));
+const navGroups = {
+  "Quản lý đơn hàng": ["Tạo đơn", "Đơn hàng"],
+  "Khách hàng": ["Khách hàng", "Bảo lưu"],
+  "Cung đường": ["Bảng giá", "Điều hành"],
+  "Tài chính": ["Kế toán", "Marketing", "Chi phí & P&L", "Hợp đồng", "Hoàn tiền"],
+};
+
+function go(p) {
+  if (!allowed().includes(p)) return;
+  page = p;
+  render();
+  const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
+  if (group) group.open = true;
+}
+
+function renderNavigation() {
+  const nav = $("nav");
+  const pages = allowed();
+  const openGroups = new Set(Array.from(nav.querySelectorAll("details[open]"), (group) => group.dataset.navGroup));
+  const button = (target) => `<button type="button" ${target === page ? 'class="active" aria-current="page"' : ""}
+    onclick="go('${target}')">${target}</button>`;
+  const groups = Object.entries(navGroups).map(([name, targets]) => {
+    const visible = targets.filter((target) => pages.includes(target));
+    if (!visible.length) return "";
+    return `<details class="nav-group" data-nav-group="${name}" ${openGroups.has(name) ? "open" : ""}>
+      <summary ${visible.includes(page) ? 'class="active"' : ""}>${name}</summary>
+      <div class="nav-children">${visible.map(button).join("")}</div>
+    </details>`;
+  });
+  nav.innerHTML = [
+    pages.includes("Tổng quan") ? button("Tổng quan") : "",
+    ...groups,
+    pages.includes("Cài đặt") ? button("Cài đặt") : "",
+  ].join("");
+}
+
+function render() {
+  renderNavigation();
+  let m = $("main");
+  const openOrders = new Set(
+    Array.from(m.querySelectorAll("details[data-order-id][open]"), (item) => item.dataset.orderId),
+  );
+  m.innerHTML = `<h2>${page}</h2><p class="muted">NEXA / Quản trị nội bộ</p>`;
+  if (page === "Tổng quan") {
+    m.innerHTML += `<div class="grid">${[
+      ["Đơn hàng", db.orders.length],
+      ["Khách xác nhận", active().length],
+      ["Giá trị booking", money(active().reduce((s, g) => s + g.price, 0))],
+      ["Số dư bảo lưu", money(db.credits.reduce((s, c) => s + balance(c), 0))],
+    ]
+      .map(
+        ([a, b]) =>
+          `<div class="panel"><small>${a}</small><div class="metric">${b}</div></div>`,
+      )
+      .join(
+        "",
+      )}</div><button class="gold" onclick="go('Tạo đơn')">+ Tạo đơn hàng</button>`;
+  }
+  if (page === "Tạo đơn") form();
+  if (page === "Kế toán") accounting();
+  if (page === "Marketing") marketing();
+  if (page === "Cài đặt") settings();
+  if (page === "Đơn hàng")
+    m.innerHTML +=
+      db.orders
+        .map(
+          (o) =>
+            `<details class="panel order-panel" data-order-id="${esc(o.id)}" ${openOrders.has(o.id) ? "open" : ""}>
+              <summary><strong>${esc(o.tour)}</strong> <time datetime="${esc(o.date)}">${esc(o.date)}</time></summary>
+              <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div></details>`,
+        )
+        .join("") || '<div class="panel">Chưa có đơn hàng.</div>';
+  if (page === "Khách hàng")
+    ((m.innerHTML += `<div class="panel"><input id="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"><div id="results"></div></div>`),
+      customers());
+  if (page === "Bảo lưu")
+    m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
+  if (page === "Bảng giá")
+    m.innerHTML += `<div class="panel"><div class="grid"><div><label>Cung</label><input id="pn"></div><div><label>Áp dụng từ</label><input id="pf" type="date"></div><div><label>Chân núi</label><input id="pb" type="number"></div><div><label>Một chiều</label><input id="po" type="number"></div><div><label>Hai chiều</label><input id="pr" type="number"></div></div><p><button onclick="addPrice()">Lưu bảng giá</button></p><table><tr><th>Cung</th><th>Từ ngày</th><th>Chân núi</th><th>Một chiều</th><th>Hai chiều</th></tr>${db.prices.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.from}</td><td>${money(p.base)}</td><td>${money(p.one)}</td><td>${money(p.round)}</td></tr>`).join("")}</table></div>`;
+
+}
+function customerName(value) {
+  return String(value ?? "").trim().replace(/\s+/g, " ").normalize("NFC").toLocaleLowerCase("vi");
+}
+
+function customerDetails(fields, profile) {
+  const filled = fields.filter(([key]) => String(profile?.[key] ?? "").trim());
+  return filled.length ? `<dl class="guest-roster-fields">${filled.map(([key, label]) =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(profile[key])}</dd></div>`).join("")}</dl>` :
+    '<p class="muted">Chưa có thông tin bổ sung.</p>';
+}
+
+function customers() {
+  const query = $("search").value.trim();
+  const phoneQuery = /^[+\d().\s-]+$/.test(query) ? normalize(query) : "";
+  const directory = new Map();
+  for (const guest of guests()) {
+    const name = customerName(guest.name);
+    const phone = normalize(guest.phone);
+    if (query && !name.includes(customerName(query)) && !(phoneQuery && phone.includes(phoneQuery))) continue;
+    // Incomplete names and shared phone numbers must not merge distinct guests.
+    const key = name && phone && !/^khách \d+$/.test(name)
+      ? JSON.stringify([name, phone])
+      : JSON.stringify([guest.order.id, guest.id, null]);
+    const bookings = directory.get(key) ?? [];
+    bookings.push(guest);
+    directory.set(key, bookings);
+  }
+  const fixedFields = guestFormFields.filter(([key]) =>
+    reusableGuestFields.has(key) && !["name", "phone"].includes(key),
+  );
+  const tripFields = [
+    ...guestFormFields.filter(([key]) => !reusableGuestFields.has(key) && key !== "identity"),
+    ...db.fields.map(({key, label}) => [key, label]),
+  ];
+  $("results").innerHTML = [...directory.values()].map((bookings) => {
+    const ordered = [...bookings].sort((a, b) => b.order.date.localeCompare(a.order.date));
+    const guest = ordered[0];
+    const profile = {};
+    for (const [key] of fixedFields) {
+      profile[key] = ordered.find((booking) => booking.profile?.[key])?.profile[key];
+    }
+    return `<details class="guest-roster-item">
+      <summary><strong>${esc(guest.name || "Khách chưa có tên")}</strong>
+        <span class="muted">${esc(guest.phone || "Chưa có SĐT")} · ${ordered.length} lượt đặt</span>
+      </summary>
+      <h3>Hồ sơ khách</h3>
+      ${customerDetails(fixedFields, profile)}
+      <h3>Lịch sử chuyến</h3>
+      ${ordered.map((booking) => `<details class="guest-roster-trip">
+        <summary>${esc(booking.order.tour)} · ${esc(booking.order.date)} · ${esc(booking.status)}</summary>
+        ${customerDetails(tripFields, booking.profile)}
+        <button class="alt" data-edit-customer-order="${esc(booking.order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>
+      </details>`).join("")}
+    </details>`;
+  }).join("") || '<p class="muted">Không tìm thấy khách hàng.</p>';
+}
+
+function addPrice() {
+  if (!$("pn").value || !$("pf").value) return alert("Nhập cung và ngày");
+  db.prices.push({
+    name: $("pn").value,
+    from: $("pf").value,
+    base: num($("pb").value),
+    one: num($("po").value),
+    round: num($("pr").value),
+  });
+  save();
+  render();
+}
+function form() {
+  draft = { rows: [] };
+  $("main").innerHTML +=
+    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="reprice()">${[...new Set(db.prices.map((p) => p.name))].map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><input type="date" id="date" value="2027-01-09" onchange="reprice()"></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="number" min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500k/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1 triệu/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
+  rows();
+}
+function rows() {
+  let n = Math.min(100, Math.max(1, Math.floor(num($("qty").value))));
+  let old = draft.rows;
+  draft.rows = Array.from(
+    { length: n },
+    (_, i) =>
+      old[i] || {
+        name: "",
+        phone: "",
+        service: "one",
+        discount: 0,
+        deposit: 500000,
+        paid: 0,
+        credit: "",
+      },
+  );
+  drawRows();
+}
+function drawRows() {
+  $("rows").innerHTML = draft.rows
+    .map(
+      (g, i) =>
+        `<div class="panel"><b>Khách ${i + 1}</b><div class="grid">${[
+          ["name", "Họ tên", "text"],
+          ["phone", "Điện thoại", "text"],
+          ["discount", "Giảm cá nhân (đ)", "number"],
+          ["deposit", "Cọc yêu cầu", "number"],
+        ]
+          .map(
+            ([k, l, t]) =>
+              `<div><label>${l}</label><input type="${t}" value="${esc(g[k])}" oninput="change(${i},'${k}',this.value)"></div>`,
+          )
+          .join(
+            "",
+          )}<div><label>Gói</label><select onchange="change(${i},'service',this.value)">${[
+          ["base", "Chân núi"],
+          ["one", "Một chiều"],
+          ["round", "Hai chiều"],
+        ]
+          .map(
+            ([k, l]) =>
+              `<option value="${k}" ${g.service === k ? "selected" : ""}>${l}</option>`,
+          )
+          .join(
+            "",
+          )}</select></div><div><label>Mã bảo lưu (nếu có)</label><select id="credit${i}" onchange="change(${i},'credit',this.value)"></select></div></div><p id="line${i}"></p></div>`,
+    )
+    .join("");
+  drawDraftAlloc();
+  calc();
+}
+function change(i, k, v) {
+  draft.rows[i][k] = v;
+  if (k === "credit") draft.rows[i].manualCredit = true;
+  if (k === "phone") draft.rows[i].manualCredit = false;
+  calc();
+}
+function reprice() {
+  calc();
+}
+function price(g) {
+  let p = db.prices
+    .filter((p) => p.name === $("tour").value && p.from <= $("date").value)
+    .sort((a, b) => b.from.localeCompare(a.from))[0];
+  return p
+    ? Math.max(
+        0,
+        Math.round(
+          p[g.service] * (1 - Math.min(100, num($("disc").value)) / 100) -
+            num(g.discount),
+        ),
+      )
+    : null;
+}
+function calc() {
+  syncCredits();
+  let t = 0,
+    a = 0,
+    used = 0;
+  let taken = {};
+  draft.rows.forEach((g, i) => {
+    let p = price(g);
+    t += p || 0;
+    a += num(g.paid);
+    let c = db.credits.find((c) => c.id === g.credit),
+      u = c
+        ? Math.max(
+            0,
+            Math.min((p || 0) - num(g.paid), balance(c) - (taken[c.id] || 0)),
+          )
+        : 0;
+    if (c) taken[c.id] = (taken[c.id] || 0) + u;
+    used += u;
+    g.preview = u;
+    $("line" + i).textContent =
+      p === null ? "Chưa có bảng giá" : "Giá sau ưu đãi: " + money(p);
+  });
+  $("totals").innerHTML =
+    `<p><b>Tổng giá: ${money(t)}</b> · Tiền phân bổ: ${money(a)}</p>`;
+  if ($("draftSummary")) {
+    let received = Number($("draftAmount").value);
+    $("draftSummary").textContent =
+      "Đã phân bổ: " +
+      money(a) +
+      " · Chưa phân bổ: " +
+      money(received - a) +
+      " · Còn thiếu sau bảo lưu: " +
+      money(t - a - used) +
+      " · Bảo lưu: " +
+      money(used);
+    $("draftSummary").style.color = received === a ? "#083463" : "#b91c1c";
+    draft.rows.forEach((g, i) => {
+      $("dp" + i).textContent = money(price(g));
+      $("dc" + i).textContent = money(g.preview);
+      $("dr" + i).textContent = money(
+        (price(g) || 0) - num(g.paid) - g.preview,
+      );
+    });
+  }
+}
+function create() {
+  if (!allowed().includes("Tạo đơn")) return;
+  syncCredits();
+  let received = Number($("draftAmount").value);
+  if (
+    !Number.isSafeInteger(received) ||
+    received < 0 ||
+    draft.rows.some(
+      (g) => !Number.isSafeInteger(Number(g.paid)) || Number(g.paid) < 0,
+    ) ||
+    draft.rows.reduce((a, g) => a + Number(g.paid), 0) !== received
+  )
+    return alert(
+      "Tổng phân bổ phải bằng tiền thực nhận; kiểm tra số tiền từng khách.",
+    );
+  if (!$("rep").value || !$("phone").value || !$("date").value)
+    return alert("Thiếu thông tin đơn");
+  let uses = {};
+  for (let g of draft.rows) {
+    let p = price(g);
+    if (p === null || num(g.paid) > p || num(g.deposit) > p)
+      return alert("Kiểm tra giá, cọc và tiền nhận");
+    if (g.credit) {
+      let c = db.credits.find((c) => c.id === g.credit.trim());
+      if (
+        !c ||
+        !valid(c) ||
+        normalize(c.phone) !==
+          normalize(g.phone || (g === draft.rows[0] ? $("phone").value : ""))
+      )
+        return alert("Mã bảo lưu không hợp lệ hoặc không đúng số điện thoại");
+      let u = Math.min(p - num(g.paid), balance(c) - (uses[c.id] || 0));
+      if (u < 0) return alert("Không còn số dư áp dụng");
+      uses[c.id] = (uses[c.id] || 0) + u;
+      g.applied = u;
+    } else g.applied = 0;
+  }
+  let o = {
+    source: $("source").value,
+    campaign: $("campaign").value,
+    id: id("NX-ORD-"),
+    rep: $("rep").value,
+    phone: $("phone").value,
+    tour: $("tour").value,
+    date: $("date").value,
+    guests: draft.rows.map((g, i) => ({
+      id: id("NX-BK-"),
+      name: g.name || (i === 0 ? $("rep").value : "Khách " + (i + 1)),
+      phone: g.phone || (i === 0 ? $("phone").value : ""),
+      service: g.service,
+      price: price(g),
+      deposit: num(g.deposit),
+      paid: num(g.paid) + g.applied,
+      cash: num(g.paid),
+      credit: g.credit,
+      applied: g.applied,
+      status: "Xác nhận",
+    })),
+  };
+  Object.entries(uses).forEach(
+    ([k, v]) => (db.credits.find((c) => c.id === k).used += v),
+  );
+  db.orders.push(o);
+  if (received > 0)
+    db.payments.push({
+      id: id("NX-PAY-"),
+      order: o.id,
+      payer: $("draftPayer").value.trim() || o.rep,
+      amount: received,
+      ref: $("draftRef").value,
+      at: new Date().toISOString(),
+      allocations: o.guests
+        .filter((g) => g.cash > 0)
+        .map((g) => ({ booking: g.id, amount: g.cash })),
+    });
+  save();
+  go("Đơn hàng");
+  openGuestForms(o.id);
+}
+function find(o, g) {
+  return db.orders.find((x) => x.id === o).guests.find((x) => x.id === g);
+}
+function pay(o, g) {
+  let x = find(o, g),
+    v = prompt("Số tiền thực nhận thêm (VNĐ)");
+  if (v === null) return;
+  let n = Number(v);
+  if (
+    x.status !== "Xác nhận" ||
+    !Number.isSafeInteger(n) ||
+    n <= 0 ||
+    n > x.price - x.paid
+  )
+    return alert("Số tiền không hợp lệ");
+  x.paid += n;
+  x.cash = (x.cash || 0) + n;
+  db.payments.push({
+    id: id("NX-PAY-"),
+    order: o,
+    payer: db.orders.find((z) => z.id === o).rep,
+    amount: n,
+    at: new Date().toISOString(),
+    allocations: [{ booking: g, amount: n }],
+  });
+  save();
+  render();
+}
+function reserve(o, g) {
+  let x = find(o, g);
+  $("dlg").innerHTML =
+    `<h3>Bảo lưu · ${esc(x.name)}</h3><p>Đã thanh toán: ${money(x.paid)}</p><label>Nguyên nhân</label><select id="rt"><option value="010">010 · Khách hàng · 3 tháng</option><option value="020">020 · Công ty · Vĩnh viễn</option><option value="030">030 · Bất khả kháng · 12 tháng</option><option value="040">040 · Đặc biệt</option></select><label>Hạn riêng (chỉ loại 040, bỏ trống = vĩnh viễn)</label><input type="date" id="re"><label>Số tiền bảo lưu được duyệt</label><input type="number" id="ra" value="${x.paid}"><label>Lý do / xác nhận điều kiện</label><textarea id="rn"></textarea><p><button onclick="confirmReserve('${o}','${g}')">Xác nhận</button> <button class="alt" onclick="$('dlg').close()">Đóng</button></p>`;
+  $("dlg").showModal();
+}
+function confirmReserve(o, g) {
+  let x = find(o, g),
+    order = db.orders.find((z) => z.id === o),
+    t = $("rt").value,
+    a = num($("ra").value),
+    note = $("rn").value;
+  if (x.status !== "Xác nhận" || !note.trim() || a !== x.paid || !a || !x.phone)
+    return alert(
+      "MVP chỉ hỗ trợ bảo lưu toàn bộ tiền đã trả; cần số điện thoại và lý do.",
+    );
+  let d = new Date(order.date + "T12:00:00Z"),
+    day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + (t === "010" ? 3 : 12));
+  d.setUTCDate(
+    Math.min(
+      day,
+      new Date(
+        Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
+      ).getUTCDate(),
+    ),
+  );
+  db.credits.push({
+    id: id("BL" + t),
+    name: x.name,
+    phone: x.phone,
+    booking: g,
+    amount: a,
+    used: 0,
+    closed: 0,
+    expiry:
+      t === "020"
+        ? null
+        : t === "040"
+          ? $("re").value || null
+          : d.toISOString().slice(0, 10),
+    note,
+  });
+  x.status = "Bảo lưu";
+  save();
+  $("dlg").close();
+  render();
+}
+function settle(k) {
+  const credit = db.credits.find((item) => item.id === k);
+  if (!credit || balance(credit) <= 0) return;
+  const method = prompt("Nhập HOAN hoặc TATTOAN theo thỏa thuận với khách.");
+  if (!["HOAN", "TATTOAN"].includes(method)) return;
+  const note = prompt("Lý do và xác nhận của khách")?.trim();
+  if (!note) return;
+
+  const amount = balance(credit);
+  const date = new Date().toISOString();
+  credit.resolution = { method, note, amount, date };
+  credit.closed += amount;
+  if (method === "HOAN") {
+    db.refunds.push({ id: id("RF-"), credit: k, amount, note, at: date });
+  }
+  save();
+  render();
+}
+function openGuestForms(orderId) {
+  const order = db.orders.find((item) => item.id === orderId);
+  if (!order) return;
+
+  const dialog = $("dlg");
+  const completed = order.guests.filter((guest) => guest.profile).length;
+  dialog.innerHTML = `<h3>Form thông tin khách · ${esc(order.id)}</h3>
+    <p><strong>Đã điền ${completed}/${order.guests.length} hồ sơ.</strong></p>
+    <p class="muted">Form riêng dùng để thử tại chỗ. Link gửi khách mở ở tab mới và cần kho lưu Supabase. Chỉ dùng dữ liệu giả.</p>
+    <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button></p>
+    ${order.guests.map((guest, index) => `<p>
+      ${esc(guest.name || "Khách " + (index + 1))} · ${money(guest.price)} · ${guest.profile ? "Đã điền" : "Chưa điền"}
+      <button type="button" class="alt" data-guest-booking="${esc(guest.id)}" aria-label="Form riêng khách ${index + 1}">Form riêng</button>
+      ${guest.guestLink?.token ? `<a class="guest-link" href="/booking#${esc(guest.guestLink.token)}" target="_blank" rel="noopener noreferrer">Mở link khách ↗</a>` : ""}
+      <button type="button" class="alt" data-link-action="${guest.guestLink?.token ? "import" : "create"}" data-link-guest="${esc(guest.id)}">${guest.guestLink?.token ? "Nhận hồ sơ" : "Tạo link gửi khách"}</button>
+      ${guest.guestLink?.token ? `<button type="button" class="alt" data-link-action="reopen" data-link-guest="${esc(guest.id)}">Cấp lại link</button> <button type="button" class="alt" data-link-action="revoke" data-link-guest="${esc(guest.id)}">Thu hồi</button>` : ""}
+    </p>`).join("")}
+    <button type="button" class="alt" onclick="$('dlg').close()">Đóng</button>`;
+  for (const button of dialog.querySelectorAll("[data-guest-booking]")) {
+    button.addEventListener("click", () => openForm(order.id, button.dataset.guestBooking));
+  }
+  const linkStatus = document.createElement("p");
+  linkStatus.setAttribute("role", "status");
+  dialog.append(linkStatus);
+  for (const button of dialog.querySelectorAll("[data-link-action]")) {
+    button.addEventListener("click", () => manageGuestLink(order, button, linkStatus));
+  }
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
+
+async function manageGuestLink(order, button, status) {
+  const guest = order.guests.find((item) => item.id === button.dataset.linkGuest);
+  const action = button.dataset.linkAction;
+  if (!guest) return;
+  if (action === "import" && db.documents[guest.id]) {
+    status.textContent = "Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.";
+    return;
+  }
+  if (action === "reopen" && !confirm("Cấp link mới sẽ vô hiệu hóa link cũ. Tiếp tục?")) return;
+  button.disabled = true;
+  status.textContent = "Đang xử lý…";
+  try {
+    const url = new URL("/api/guest-links", location.origin);
+    if (action !== "create") url.searchParams.set("id", guest.guestLink.id);
+    const response = await fetch(url, {
+      method: { create: "POST", import: "GET", reopen: "PATCH", revoke: "DELETE" }[action],
+      ...(action === "create" ? {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tour: order.tour, date: order.date }),
+      } : action === "reopen" ? {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: guest.guestLink.token }),
+      } : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    if (action === "create" || action === "reopen") guest.guestLink = result;
+    if (action === "revoke") delete guest.guestLink;
+    if (action === "import") {
+      if (!result.submitted_at || !result.profile) throw new Error("Khách chưa gửi thông tin qua link hiện tại.");
+      if (db.documents[guest.id]) throw new Error("Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.");
+      if (guest.profile && !confirm("Khách đã có hồ sơ. Cập nhật các trường từ form khách vừa gửi?")) return;
+      guest.profile = { ...guest.profile, ...result.profile };
+      guest.name = result.profile.name;
+      guest.phone = result.profile.phone;
+    }
+    save();
+    render();
+    openGuestForms(order.id);
+    if (action === "create" || action === "reopen") {
+      const link = $("dlg").querySelector(`a[href="/booking#${result.token}"]`);
+      link?.focus();
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+const guestFormFields = [
+  ["name", "Họ tên", "text"],
+  ["phone", "Điện thoại", "tel"],
+  ["dob", "Ngày sinh", "date"],
+  ["gender", "Giới tính", "text"],
+  ["height", "Chiều cao (cm)", "number"],
+  ["weight", "Cân nặng (kg)", "number"],
+  ["identity", "CCCD / Hộ chiếu", "text"],
+  ["address", "Địa chỉ", "text"],
+  ["email", "Email", "email"],
+  ["pickup", "Điểm đón", "text"],
+  ["dropoff", "Điểm trả", "text"],
+  ["medal", "Tên in trên huy chương", "text"],
+  ["diet", "Chế độ ăn", "text"],
+  ["allergy", "Dị ứng", "text"],
+  ["experience", "Kinh nghiệm trekking", "text"],
+  ["health", "Thông tin sức khỏe", "text"],
+  ["emergency", "Người liên hệ khẩn cấp", "text"],
+  ["emergencyPhone", "SĐT khẩn cấp", "tel"],
+  ["relation", "Mối quan hệ", "text"],
+  ["notes", "Ghi chú", "text"],
+];
+const reusableGuestFields = new Set(["name", "phone", "dob", "gender", "address", "email"]);
+
+function openForm(k, b) {
+  let o = db.orders.find((x) => x.id === k),
+    g = o.guests.find((x) => x.id === b);
+  if (!g) {
+    $("dlg").innerHTML = `<h3>Chọn suất đăng ký</h3>${o.guests
+      .filter((x) => !x.profile && x.status === "Xác nhận")
+      .map(
+        (x) =>
+          `<p><button onclick="openForm('${k}','${x.id}')">${esc(x.name)} · ${money(x.price)}</button></p>`,
+      )
+      .join("")}<button onclick="openGuestForms('${k}')">Quay lại</button>`;
+    return;
+  }
+  const saved = db.customerProfiles[normalize(g.phone)];
+  const sameName = saved?.name && g.name &&
+    saved.name.trim().toLocaleLowerCase("vi") === g.name.trim().toLocaleLowerCase("vi");
+  const reusable = sameName ? saved : {};
+  const fieldInput = ([key, label, type]) => {
+    const defaultValue = key === "phone" ? g.phone :
+      key === "name" && !/^Khách \d+$/.test(g.name) ? g.name : "";
+    const value = g.profile?.[key] ?? (reusableGuestFields.has(key) ? reusable[key] : undefined) ?? defaultValue;
+    return `<div><label>${label}<input name="${key}" type="${type}" ${type === "number" ? 'step="any"' : ""}
+      ${["name", "phone", "dob", "emergency", "emergencyPhone"].includes(key) ? "required" : ""}
+      value="${esc(value)}"></label></div>`;
+  };
+  const isProfile = ([key]) => reusableGuestFields.has(key) || key === "identity";
+  $("dlg").innerHTML = `<h3>NEXA | Thông tin tham gia</h3>
+    <p>${esc(o.tour)} · ${esc(o.date)} · ${money(g.price)}</p>
+    <form id="guestForm">
+      <h3>Hồ sơ khách</h3>
+      <div class="grid">${guestFormFields.filter(isProfile).map(fieldInput).join("")}</div>
+      <h3>Thông tin chuyến này</h3>
+      <div class="grid" data-trip-fields>${guestFormFields.filter(field => !isProfile(field)).map(fieldInput).join("")}</div>
+      <p><small>Chỉ nhập dữ liệu giả để thử nghiệm.</small></p>
+      <button class="gold" type="submit">Gửi thông tin</button>
+      <button type="button" class="alt" onclick="openGuestForms('${k}')">Quay lại</button>
+    </form>`;
+  $("guestForm").onsubmit = (e) => {
+    e.preventDefault();
+    g.profile = Object.fromEntries(new FormData(e.target));
+    g.name = g.profile.name;
+    g.phone = g.profile.phone;
+    save();
+    render();
+    docView(k, b);
+  };
+}
+function bulk(k) {
+  let o = db.orders.find((x) => x.id === k),
+    gs = o.guests.filter((g) => g.status === "Xác nhận");
+  $("dlg").innerHTML =
+    `<h3>Thu tiền nhóm · ${k}</h3><label>Người thanh toán</label><input id="payer" value="${esc(o.rep)}"><label>Số tiền thực nhận</label><input id="bulkAmount" type="number" min="1" oninput="bulkTotal()"><label>Mã giao dịch / ghi chú</label><input id="bulkRef"><p><button class="alt" onclick="allocate('${k}','deposit')">Theo cọc còn thiếu</button> <button class="alt" onclick="allocate('${k}','equal')">Chia đều</button> <button class="alt" onclick="allocate('${k}','full')">Thanh toán đủ</button></p><table><tr><th>Khách</th><th>Còn thiếu</th><th>Phân bổ</th></tr>${gs.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price - g.paid)}</td><td><input class="alloc" data-id="${g.id}" type="number" min="0" max="${g.price - g.paid}" value="0" oninput="bulkTotal()"></td></tr>`).join("")}</table><p id="bulkTotal"></p><button class="gold" onclick="commitBulk('${k}')">Lưu giao dịch</button> <button class="alt" onclick="$('dlg').close()">Đóng</button>`;
+  $("dlg").showModal();
+  bulkTotal();
+}
+function allocations() {
+  return [...document.querySelectorAll(".alloc")];
+}
+function bulkTotal() {
+  let n = Number($("bulkAmount").value) || 0,
+    a = allocations().reduce((s, x) => s + Number(x.value || 0), 0);
+  $("bulkTotal").textContent =
+    "Đã phân bổ: " + money(a) + " · Chênh lệch: " + money(n - a);
+}
+function allocate(k, mode) {
+  let xs = allocations(),
+    o = db.orders.find((x) => x.id === k);
+  if (mode === "deposit" || mode === "full") {
+    xs.forEach((x) => {
+      let g = o.guests.find((g) => g.id === x.dataset.id);
+      x.value = Math.max(
+        0,
+        Math.min(
+          g.price - g.paid,
+          mode === "full" ? g.price - g.paid : g.deposit - g.paid,
+        ),
+      );
+    });
+    $("bulkAmount").value = xs.reduce((s, x) => s + Number(x.value), 0);
+  } else {
+    let left = Math.floor(num($("bulkAmount").value));
+    xs.forEach((x) => (x.value = 0));
+    while (left > 0) {
+      let eligible = xs.filter((x) => Number(x.value) < Number(x.max));
+      if (!eligible.length) break;
+      let share = Math.max(1, Math.floor(left / eligible.length));
+      for (let x of eligible) {
+        let v = Math.min(left, share, Number(x.max) - Number(x.value));
+        x.value = Number(x.value) + v;
+        left -= v;
+        if (!left) break;
+      }
+    }
+  }
+  bulkTotal();
+}
+function commitBulk(k) {
+  let o = db.orders.find((x) => x.id === k),
+    n = Number($("bulkAmount").value),
+    payer = $("payer").value.trim(),
+    xs = allocations().map((x) => ({
+      booking: x.dataset.id,
+      amount: Number(x.value),
+    }));
+  if (
+    !payer ||
+    !Number.isSafeInteger(n) ||
+    n <= 0 ||
+    xs.some(
+      (x) =>
+        !Number.isSafeInteger(x.amount) ||
+        x.amount < 0 ||
+        x.amount > find(k, x.booking).price - find(k, x.booking).paid,
+    ) ||
+    xs.reduce((s, x) => s + x.amount, 0) !== n
+  )
+    return alert(
+      "Kiểm tra người trả, số tiền và phân bổ. Tổng phân bổ phải bằng thực nhận.",
+    );
+  let tx = {
+    id: id("NX-PAY-"),
+    order: k,
+    payer,
+    amount: n,
+    ref: $("bulkRef").value,
+    at: new Date().toISOString(),
+    allocations: xs.filter((x) => x.amount),
+  };
+  tx.allocations.forEach((x) => {
+    let g = find(k, x.booking);
+    g.paid += x.amount;
+    g.cash += x.amount;
+  });
+  db.payments.push(tx);
+  save();
+  $("dlg").close();
+  render();
+  alert("Đã lưu " + tx.id + " · " + money(n));
+}
+
+function drawDraftAlloc() {
+  $("draftAlloc").innerHTML =
+    `<table><tr><th>Khách</th><th>Giá tour</th><th>Tiền phân bổ</th><th>Bảo lưu</th><th>Còn thiếu</th></tr>${draft.rows.map((g, i) => `<tr><td>Khách ${i + 1}${i === 0 ? " (Đại diện)" : ""}</td><td id="dp${i}"></td><td><input id="da${i}" type="number" min="0" value="${esc(g.paid)}" oninput="change(${i},'paid',this.value)"></td><td id="dc${i}"></td><td id="dr${i}"></td></tr>`).join("")}</table>`;
+}
+function draftAllocate(mode) {
+  let gs = draft.rows;
+  if (mode === "equal") {
+    let left = Math.floor(num($("draftAmount").value));
+    gs.forEach((g) => (g.paid = 0));
+    while (left > 0) {
+      let eligible = gs.filter(
+        (g) => g.paid < Math.max(0, (price(g) || 0) - creditAvailable(g)),
+      );
+      if (!eligible.length) break;
+      let share = Math.max(1, Math.floor(left / eligible.length));
+      for (let g of eligible) {
+        let v = Math.min(
+          left,
+          share,
+          Math.max(0, price(g) - creditAvailable(g) - g.paid),
+        );
+        g.paid += v;
+        left -= v;
+        if (!left) break;
+      }
+    }
+  } else {
+    gs.forEach(
+      (g) =>
+        (g.paid = Math.min(
+          Math.max(0, (price(g) || 0) - creditAvailable(g)),
+          mode === "full" ? Infinity : Math.max(0, mode - creditAvailable(g)),
+        )),
+    );
+    $("draftAmount").value = gs.reduce((a, g) => a + g.paid, 0);
+  }
+  drawDraftAlloc();
+  calc();
+}
+function inlinePayment(o) {
+  let tx = db.payments.filter((t) => t.order === o.id);
+  return `<h4>Lịch sử thu tiền và phân bổ</h4>${tx.map((t) => `<p><b>${esc(t.id)} · ${esc(t.payer)} · ${money(t.amount)}</b><br>${t.allocations.map((a) => esc(o.guests.find((g) => g.id === a.booking)?.name || a.booking) + " : " + money(a.amount)).join(" · ")}</p>`).join("") || '<p class="muted">Chưa có giao dịch nhóm được ghi nhận.</p>'}`;
+}
+
+let role = "Chủ/Admin";
+let settingsSection = "Nguồn khách";
+const staffRoles = ["CSKH", "Điều hành", "Kế toán"];
+const isOwner = () => role === "Chủ/Admin";
+const canEditSettings = () => isOwner() || (staffRoles.includes(role) && db.settingsEditors.includes(role));
+
+function allowed() {
+  const pages = {
+    "Chủ/Admin": [
+      "Tổng quan", "Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Bảng giá",
+      "Điều hành", "Kế toán", "Marketing", "Chi phí & P&L", "Hợp đồng", "Hoàn tiền",
+    ],
+    CSKH: ["Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Hợp đồng"],
+    "Điều hành": ["Điều hành"],
+    "Kế toán": ["Kế toán", "Chi phí & P&L", "Hoàn tiền"],
+  }[role] || [];
+  return canEditSettings() ? [...pages, "Cài đặt"] : pages;
+}
+
+function switchRole(v) {
+  if (v !== "Chủ/Admin" && !staffRoles.includes(v)) return;
+  $("dlg").close();
+  role = v;
+  settingsSection = "Nguồn khách";
+  if (!isOwner()) cloud = { token: null, revision: null, url: null, key: null };
+  go(allowed()[0]);
+}
+function normalize(v) {
+  return String(v || "")
+    .replace(/[^0-9]/g, "")
+    .replace(/^84(?=\d{9}$)/, "0");
+}
+function syncCredits() {
+  if (!draft || !$("phone")) return;
+  const creditsByPhone = new Map();
+  for (const credit of db.credits) {
+    const phone = normalize(credit.phone);
+    if (!phone || !valid(credit)) continue;
+    const matches = creditsByPhone.get(phone) ?? [];
+    matches.push(credit);
+    creditsByPhone.set(phone, matches);
+  }
+  draft.rows.forEach((g, i) => {
+    const phone = normalize(g.phone || (i === 0 ? $("phone").value : ""));
+    const matches = creditsByPhone.get(phone) ?? [];
+    let el = $("credit" + i);
+    if (!el) return;
+    if (!matches.some((c) => c.id === g.credit)) g.credit = "";
+    if (!g.manualCredit && !g.credit && matches.length)
+      g.credit = matches[0].id;
+    el.innerHTML =
+      '<option value="">Không áp dụng</option>' +
+      matches
+        .map(
+          (c) =>
+            `<option value="${esc(c.id)}">${esc(c.id)} · ${money(balance(c))}</option>`,
+        )
+        .join("");
+    el.value = g.credit;
+  });
+}
+function creditAvailable(g) {
+  let c = db.credits.find((c) => c.id === g.credit);
+  return c && valid(c) ? balance(c) : 0;
+}
+function editGuest(o, b) {
+  if (!["Chủ/Admin", "CSKH"].includes(role)) return;
+  let g = find(o, b),
+    before = JSON.stringify({
+      name: g.name,
+      phone: g.phone,
+      profile: g.profile,
+    });
+  openForm(o, b);
+  if (!$("dlg").open) $("dlg").showModal();
+  let f = $("guestForm");
+  f.querySelector("button[type=submit]").textContent = "Lưu chỉnh sửa";
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    let p = Object.fromEntries(new FormData(f));
+    if (
+      normalize(p.phone) !== normalize(g.phone) &&
+      db.credits.some(
+        (c) =>
+          c.booking === b ||
+          (normalize(c.phone) === normalize(g.phone) && balance(c) > 0),
+      )
+    )
+      return alert(
+        "Có bảo lưu liên quan: cần đối soát danh tính trước khi đổi SĐT.",
+      );
+    g.profile = p;
+    g.name = p.name;
+    g.phone = p.phone;
+    db.audit.push({
+      booking: b,
+      at: new Date().toISOString(),
+      role,
+      before,
+      after: JSON.stringify(p),
+    });
+    save();
+    $("dlg").close();
+    render();
+  };
+}
+const accountingFilters = { tour: "", date: "", month: "" };
+
+function matchesAccountingTrip(tour, date) {
+  return (!accountingFilters.tour || tour === accountingFilters.tour) &&
+    (!accountingFilters.date || date === accountingFilters.date) &&
+    (!accountingFilters.month || date.startsWith(accountingFilters.month + "-"));
+}
+
+function changeAccountingFilter(field, value) {
+  accountingFilters[field] = value;
+  if (field === "month") accountingFilters.date = "";
+  if (field === "date" && value && !value.startsWith(accountingFilters.month + "-"))
+    accountingFilters.month = "";
+  render();
+}
+
+function profitReport() {
+  const trips = new Map();
+  for (const { tour, date } of db.orders) {
+    const key = tour + " / " + date;
+    if (matchesAccountingTrip(tour, date) && !trips.has(key))
+      trips.set(key, { tour, date, guests: 0, gross: 0, plan: 0, actual: 0 });
+  }
+  for (const guest of active()) {
+    const trip = trips.get(guest.order.tour + " / " + guest.order.date);
+    if (trip) {
+      trip.guests++;
+      trip.gross += guest.price;
+    }
+  }
+  for (const expense of db.expenses) {
+    const trip = trips.get(expense.trip);
+    if (trip) {
+      trip.plan += num(expense.plan);
+      trip.actual += num(expense.actual);
+    }
+  }
+  const rate = db.vatRate ?? 10;
+  const rows = [...trips.values()]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.tour.localeCompare(b.tour, "vi"))
+    .map(trip => {
+      const net = Math.round(trip.gross / (1 + rate / 100));
+      return { ...trip, net, profit: net - trip.actual };
+    });
+  const totals = rows.reduce((total, row) => total.map((value, index) =>
+    value + [row.guests, row.gross, row.net, row.plan, row.actual, row.profit][index]),
+    [0, 0, 0, 0, 0, 0]);
+  const tours = [...new Set(db.orders.map(order => order.tour))].sort((a, b) => a.localeCompare(b, "vi"));
+  const reportTitle = accountingFilters.date ? "P&L theo ngày khởi hành" :
+    accountingFilters.month ? "Báo cáo P&L tháng " + accountingFilters.month.split("-").reverse().join("/") :
+    "P&L theo chuyến";
+  return `<div class="panel">
+    <h3>${esc(reportTitle)}</h3>
+    <button type="button" onclick="openExpense()">Nhập chi phí theo chuyến</button>
+    <div class="grid">
+      <label>Cung<select onchange="changeAccountingFilter('tour',this.value)">
+        <option value="">Tất cả cung</option>
+        ${tours.map(tour => `<option value="${esc(tour)}" ${tour === accountingFilters.tour ? "selected" : ""}>${esc(tour)}</option>`).join("")}
+      </select></label>
+      <label>Tháng báo cáo<input type="month" value="${esc(accountingFilters.month)}" onchange="changeAccountingFilter('month',this.value)"></label>
+      <label>Ngày khởi hành<input type="date" value="${esc(accountingFilters.date)}" onchange="changeAccountingFilter('date',this.value)"></label>
+      <label>VAT ước tính (%)<input type="number" min="0" max="100" value="${rate}"
+        onchange="db.vatRate=Math.max(0,Math.min(100,num(this.value)));save();render()"></label>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Cung</th><th>Ngày khởi hành</th><th>Khách</th><th>Booking gồm VAT</th><th>Booking chưa VAT</th><th>Dự toán chi</th><th>Chi thực tế</th><th>Lãi/lỗ gộp</th><th>Thao tác</th></tr></thead>
+      <tbody>${rows.map(row => `<tr><td>${esc(row.tour)}</td><td>${esc(row.date)}</td><td>${row.guests}</td>
+        ${[row.gross, row.net, row.plan, row.actual, row.profit].map(value => `<td>${money(value)}</td>`).join("")}<td><button type="button" class="alt" data-expense-trip="${esc(row.tour + " / " + row.date)}" onclick="openExpense(this.dataset.expenseTrip)">Nhập chi phí</button></td></tr>`).join("") ||
+        '<tr><td colspan="9">Không có chuyến khớp bộ lọc.</td></tr>'}</tbody>
+      <tfoot><tr><th colspan="2" scope="row">Tổng · ${rows.length} chuyến</th><td>${totals[0]}</td>
+        ${totals.slice(1).map(value => `<td>${money(value)}</td>`).join("")}</tr></tfoot>
+    </table></div>
+    <p class="muted">Tổng theo ngày khởi hành. Lãi/lỗ gộp ước tính bằng giá trị booking chưa VAT trừ chi phí thực tế đã ghi. Cần ghi đủ chi phí để chốt từng chuyến.</p>
+  </div>`;
+}
+
+function accounting() {
+  const groups = {};
+  active().filter(g => matchesAccountingTrip(g.order.tour, g.order.date)).forEach((g) => {
+    let k = JSON.stringify([g.order.tour, g.order.date, g.service, g.price]);
+    let x = (groups[k] ??= {
+      tour: g.order.tour,
+      date: g.order.date,
+      service: g.service,
+      price: g.price,
+      n: 0,
+      paid: 0,
+      cash: 0,
+    });
+    x.n++;
+    x.paid += g.paid;
+    x.cash += g.cash || 0;
+  });
+  let a = Object.values(groups);
+  $("main").innerHTML +=
+    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${{ base: "Chân núi", one: "Một chiều", round: "Hai chiều" }[x.service]}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
+  window.accountRows = a;
+}
+function exportAccounting() {
+  let rows = [
+    ["Cung", "Ngày", "Gói", "Giá", "Pax", "Tổng", "Đã trả", "Công nợ"],
+    ...window.accountRows.map((x) => [
+      x.tour,
+      x.date,
+      x.service,
+      x.price,
+      x.n,
+      x.price * x.n,
+      x.paid,
+      x.price * x.n - x.paid,
+    ]),
+  ];
+  let blob = new Blob(
+    [
+      "\ufeff" +
+        rows
+          .map((r) =>
+            r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(","),
+          )
+          .join("\n"),
+    ],
+    { type: "text/csv;charset=utf-8" },
+  );
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "NEXA-ke-toan.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function marketing() {
+  let a = Object.create(null);
+  db.orders.forEach((o) => {
+    let x = (a[o.source || "Chưa xác định"] ??= {
+      orders: 0,
+      pax: 0,
+      value: 0,
+    });
+    x.orders++;
+    o.guests
+      .filter((g) => g.status === "Xác nhận")
+      .forEach((g) => {
+        x.pax++;
+        x.value += g.price;
+      });
+  });
+  $("main").innerHTML +=
+    `<div class="panel"><table><tr><th>Nguồn</th><th>Đơn</th><th>Pax</th><th>Giá trị</th></tr>${Object.entries(
+      a,
+    )
+      .map(
+        ([k, x]) =>
+          `<tr><td>${esc(k)}</td><td>${x.orders}</td><td>${x.pax}</td><td>${money(x.value)}</td></tr>`,
+      )
+      .join("")}</table></div>`;
+}
+function settings() {
+  if (!canEditSettings()) return;
+  const sections = {
+    "Nguồn khách": sourceSettings,
+    "Mẫu hợp đồng": templateSettings,
+    "Cấu hình form": configPage,
+    ...(isOwner() ? {
+      "Quản lý tài khoản": accountSettings,
+      "Quyền chỉnh sửa": permissionSettings,
+      "Nhật ký": auditSettings,
+      "Đồng bộ": cloudPage,
+    } : {}),
+  };
+  if (!Object.hasOwn(sections, settingsSection)) settingsSection = "Nguồn khách";
+  $("main").insertAdjacentHTML("beforeend", `<nav class="settings-nav" aria-label="Mục cài đặt">
+    ${Object.keys(sections).map((section) => `<button class="alt" type="button" data-settings-section="${section}"
+      aria-pressed="${section === settingsSection}">${section}</button>`).join("")}
+  </nav>`);
+  sections[settingsSection]();
+}
+
+function accountSettings() {
+  $("main").insertAdjacentHTML("beforeend", `<iframe class="settings-accounts"
+    title="Quản lý tài khoản" src="/admin/accounts?embedded=1"></iframe>`);
+}
+
+function sourceSettings() {
+  $("main").insertAdjacentHTML("beforeend", `<section class="panel"><h3>Nguồn khách hàng</h3>
+    <ul class="settings-sources">${db.sources.map((source) => `<li>${esc(source)}</li>`).join("")}</ul>
+    <label>Nguồn mới<input id="newSource" maxlength="100"></label>
+    <p><button onclick="addSource()">Thêm nguồn</button></p>
+  </section>`);
+}
+
+function addSource() {
+  if (!canEditSettings()) return;
+  const value = $("newSource").value.trim();
+  if (!value || db.sources.includes(value)) return;
+  db.sources.push(value);
+  save();
+  render();
+}
+
+function auditSettings() {
+  $("main").insertAdjacentHTML("beforeend", `<section class="panel"><h3>Nhật ký chỉnh sửa khách</h3>
+    ${[...db.audit].reverse().map((entry) => `<p>${esc(entry.at)} · ${esc(entry.role)} · ${esc(entry.booking)}</p>`).join("") ||
+      '<p class="muted">Chưa có chỉnh sửa.</p>'}
+  </section>`);
+}
+
+function permissionSettings() {
+  $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="editPermissions">
+    <h3>Quyền chỉnh sửa cấu hình</h3>
+    <p>Cho phép vai trò đã chọn chỉnh nguồn khách, mẫu hợp đồng và cấu hình form.</p>
+    <p class="muted">Vai trò dùng để thử giao diện trên trình duyệt này.</p>
+    ${staffRoles.map((staffRole) => `<label class="settings-check"><input type="checkbox" name="editor" value="${staffRole}"
+      ${db.settingsEditors.includes(staffRole) ? "checked" : ""}> ${staffRole}</label>`).join("")}
+    <p><button type="submit">Lưu quyền</button> <span role="status"></span></p>
+  </form>`);
+  $("editPermissions").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!isOwner()) return;
+    const form = event.currentTarget;
+    db.settingsEditors = new FormData(form).getAll("editor").filter((value) => staffRoles.includes(value));
+    save();
+    form.querySelector('[role="status"]').textContent = "Đã lưu quyền.";
+  });
+}
+
+const oldRender = render;
+render = function () {
+  oldRender();
+  if (page === "Chi phí & P&L") expensePage();
+  if (page === "Hợp đồng") documentsPage();
+  if (page === "Hoàn tiền") refundPage();
+  if (page === "Điều hành") operationsPage();
+  if (page === "Kế toán")
+    $("main").innerHTML +=
+      `<div class="panel">Toàn hệ thống · Hoàn tiền đã ghi nhận: ${money(db.refunds.reduce((s, r) => s + r.amount, 0))} · Dòng tiền thuần: ${money(db.payments.reduce((s, r) => s + r.amount, 0) - db.refunds.reduce((s, r) => s + r.amount, 0))}</div>`;
+};
+const departures = () => [
+  ...new Set(db.orders.map((o) => o.tour + " / " + o.date)),
+];
+const options = (xs) => xs.map((x) => `<option>${esc(x)}</option>`).join("");
+function expensePage() {
+  $("main").insertAdjacentHTML("beforeend", profitReport());
+}
+
+function openExpense(selectedTrip) {
+  if (!allowed().includes("Chi phí & P&L")) return;
+  const keys = departures().sort((a, b) => a.localeCompare(b, "vi"));
+  const dialog = $("dlg");
+  dialog.innerHTML = `<h3>Chi phí theo chuyến</h3>${keys.length ? `
+    <form id="expenseForm">
+      <label>Chuyến (cung và ngày khởi hành)<select name="trip" required>
+        <option value="">Chọn chuyến</option>${options(keys)}
+      </select></label>
+      <label>Hạng mục<select name="category">${options(["Xe", "Guide", "Ăn uống", "Local", "Bảo hiểm", "Thiết bị", "Khác"])}</select></label>
+      <div class="grid">
+        <label>Dự toán (đồng)<input name="plan" type="number" min="0"></label>
+        <label>Chi thực tế (đồng)<input name="actual" type="number" min="0"></label>
+      </div>
+      <p class="muted">Nhập số tiền sau khi loại phần VAT được khấu trừ, nếu có.</p>
+      <label>Ghi chú<input name="note"></label>
+      <p><button type="submit">Lưu chi phí</button></p>
+    </form>
+    <h4>Chi phí đã ghi cho chuyến</h4><div id="recordedExpenses"></div>` : '<p>Cần tạo đơn hàng có cung và ngày khởi hành trước khi nhập chi phí.</p>'}
+    <button type="button" class="alt" onclick="$('dlg').close()">Đóng</button>`;
+  dialog.showModal();
+  if (!keys.length) return;
+
+  const form = $("expenseForm");
+  const trip = form.elements.trip;
+  trip.value = selectedTrip || (keys.length === 1 ? keys[0] : "");
+  function showRecordedExpenses() {
+    $("recordedExpenses").innerHTML = db.expenses
+      .filter(expense => expense.trip === trip.value)
+      .map(expense => `<p><strong>${esc(expense.cat)}</strong> · Dự toán ${money(expense.plan)} · Thực tế ${money(expense.actual)} ${esc(expense.note)}</p>`)
+      .join("") || '<p class="muted">Chưa có khoản chi cho chuyến đã chọn.</p>';
+  }
+  trip.addEventListener("change", showRecordedExpenses);
+  showRecordedExpenses();
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const { plan, actual } = form.elements;
+    if (!keys.includes(trip.value)) return;
+    if (!plan.value && !actual.value) return alert("Nhập dự toán hoặc số tiền chi thực tế.");
+    db.expenses.push({
+      id: id("EX-"),
+      trip: trip.value,
+      cat: form.elements.category.value,
+      plan: num(plan.value),
+      actual: num(actual.value),
+      note: form.elements.note.value.trim(),
+    });
+    save();
+    dialog.close();
+    render();
+  });
+}
+function operationsPage() {
+  const manifestFields = [
+    ["Mã đơn", (guest) => guest.order.id],
+    ...guestFormFields
+      .filter(([key]) => key !== "identity")
+      .map(([key, label]) => [label, (guest) => guest.profile?.[key] ?? guest[key]]),
+    ...db.fields.map(({ key, label }) => [label, (guest) => guest.profile?.[key]]),
+  ];
+  const trips = new Map();
+  for (const order of db.orders) {
+    const key = order.tour + " / " + order.date;
+    if (!trips.has(key)) trips.set(key, { key, tour: order.tour, date: order.date, guests: [] });
+    const trip = trips.get(key);
+    for (const guest of order.guests) {
+      if (guest.status === "Xác nhận") trip.guests.push({ ...guest, order });
+    }
+  }
+  const tripList = [...trips.values()];
+  $("main").insertAdjacentHTML("beforeend", tripList.map((trip, index) => {
+    const guide = db.guideAssignments[trip.key] || {};
+    return `<details class="panel order-panel" data-operations-trip="${index}">
+      <summary><strong>${esc(trip.tour)}</strong> <time datetime="${esc(trip.date)}">${esc(trip.date)}</time> · ${trip.guests.length} khách</summary>
+      <div class="order-details">
+        <form data-guide-form>
+          <h3>Phân công guide</h3>
+          <div class="grid">
+            <label>Guide chính<input name="lead" maxlength="120" value="${esc(guide.lead)}"></label>
+            <label>Guide hỗ trợ<input name="assistant" maxlength="120" value="${esc(guide.assistant)}"></label>
+            <label>SĐT liên hệ<input name="phone" type="tel" maxlength="30" value="${esc(guide.phone)}"></label>
+          </div>
+          <label>Ghi chú phân công<textarea name="notes" maxlength="500">${esc(guide.notes)}</textarea></label>
+          <label>Hậu cần<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
+          <p><button type="submit">Lưu phân công</button> <span data-guide-status role="status"></span></p>
+        </form>
+        <h3>Khách đã xác nhận</h3>
+        ${trip.guests.length ? `<p><button type="button" class="alt" data-export-manifest>Tải Excel</button> <span data-export-status role="status"></span></p>
+          <div class="scroll"><table>
+            <thead><tr>${manifestFields.map(([label]) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
+            <tbody>${trip.guests.map((guest) => `<tr>${manifestFields.map(([, getValue]) => `<td>${esc(getValue(guest) || "—")}</td>`).join("")}</tr>`).join("")}</tbody>
+          </table></div>` : '<p class="muted">Chưa có khách xác nhận.</p>'}
+      </div>
+    </details>`;
+  }).join("") || '<p class="panel">Chưa có chuyến.</p>');
+
+  for (const section of $("main").querySelectorAll("[data-operations-trip]")) {
+    const trip = tripList[Number(section.dataset.operationsTrip)];
+    const form = section.querySelector("[data-guide-form]");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const { logistics, ...assignment } = Object.fromEntries(new FormData(form));
+      db.guideAssignments[trip.key] = assignment;
+      db.assignments[trip.key] = logistics;
+      save();
+      section.querySelector("[data-guide-status]").textContent = "Đã lưu phân công.";
+    });
+    const exportButton = section.querySelector("[data-export-manifest]");
+    exportButton?.addEventListener("click", () => exportManifest(trip, manifestFields, exportButton, section.querySelector("[data-export-status]")));
+  }
+}
+
+async function exportManifest(trip, manifestFields, button, status) {
+  button.disabled = true;
+  status.textContent = "Đang tạo Excel…";
+  try {
+    const rows = [
+      ["Cung", "Ngày khởi hành", ...manifestFields.map(([label]) => label)],
+      ...trip.guests.map((guest) => [
+        trip.tour, trip.date, ...manifestFields.map(([, getValue]) => String(getValue(guest) ?? "")),
+      ]),
+    ];
+    const filename = trip.tour.replace(/[^\p{L}\p{N}-]+/gu, "-");
+    await writeXlsxFile(rows).toFile(`NEXA-${filename}-${trip.date}.xlsx`);
+    status.textContent = "Đã tạo file Excel.";
+  } catch {
+    status.textContent = "Không tạo được file Excel. Vui lòng thử lại.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function configPage() {
+  $("main").innerHTML +=
+    `<div class="panel"><h3>Điểm đón trả theo cung</h3><label>Cung</label><select id="pointTour" onchange="loadPoints()">${options([...new Set(db.prices.map((p) => p.name))])}</select><label>Điểm đón (mỗi dòng một điểm)</label><textarea id="pickList"></textarea><label>Điểm trả</label><textarea id="dropList"></textarea><button onclick="savePoints()">Lưu điểm</button></div><div class="panel"><h3>Trường bổ sung cho form</h3>${db.fields.map((f, i) => `<p>${esc(f.label)} · ${f.required ? "Bắt buộc" : "Tùy chọn"} <button onclick="removeField(${i})">Xóa</button></p>`).join("")}<label>Tên câu hỏi</label><input id="fieldLabel"><label><input style="width:auto" type="checkbox" id="fieldRequired"> Bắt buộc</label><button onclick="addField()">Thêm câu hỏi</button></div>`;
+  loadPoints();
+}
+function loadPoints() {
+  let p = db.points[$("pointTour").value] || {};
+  $("pickList").value = (p.pickup || []).join("\n");
+  $("dropList").value = (p.dropoff || []).join("\n");
+}
+function savePoints() {
+  if (!canEditSettings() || !$("pointTour")?.value) return;
+  db.points[$("pointTour").value] = {
+    pickup: $("pickList")
+      .value.split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean),
+    dropoff: $("dropList")
+      .value.split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean),
+  };
+  save();
+  render();
+}
+function addField() {
+  if (!canEditSettings()) return;
+  let l = $("fieldLabel").value.trim();
+  if (!l) return;
+  db.fields.push({
+    key: id("field"),
+    label: l,
+    required: $("fieldRequired").checked,
+  });
+  save();
+  render();
+}
+function removeField(index) {
+  if (!canEditSettings() || !db.fields[index]) return;
+  if (!confirm("Bỏ câu hỏi này khỏi form? Câu trả lời đã lưu vẫn nằm trong hồ sơ cũ.")) return;
+  db.fields.splice(index, 1);
+  save();
+  render();
+}
+
+const oldOpen = openForm;
+openForm = function (k, b) {
+  oldOpen(k, b);
+  if (!b) return;
+  let o = db.orders.find((x) => x.id === k),
+    g = find(k, b),
+    f = $("guestForm");
+  if (!f) return;
+  for (let key of ["pickup", "dropoff"]) {
+    let xs = db.points[o.tour]?.[key];
+    if (xs?.length) {
+      let input = f.elements[key],
+        sel = document.createElement("select");
+      sel.name = key;
+      sel.innerHTML =
+        '<option value="">Chọn điểm</option>' +
+        options([...new Set([...xs, ...(input.value ? [input.value] : [])])]);
+      sel.value = input.value;
+      input.replaceWith(sel);
+    }
+  }
+  for (let x of db.fields) {
+    let d = document.createElement("div");
+    d.innerHTML = `<label>${esc(x.label)}</label><input name="${esc(x.key)}" ${x.required ? "required" : ""} value="${esc(g.profile?.[x.key] || "")}">`;
+    f.querySelector("[data-trip-fields]").append(d);
+  }
+  f.querySelector("small").textContent =
+    "Sau khi lưu, bạn sẽ xem và xác nhận các văn bản trước khi ký thử.";
+  let prev = f.onsubmit;
+  f.onsubmit = (e) => {
+    prev(e);
+    if (g.profile) {
+      let p = normalize(g.phone);
+      if (p) db.customerProfiles[p] = Object.fromEntries(
+        [...reusableGuestFields].map((key) => [key, g.profile[key]]),
+      );
+      save();
+    }
+  };
+};
+function templateSettings() {
+  $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="documentTemplates">
+    <h3>Mẫu văn bản</h3>
+    <p class="muted">Nội dung bổ sung cho văn bản dự thảo. Các bản đã ký giữ nội dung lúc ký.</p>
+    <label>Hợp đồng<textarea name="contract" rows="6">${esc(db.templates.contract)}</textarea></label>
+    <label>Bản cam kết<textarea name="waiver" rows="6">${esc(db.templates.waiver)}</textarea></label>
+    <p><button type="submit">Lưu mẫu</button> <span role="status"></span></p>
+  </form>`);
+  $("documentTemplates").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!canEditSettings()) return;
+    const form = event.currentTarget;
+    db.templates = { ...db.templates, ...Object.fromEntries(new FormData(form)) };
+    save();
+    form.querySelector('[role="status"]').textContent = "Đã lưu mẫu.";
+  });
+}
+
+function documentsPage() {
+  const orders = db.orders.filter((order) => order.guests.length);
+  $("main").insertAdjacentHTML("beforeend", orders.map((order) => {
+    const signed = order.guests.filter((guest) => db.documents[guest.id]).length;
+    return `<details class="panel order-panel">
+      <summary><strong>${esc(order.tour)}</strong> · ${esc(order.date)} · ${esc(order.id)} · ${signed}/${order.guests.length} đã ký thử</summary>
+      <div class="order-details">${order.guests.map((guest) => `<p>
+        ${esc(guest.name)} · ${db.documents[guest.id] ? "Đã ký thử" : "Chưa ký"}
+        <button type="button" class="alt" data-document-order="${esc(order.id)}" data-document-guest="${esc(guest.id)}">Xem hợp đồng</button>
+      </p>`).join("")}</div>
+    </details>`;
+  }).join("") || '<p class="panel">Chưa có văn bản theo khách.</p>');
+}
+
+const nexaLegalName = "CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE";
+const nexaRegisteredAddress = "232A Lê Cao Lãng, Khu phố 12, Phường Phú Thạnh, Thành phố Hồ Chí Minh";
+const nexaTravelLicense = "79-0585/2026/SDL-GP LHNĐ";
+const nexaPolicy = "https://www.nextadventure.vn/chinh-sach";
+
+function docText(o, g) {
+  const profile = g.profile || {};
+  const date = vietnamDate.format(new Date()).split("-").reverse().join("/");
+  const tour = `${o.tour} · Khởi hành ${o.date} · Mã đơn ${o.id} · Mã khách ${g.id}`;
+  const company = `${nexaLegalName}
+Trụ sở · ${nexaRegisteredAddress}
+Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
+  const guest = `Họ và tên · ${profile.name || g.name}
+Điện thoại · ${profile.phone || g.phone || "Chưa cung cấp"}
+Địa chỉ · ${profile.address || "Chưa cung cấp"}`;
+
+  return {
+    contract: `${company}
+
+CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập – Tự do – Hạnh phúc
+
+HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA
+Số tham chiếu: ${g.id}
+TP. Hồ Chí Minh, ngày ${date.replace(/^(..)\/(..)\/(....)$/, "$1 tháng $2 năm $3")}
+Mẫu thử nghiệm
+
+Căn cứ Bộ luật Dân sự số 91/2015/QH13, Luật Du lịch số 09/2017/QH14 và Luật Giao dịch điện tử số 20/2023/QH15.
+
+BÊN A · ĐƠN VỊ TỔ CHỨC
+${nexaLegalName}
+Mã số thuế · 0319637178
+Giấy phép kinh doanh dịch vụ lữ hành nội địa · ${nexaTravelLicense}
+Đại diện · Trần Thị Anh Thư, Tổng Giám đốc
+Tài khoản · 1069487648 tại Vietcombank
+Chủ tài khoản · CTCP TM VA DV DU LICH NEXT ADVENTURE
+
+BÊN B · KHÁCH HÀNG THAM GIA
+${guest}
+
+ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
+${tour}
+Lịch trình, điểm đón trả khách, dịch vụ bao gồm và các khoản ngoài giá tour được ghi trong xác nhận đặt tour mà Bên A gửi cho Bên B.
+
+ĐIỀU 2. SỐ LƯỢNG KHÁCH
+Văn bản này áp dụng cho một suất đăng ký. Điều kiện khởi hành của đoàn theo xác nhận đặt tour. Nếu đoàn không đủ khách, NEXA thông báo chậm nhất 2 ngày trước khởi hành và đề xuất lịch hoặc đoàn khác. Khách không chọn phương án thay thế được hoàn toàn bộ số tiền đã thanh toán trong 7 ngày làm việc kể từ khi xác nhận hoàn.
+
+ĐIỀU 3. GIÁ DỊCH VỤ VÀ THANH TOÁN
+Giá suất đăng ký · ${money(g.price)}
+Cọc yêu cầu · ${g.deposit == null ? "Theo xác nhận đặt tour" : money(g.deposit)}
+Đã ghi nhận thanh toán · ${money(g.paid)}
+Còn phải thanh toán · ${money(Math.max(0, g.price - g.paid))}
+Hạn thanh toán và ngoại lệ theo xác nhận đặt tour. Chính sách chung yêu cầu đặt cọc trong 24 giờ, hoàn tất thanh toán trước 7 ngày và gửi form trước 5 ngày. Khách thanh toán qua tài khoản của Bên A hoặc phương thức đã xác nhận với NEXA.
+
+ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN
+NEXA cung cấp dịch vụ đã thỏa thuận, thông tin hành trình, hướng dẫn an toàn và bảo hiểm du lịch theo quy định. Phạm vi, thời gian bảo hiểm và quyền lợi chi trả theo điều khoản bảo hiểm áp dụng cho tour.
+Khách thanh toán đúng hạn, cung cấp thông tin cần thiết chính xác và tuân thủ hướng dẫn an toàn, quy định của điểm đến và pháp luật.
+
+ĐIỀU 5. ĐỔI LỊCH, HỦY TOUR VÀ BẤT KHẢ KHÁNG
+Khách gửi yêu cầu đổi hoặc hủy qua kênh liên hệ NEXA và nhận xác nhận đã tiếp nhận. Với yêu cầu hủy, tính theo thời điểm trước giờ khởi hành: từ 168 giờ giữ khoản cọc áp dụng cho suất đã đặt, từ 120 đến dưới 168 giờ tính 30% giá tour, từ 72 đến dưới 120 giờ tính 50%, dưới 72 giờ hoặc không có mặt tính 100%.
+Với yêu cầu đổi lịch, từ 168 giờ áp dụng đổi theo chính sách NEXA, từ 120 đến dưới 168 giờ hỗ trợ một lần và thu chênh lệch nếu tour mới có giá cao hơn. Dưới 120 giờ áp dụng chính sách hủy. Khoản bảo lưu do khách chủ động dời tour có thời hạn 3 tháng nếu đủ điều kiện. Lịch lễ, Tết áp dụng điều kiện công bố cho chuyến đi.
+Khi bất khả kháng, NEXA thông báo và phối hợp với khách để điều chỉnh hoặc dừng chuyến. Theo chính sách công bố, khoản đã thanh toán được bảo lưu 100% trong 12 tháng và không thu phí hủy trong trường hợp này. Quyền và nghĩa vụ của các bên được xác định theo thỏa thuận và pháp luật.
+Chính sách công bố · ${nexaPolicy}
+
+ĐIỀU 6. VI PHẠM VÀ GIẢI QUYẾT TRANH CHẤP
+Bên vi phạm chịu trách nhiệm đối với thiệt hại theo thỏa thuận và quy định pháp luật. Hai bên ưu tiên giải quyết phản ánh qua kênh liên hệ của NEXA. Mỗi bên có quyền đưa tranh chấp đến cơ quan có thẩm quyền.
+
+ĐIỀU 7. HIỆU LỰC
+Hợp đồng áp dụng cùng xác nhận đặt tour và các nội dung hai bên đã thống nhất. Các bên có thể lưu bản văn bản đã xác nhận để đối chiếu. Việc hoàn tất tour không làm mất quyền yêu cầu xử lý các nghĩa vụ còn tồn tại.
+
+ĐIỀU 8. PHƯƠNG THỨC XÁC NHẬN
+Khi áp dụng chính thức, hình thức giao kết điện tử, việc xác định người xác nhận và lưu bản văn bản được thực hiện theo thỏa thuận và pháp luật về giao dịch điện tử. Thao tác ký trên bản thử nghiệm chỉ dùng để kiểm tra quy trình.
+
+ĐẠI DIỆN BÊN A · XÁC NHẬN CỦA BÊN B
+${db.templates.contract || ""}`,
+    waiver: `${company}
+
+BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA
+Mẫu thử nghiệm · Ngày lập ${date}
+
+THÔNG TIN KHÁCH HÀNG
+${guest}
+Ngày sinh · ${profile.dob || "Chưa cung cấp"}
+${tour}
+
+Biên bản ghi nhận việc khách tự nguyện tham gia chương trình và các nguyên tắc phối hợp an toàn trước và trong hành trình.
+
+ĐIỀU 1. CAM KẾT VỀ SỨC KHỎE
+Khách tự đánh giá khả năng tham gia theo yêu cầu của cung đường. Khách khai báo trung thực tình trạng sức khỏe, dị ứng hoặc yếu tố có thể ảnh hưởng đến an toàn và báo ngay khi có thay đổi. Nếu cần, khách tham khảo ý kiến nhân viên y tế trước khi tham gia.
+
+ĐIỀU 2. NHẬN BIẾT RỦI RO
+Hoạt động ngoài trời có thể gặp thời tiết thay đổi, địa hình trơn dốc, côn trùng, trượt ngã, mất nước, kiệt sức hoặc chấn thương. NEXA phổ biến rủi ro cụ thể của chương trình và thực hiện biện pháp an toàn phù hợp. Xác nhận của khách không loại trừ trách nhiệm pháp lý của NEXA.
+
+ĐIỀU 3. TUÂN THỦ HƯỚNG DẪN
+Khách đi đúng lộ trình, giữ liên lạc với đoàn, chỉ tách đoàn hoặc đổi lộ trình khi được hướng dẫn viên đồng ý, sử dụng trang bị theo hướng dẫn và giữ gìn môi trường. NEXA có thể dừng hoạt động của khách khi có nguy cơ mất an toàn và phối hợp phương án rời hành trình phù hợp. Hoạt động đu dây Chư Bluk áp dụng thêm biên bản riêng tại điểm tổ chức.
+
+ĐIỀU 4. SƠ CỨU, CẤP CỨU VÀ BẢO HIỂM
+Khi có sự cố, NEXA có thể hỗ trợ sơ cứu, liên hệ người được chỉ định, gọi cấp cứu hoặc hỗ trợ di chuyển đến cơ sở y tế. Quyết định chuyên môn thuộc về người có thẩm quyền. Quyền lợi bảo hiểm theo hợp đồng bảo hiểm của chuyến và quy định áp dụng.
+
+ĐIỀU 5. ĐIỀU CHỈNH, TẠM DỪNG HOẶC HỦY HOẠT ĐỘNG
+NEXA có thể thay đổi hoặc dừng hành trình khi điều kiện an toàn, thời tiết hoặc yêu cầu của cơ quan có thẩm quyền đòi hỏi. NEXA thông báo sớm nhất có thể. Đổi lịch, bảo lưu hoặc hoàn tiền theo hợp đồng, chính sách áp dụng và pháp luật.
+
+ĐIỀU 6. TÀI SẢN CÁ NHÂN
+Khách chủ động bảo quản đồ cá nhân và báo hướng dẫn viên khi thất lạc. Trách nhiệm đối với tài sản được xác định theo thỏa thuận và pháp luật.
+
+ĐIỀU 7. BẢO VỆ DỮ LIỆU CÁ NHÂN
+Thông tin định danh, liên hệ và thông tin cần thiết của chuyến được dùng theo mục đích đã thông báo, như tổ chức tour, bảo hiểm và hỗ trợ khẩn cấp. Thông tin sức khỏe chỉ dùng cho nhu cầu an toàn và hỗ trợ liên quan, với quyền truy cập giới hạn theo nhiệm vụ. Việc sử dụng hình ảnh nhận diện cho truyền thông có lựa chọn đồng ý riêng.
+
+ĐIỀU 8. ỨNG XỬ VÀ PHẢN ÁNH
+Khách tôn trọng người tham gia, người dân địa phương và quyền riêng tư. Khách có thể phản ánh, khiếu nại hoặc cung cấp thông tin trung thực theo quy định pháp luật.
+
+ĐIỀU 9. XÁC NHẬN
+Khách đọc văn bản và thông tin chuyến, xác nhận đã hiểu các yêu cầu an toàn và tự nguyện tham gia trước khi ký. Thao tác ký trên bản thử nghiệm chỉ dùng để kiểm tra quy trình.
+
+ĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG
+${db.templates.waiver || ""}`,
+  };
+}
+function documentCard(title, key, consentId, signed) {
+  return `<div class="confirmation-card">
+    ${signed ? "" : `<label class="confirmation-consent">
+      <input id="${consentId}" type="checkbox" disabled aria-describedby="read-${key}">
+      <span>Tôi đã đọc, hiểu và đồng ý với</span>
+    </label>`}
+    <button class="document-link" id="read-${key}" type="button" data-document-reader="${key}" aria-haspopup="dialog">
+      <span class="document-icon" aria-hidden="true"></span> ${title}
+    </button>
+  </div>`;
+}
+
+function documentLayout(source, signature = "") {
+  const blocks = source.trim().split(/\n\s*\n/);
+  let hasSignatureBlock = false;
+  const sections = blocks.map((block, index) => {
+    const [heading, ...lines] = block.split("\n");
+    const body = esc(lines.join("\n"));
+    if (index === 0 && heading === nexaLegalName && lines.length) {
+      return `<header class="legal-letterhead"><strong>${esc(heading)}</strong><p>${body}</p></header>`;
+    }
+    if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA)$/.test(heading)) {
+      return `<div class="legal-title"><h4>${esc(heading)}</h4><p>${body}</p></div>`;
+    }
+    if (/^(BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
+      return `<section class="legal-party"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
+    }
+    if (/^ĐIỀU \d+\./.test(heading)) {
+      return `<section class="legal-clause"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
+    }
+    if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
+      hasSignatureBlock = true;
+      const [company, customer] = heading.split(" · ");
+      return `${body ? `<p>${body}</p>` : ""}<footer class="legal-signatures">
+        <div><strong>${esc(company)}</strong></div>
+        <div><strong>${esc(customer)}</strong>${signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : ""}</div>
+      </footer>`;
+    }
+    const tone = heading.startsWith("Căn cứ ") ? "legal-basis" :
+      heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : "";
+    return `<p class="${tone}">${esc(block)}</p>`;
+  });
+  const archivedSignature = signature && !hasSignatureBlock ?
+    `<footer class="legal-signatures"><div><img src="${esc(signature)}" alt="Chữ ký khách hàng"></div></footer>` : "";
+  return `<article class="legal-sheet">${sections.join("")}${archivedSignature}</article>`;
+}
+
+function bindDocumentReader(container, documents, signed) {
+  const reader = container.querySelector(".document-reader");
+  const title = reader.querySelector("h3");
+  const content = reader.querySelector(".document-text");
+  const finish = reader.querySelector("[data-document-done]");
+  let consent;
+  let trigger;
+  reader.querySelector("[data-document-print]").onclick = () => {
+    const current = documents[trigger.dataset.documentReader];
+    printDocuments(documentLayout(current.content, signed?.signature));
+  };
+  const atEnd = () => content.scrollHeight - content.clientHeight - content.scrollTop <= 4;
+
+  container.querySelectorAll("[data-document-reader]").forEach((button) => {
+    button.addEventListener("click", () => {
+      trigger = button;
+      const document = documents[button.dataset.documentReader];
+      consent = $(document.consentId);
+      title.textContent = document.title;
+      content.innerHTML = documentLayout(document.content, signed?.signature);
+      reader.showModal();
+      content.scrollTop = 0;
+      finish.disabled = !atEnd();
+      content.focus();
+    });
+  });
+  content.addEventListener("scroll", () => {
+    if (atEnd()) finish.disabled = false;
+  });
+  reader.querySelector("[data-document-close]").addEventListener("click", () => reader.close());
+  finish.addEventListener("click", () => {
+    if (!signed && consent) consent.disabled = false;
+    reader.close();
+  });
+  reader.addEventListener("close", () => trigger?.focus());
+}
+
+const demoPrivacyNotice =
+  "Đây là bản thử nghiệm. Chỉ nhập dữ liệu giả. Thông tin bạn nhập được lưu trong trình duyệt đang sử dụng để thử luồng đăng ký và ký văn bản.";
+
+function docView(k, b) {
+  const order = db.orders.find((item) => item.id === k);
+  const guest = find(k, b);
+  const signed = db.documents[b];
+  const text = signed || docText(order, guest);
+  const dialog = $("dlg");
+
+  const documents = {
+    waiver: { title: "Biên bản cam kết và xác nhận", content: text.waiver, consentId: "acceptWaiver" },
+    contract: { title: "Hợp đồng dịch vụ du lịch", content: text.contract, consentId: "acceptContract" },
+  };
+
+  dialog.innerHTML = `<section class="participation-confirmation" aria-labelledby="confirmation-title">
+    <header class="confirmation-header">
+      <div class="confirmation-brand">NEXA</div>
+      <h2 id="confirmation-title">XÁC NHẬN THAM GIA HÀNH TRÌNH</h2>
+      <p>Vui lòng kiểm tra thông tin và đọc kỹ các văn bản trước khi ký xác nhận.</p>
+    </header>
+    <h3>Điều khoản và chữ ký</h3>
+    ${documentCard(documents.waiver.title, "waiver", "acceptWaiver", signed)}
+    ${documentCard(documents.contract.title, "contract", "acceptContract", signed)}
+    <dialog class="document-reader" aria-labelledby="document-reader-title">
+      <h3 id="document-reader-title"></h3>
+      <p class="muted">Cuộn đến cuối văn bản để xác nhận đã đọc.</p>
+      <div class="document-text" tabindex="0" role="region" aria-label="Nội dung văn bản"></div>
+      <div class="document-reader-actions">
+        <button class="alt" type="button" data-document-close>Quay lại</button>
+        <button class="alt" type="button" data-document-print>In / lưu PDF văn bản này</button>
+        <button type="button" data-document-done>Đã đọc xong</button>
+      </div>
+    </dialog>
+    ${signed ? `<p>Đã ký thử ${esc(signed.at)}</p>
+      <img class="signed-preview" src="${esc(signed.signature)}" alt="Chữ ký đã lưu">
+      <p><button onclick="printDoc('${b}')">In / lưu PDF</button></p>` : `
+      <div class="confirmation-privacy">
+        <label class="confirmation-consent">
+          <input id="acceptPrivacy" type="checkbox">
+          <span>Tôi đã đọc chính sách bảo vệ dữ liệu cá nhân và đồng ý với các hoạt động xử lý dữ liệu cần sự đồng ý của tôi được nêu trong chính sách.</span>
+        </label>
+        <details><summary>Đọc thông báo bảo vệ dữ liệu của bản thử nghiệm</summary>
+          <p>${esc(demoPrivacyNotice)}</p>
+        </details>
+      </div>
+      <div class="confirmation-signature">
+        <h3>Chữ ký xác nhận</h3>
+        <label class="confirmation-consent"><input id="photoConsent" type="checkbox">
+          <span>Đồng ý sử dụng hình ảnh cho truyền thông NEXA (tùy chọn)</span>
+        </label>
+        <canvas id="sig" width="500" height="150" aria-label="Vùng vẽ chữ ký"></canvas>
+        <p><button class="alt" onclick="clearSig()">Ký lại</button>
+          <button class="gold" id="signDocButton">Ký thử</button></p>
+      </div>`}
+    <button class="alt" onclick="$('dlg').close()">Đóng</button>
+  </section>`;
+  bindDocumentReader(dialog, documents, signed);
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  if (!signed) {
+    $("signDocButton").onclick = () => signDoc(k, b, text);
+    let c = $("sig"),
+      ctx = c.getContext("2d");
+    c.dataset.ink = "0";
+    let down = false;
+    function pos(e) {
+      let r = c.getBoundingClientRect();
+      return [
+        ((e.clientX - r.left) * c.width) / r.width,
+        ((e.clientY - r.top) * c.height) / r.height,
+      ];
+    }
+    c.onpointerdown = (e) => {
+      down = true;
+      c.setPointerCapture(e.pointerId);
+      ctx.beginPath();
+      ctx.moveTo(...pos(e));
+    };
+    c.onpointermove = (e) => {
+      if (down) {
+        ctx.lineWidth = 2;
+        ctx.lineTo(...pos(e));
+        ctx.stroke();
+        c.dataset.ink = "1";
+      }
+    };
+    c.onpointerup = c.onpointercancel = () => (down = false);
+  }
+}
+function clearSig() {
+  let c = $("sig");
+  c.getContext("2d").clearRect(0, 0, c.width, c.height);
+  c.dataset.ink = "0";
+}
+function signDoc(k, b, text) {
+  if (db.documents[b]) return;
+  if (["acceptContract", "acceptWaiver"].some((key) => $(key).disabled || !$(key).checked))
+    return alert("Vui lòng xác nhận đã đọc và đồng ý với từng văn bản.");
+  if (!$("acceptPrivacy").checked)
+    return alert("Vui lòng xác nhận thông báo bảo vệ dữ liệu cá nhân.");
+  if ($("sig").dataset.ink !== "1")
+    return alert("Vui lòng ký vào ô chữ ký.");
+  db.documents[b] = {
+    ...text,
+    signature: $("sig").toDataURL(),
+    consent: { contract: true, waiver: true, privacy: demoPrivacyNotice },
+    photo: $("photoConsent").checked,
+    at: new Date().toISOString(),
+  };
+  save();
+  docView(k, b);
+}
+function printDoc(b) {
+  const signed = db.documents[b];
+  printDocuments(documentLayout(signed.contract, signed.signature) +
+    documentLayout(signed.waiver, signed.signature));
+}
+
+function printDocuments(markup) {
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) return;
+  const stylesheet = document.querySelector('link[rel="stylesheet"]').href;
+  printWindow.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8">
+    <title>Văn bản NEXA</title><link rel="stylesheet" href="${esc(stylesheet)}">
+    </head><body class="legal-print">${markup}</body></html>`);
+  printWindow.document.close();
+  printWindow.print();
+}
+function refundPage() {
+  $("main").innerHTML +=
+    `<div class="panel"><h3>Hoàn tiền bảo lưu</h3>${db.credits
+      .filter((c) => balance(c) > 0)
+      .map(
+        (c) =>
+          `<p>${esc(c.id)} · ${esc(c.name)} · ${money(balance(c))} <button onclick="refundCredit('${c.id}')">Ghi hoàn tiền</button></p>`,
+      )
+      .join(
+        "",
+      ) || '<p class="muted">Chưa có khoản cần hoàn.</p>'}<details><summary>Lịch sử hoàn tiền (${db.refunds.length})</summary>${db.refunds.map((r) => `<p>${esc(r.id)} · ${esc(r.credit)} · ${money(r.amount)} · ${esc(r.note)}</p>`).join("") || '<p class="muted">Chưa có giao dịch.</p>'}</details></div>`;
+}
+function refundCredit(k) {
+  if (!allowed().includes("Hoàn tiền")) return;
+  let c = db.credits.find((x) => x.id === k),
+    n = Number(prompt("Số tiền đã thực hoàn")),
+    note = prompt("Mã giao dịch và lý do");
+  if (!Number.isSafeInteger(n) || n <= 0 || n > balance(c) || !note) return;
+  c.closed += n;
+  db.refunds.push({
+    id: id("RF-"),
+    credit: k,
+    amount: n,
+    note,
+    at: new Date().toISOString(),
+  });
+  save();
+  render();
+}
+let cloud = { token: null, revision: null, url: null, key: null };
+function cloudPage() {
+  $("main").innerHTML +=
+    `<div class="panel"><h3>Supabase – đồng bộ thử nghiệm dành riêng cho chủ</h3><p>Chỉ tài khoản owner được cấp quyền RLS. Không dùng dữ liệu thật. Đồng bộ thủ công, không tự ghi đè phiên bản mới.</p><label>Project URL</label><input id="cloudUrl" value="${esc(cloud.url || "")}"><label>Publishable / anon key (không dùng service role)</label><input id="cloudKey" value="${esc(cloud.key || "")}"><label>Email owner</label><input id="cloudEmail" type="email"><label>Mật khẩu</label><input id="cloudPass" type="password"><p><button onclick="cloudLogin()">Đăng nhập</button> <button onclick="cloudPull()">Tải bản cloud</button> <button onclick="cloudPush()">Lưu bản cloud</button> <button onclick="cloud={token:null,revision:null,url:null,key:null};render()">Đăng xuất</button></p><p id="cloudStatus">${cloud.token ? "Đã xác thực · revision " + cloud.revision : "Chưa xác thực"}</p></div>`;
+}
+async function cloudRequest(path, method = "GET", body) {
+  let r = await fetch(cloud.url + path, {
+    method,
+    headers: {
+      apikey: cloud.key,
+      Authorization: "Bearer " + (cloud.token || cloud.key),
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!r.ok) throw Error("HTTP " + r.status);
+  return r.json();
+}
+async function cloudLogin() {
+  if (!isOwner()) return;
+  try {
+    let u = new URL($("cloudUrl").value);
+    if (u.protocol !== "https:" || !u.hostname.endsWith(".supabase.co"))
+      throw Error("URL Supabase không hợp lệ");
+    cloud = {
+      url: u.origin,
+      key: $("cloudKey").value.trim(),
+      token: null,
+      revision: null,
+    };
+    if (cloud.key.startsWith("sb_secret_"))
+      throw Error("Không dùng secret key");
+    let a = await cloudRequest("/auth/v1/token?grant_type=password", "POST", {
+      email: $("cloudEmail").value,
+      password: $("cloudPass").value,
+    });
+    cloud.token = a.access_token;
+    $("cloudPass").value = "";
+    $("cloudStatus").textContent = "Đã đăng nhập. Tải bản cloud trước khi lưu.";
+  } catch (e) {
+    $("cloudStatus").textContent = e.message;
+  }
+}
+async function cloudPull() {
+  if (!isOwner()) return;
+  try {
+    if (!cloud.token) throw Error("Cần đăng nhập");
+    let a = await cloudRequest(
+      "/rest/v1/owner_workspace?id=eq.1&select=revision,state",
+    );
+    if (a.length !== 1)
+      throw Error("Không có quyền hoặc chưa khởi tạo workspace");
+    if (!confirm("Tải dữ liệu cloud thay thế bản local?")) return;
+    if (a[0].state !== null) {
+      let next = normalizeWorkspace(a[0].state);
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      db = next;
+    }
+    cloud.revision = a[0].revision$("cloudStatus").textContent =
+      "Đã tải revision " + cloud.revision;
+  } catch (e) {
+    $("cloudStatus").textContent = e.message;
+  }
+}
+async function cloudPush() {
+  if (!isOwner()) return;
+  try {
+    if (!cloud.token || cloud.revision === null)
+      throw Error("Đăng nhập và tải bản cloud trước");
+    let a = await cloudRequest(
+      "/rest/v1/owner_workspace?id=eq.1&revision=eq." + cloud.revision,
+      "PATCH",
+      { state: db, revision: cloud.revision + 1 },
+    );
+    if (a.length !== 1)
+      throw Error("Xung đột phiên bản hoặc không có quyền; không ghi đè");
+    cloud.revision = a[0].revision;
+    $("cloudStatus").textContent = "Đã lưu revision " + cloud.revision;
+  } catch (e) {
+    $("cloudStatus").textContent = e.message;
+  }
+}
+
+$("main").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-guest-form-order]");
+  if (button) openGuestForms(button.dataset.guestFormOrder);
+  const settingsTab = event.target.closest("button[data-settings-section]");
+  if (settingsTab && canEditSettings()) {
+    settingsSection = settingsTab.dataset.settingsSection;
+    render();
+    $("main").querySelector('button[data-settings-section][aria-pressed="true"]')?.focus();
+  }
+  const documentButton = event.target.closest("button[data-document-order]");
+  if (documentButton && allowed().includes("Hợp đồng")) {
+    docView(documentButton.dataset.documentOrder, documentButton.dataset.documentGuest);
+    $("read-contract").click();
+  }
+  const edit = event.target.closest("button[data-edit-customer-booking]");
+  if (edit) editGuest(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
+});
+
+render();

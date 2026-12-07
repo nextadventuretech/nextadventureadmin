@@ -1,0 +1,67 @@
+.staff {
+  --ink: #172b25;
+  --muted: #52655d;
+  --accent: #14634e;
+  padding: clamp(1.25rem, 4vw, 3.5rem) max(1.25rem, calc((100vw - 59rem) / 2));
+  min-height: 100dvh;
+  box-sizing: border-box;
+  background: #f3f6f2;
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+}
+.staff.staff-embedded {
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+}
+.staff-embedded > .staff-card:first-of-type { margin-top: 0; }
+.staff-header, .staff-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.staff-brand { font-weight: 800; letter-spacing: .17em; color: var(--accent); }
+.staff h1 { margin: .4rem 0 0; font-size: clamp(1.7rem, 5vw, 2.6rem); letter-spacing: -.035em; }
+.staff h2 { font-size: 1.25rem; margin: 0 0 1rem; }
+.staff-identity, .staff small { color: var(--muted); overflow-wrap: anywhere; }
+.staff-card {
+  padding: clamp(1rem, 3vw, 1.6rem);
+  margin-top: 1.25rem;
+  border: 1px solid #d5e0d7;
+  border-radius: 1rem;
+  background: white;
+}
+.staff-login { max-width: 27rem; }
+.staff fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.staff legend { font-weight: 700; padding: 0; margin-bottom: 1rem; }
+.staff label { display: grid; gap: .35rem; font-size: .94rem; font-weight: 600; }
+.staff-login label + label, .staff-login button { margin-top: 1rem; }
+.staff input, .staff select, .staff button { box-sizing: border-box; font: inherit; border-radius: .5rem; }
+.staff input, .staff select {
+  width: 100%;
+  min-width: 0;
+  padding: .7rem .8rem;
+  color: var(--ink);
+  border: 1px solid #afc2b6;
+}
+.staff button {
+  padding: .65rem 1rem;
+  color: var(--ink);
+  background: #f6f9f5;
+  border: 1px solid #afc2b6;
+  cursor: pointer;
+}
+.staff button.staff-primary { background: var(--accent); color: white; border-color: var(--accent); }
+.staff button:disabled, .staff fieldset:disabled input { opacity: .65; cursor: default; }
+.staff :focus-visible { outline: 3px solid #267c67; outline-offset: 2px; }
+.staff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; }
+.staff fieldset.staff-guest { margin: 1.25rem 0; border-top: 1px solid #d5e0d7; }
+.staff-guest legend { padding-right: .65rem; }
+.staff-guest button { margin-top: .8rem; }
+.staff-orders { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.staff-orders li { display: grid; gap: .3rem; padding: .8rem 0; border-top: 1px solid #d5e0d7; }
+.staff-error, .staff-notice { padding: .8rem 1rem; border-radius: .5rem; overflow-wrap: anywhere; }
+.staff-error { color: #8b2525; background: #ffebeb; }
+.staff-notice { color: #15523f; background: #daefe4; }

@@ -1,0 +1,22 @@
+{
+  "name": "nexa-management-system",
+  "version": "5.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "prebuild": "node scripts/prepare-workspace.cjs",
+    "predev": "node scripts/prepare-workspace.cjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.109.0",
+    "next": "^15.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "write-excel-file": "4.1.1"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}

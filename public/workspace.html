@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>NEXA Management</title>
+    <link rel="stylesheet" href="./workspace.css?v=nexa-sidebar-logout" />
+  </head>
+  <body>
+    <aside>
+      <h1>NEXA</h1>
+      <p>Quản lý tour · V5</p>
+      <label style="color: white">Vai trò mô phỏng</label
+      ><select id="role" onchange="switchRole(this.value)">
+        <option>Chủ/Admin</option>
+        <option>CSKH</option>
+        <option>Điều hành</option>
+        <option>Kế toán</option>
+      </select>
+      <nav id="nav" aria-label="Quản trị"></nav>
+      <p>Bản thử nghiệm · chỉ nhập dữ liệu giả</p>
+      <form class="admin-logout" action="/api/admin/session" method="post" target="_top">
+        <button class="alt" name="intent" value="logout">Đăng xuất</button>
+      </form>
+    </aside>
+    <main id="main"></main>
+    <dialog id="dlg"></dialog>
+    <script src="./workspace-xlsx.js?v=4.1.1"></script>
+    <script src="./workspace.js?v=nexa-grouped-nav"></script>
+  </body>
+</html>
