@@ -20,31 +20,15 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [manageAccounts, setManageAccounts] = useState(false);
-  const [showWorkspace, setShowWorkspace] = useState(false);
-  const [activeModule, setActiveModule] = useState(null);
+  const [selection, setSelection] = useState(null);
   const pendingOrder = useRef(null);
+  const activeModule = selection?.moduleId;
+  const activePage = selection?.page;
   const module = modules[activeModule];
-  const canCreate = module?.canCreate;
   const getToken = useCallback(async () => {
     const { data } = await client.auth.getSession();
     return data.session?.access_token;
   }, [client]);
-
-  async function openWorkspace(token) {
-    setError("");
-    try {
-      const response = await fetch("/api/admin/session", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: new URLSearchParams({ intent: "workspace" }),
-      });
-      if (!response.ok) throw new Error("Workspace access denied");
-      setShowWorkspace(true);
-    } catch {
-      setError("Chưa mở được menu quản trị. Hãy thử lại.");
-    }
-  }
 
   async function refreshOrders(viewer, selectedModule) {
     const query = client.from("nexa_orders")
@@ -61,15 +45,16 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setOrders(data);
   }
 
-  async function openModule(nextModule) {
-    if (busy || activeModule === nextModule || !profile.modules.includes(nextModule)) return;
-    setActiveModule(nextModule);
-    setOrders([]);
+  async function navigate(moduleId, page) {
+    if (busy || (activeModule === moduleId && activePage === page && !error)) return;
+    setSelection({ moduleId, page });
     setError("");
     setNotice("");
+    if (page !== "orders") return;
+    setOrders([]);
     setBusy(true);
     try {
-      await refreshOrders(profile, nextModule);
+      await refreshOrders(profile, moduleId);
     } catch {
       setError("Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
     } finally {
@@ -103,8 +88,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       }
       const viewer = { id: data.user.id, email: data.user.email, role: membership.role, modules: granted };
       setProfile(viewer);
-      setActiveModule(granted[0]);
-      if (viewer.role === "owner") await openWorkspace(data.session.access_token);
+      setSelection({ moduleId: granted[0], page: "orders" });
       await refreshOrders(viewer, granted[0]);
     } catch {
       setError("Không tải được dữ liệu. Hãy thử lại.");
@@ -117,21 +101,13 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setBusy(true);
     setError("");
     try {
-      if (profile.role === "owner") {
-        const response = await fetch("/api/admin/session", {
-          method: "POST", body: new URLSearchParams({ intent: "close-workspace" }),
-        });
-        if (!response.ok) throw new Error("Workspace logout failed");
-      }
       const { error: failure } = await client.auth.signOut({ scope: "local" });
       if (failure) throw failure;
       setProfile(null);
       setOrders([]);
       setGuests([emptyGuest]);
       setNotice("");
-      setManageAccounts(false);
-      setShowWorkspace(false);
-      setActiveModule(null);
+      setSelection(null);
       pendingOrder.current = null;
     } catch {
       setError("Chưa đăng xuất được. Hãy thử lại hoặc đóng tab.");
@@ -147,7 +123,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function createOrder(event) {
     event.preventDefault();
-    if (busy || !canCreate) return;
+    if (busy || activePage !== "create" || !module?.canCreate) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const details = {
@@ -187,6 +163,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       form.reset();
       setGuests([emptyGuest]);
       setNotice(`Đã lưu đơn ${id}.`);
+      setSelection({ moduleId: activeModule, page: "orders" });
+      setOrders([]);
       await refreshOrders(profile, activeModule);
     } catch {
       setError(pendingOrder.current ? "Chưa xác nhận lưu được đơn. Hãy thử lại với cùng thông tin." : "Đơn đã lưu. Chưa tải lại được danh sách.");
@@ -195,45 +173,14 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     }
   }
 
-  if (showWorkspace) {
+  if (!profile) {
     return (
-      <main className="owner-workspace">
-        <div className="owner-workspace-toolbar">
-          <button type="button" onClick={() => setShowWorkspace(false)}>Đơn Supabase</button>
-        </div>
-        <iframe title="Workspace quản trị NEXA" src="/workspace.html?v=nexa-sidebar-logout" />
-      </main>
-    );
-  }
-
-  return (
-    <main className={profile ? "staff" : "staff staff-login-page"}>
-      {profile?.role === "owner" && manageAccounts ? (
-        <AccountManager getToken={getToken} close={() => setManageAccounts(false)} />
-      ) : <>
-      <header className="staff-header">
-        <div><span className="staff-brand">NEXA</span><h1>{module?.title ?? "Đăng nhập Nexa"}</h1></div>
-        {profile && <div className="staff-actions">
-          {profile.role === "owner" && <>
-            <button type="button" onClick={async () => openWorkspace(await getToken())} disabled={busy}>Menu quản trị</button>
-            <button type="button" onClick={() => setManageAccounts(true)} disabled={busy}>Quản lý tài khoản</button>
-          </>}
-          <button type="button" onClick={logout} disabled={busy}>Đăng xuất</button>
-        </div>}
-      </header>
-      {demo && <p className="staff-identity">Bản thử local. Chỉ nhập dữ liệu giả.</p>}
-      {profile && <>
-        <p className="staff-identity">{profile.email}{profile.role === "owner" && " · Chủ/Admin"}</p>
-        <nav className="staff-modules" aria-label="Module được cấp">
-          {profile.modules.map((id) => (
-            <button key={id} type="button" aria-pressed={activeModule === id} disabled={busy}
-              onClick={() => openModule(id)}>{modules[id].name}</button>
-          ))}
-        </nav>
-      </>}
-      {error && <p className="staff-error" role="alert">{error}</p>}
-      {notice && <p className="staff-notice" role="status">{notice}</p>}
-      {!profile && (
+      <main className="staff staff-login-page">
+        <header className="staff-header">
+          <div><span className="staff-brand">NEXA</span><h1>Đăng nhập Nexa</h1></div>
+        </header>
+        {demo && <p className="staff-identity">Bản thử local. Chỉ nhập dữ liệu giả.</p>}
+        {error && <p className="staff-error" role="alert">{error}</p>}
         <form className="staff-card staff-login" onSubmit={login}>
           {!client && <p>Trang nhân viên đang chờ cấu hình Supabase.</p>}
           <fieldset disabled={busy || !client}>
@@ -242,53 +189,92 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
             <button className="staff-primary">{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
           </fieldset>
         </form>
-      )}
-      {canCreate && (
-        <form className="staff-card" onSubmit={createOrder}>
-          <fieldset disabled={busy}>
-            <legend>Tạo đơn</legend>
-            <div className="staff-grid">
-              <label>Người đại diện<input name="name" maxLength={120} required /></label>
-              <label>Điện thoại đại diện<input name="phone" type="tel" maxLength={30} required /></label>
-              <label>Cung / tour<input name="tour" maxLength={120} required /></label>
-              <label>Ngày khởi hành<input name="date" type="date" required /></label>
-              <label>Nguồn khách<input name="source" maxLength={120} /></label>
-            </div>
-            {guests.map((guest, index) => (
-              <fieldset className="staff-guest" key={index}>
-                <legend>Khách {index + 1}</legend>
-                <div className="staff-grid">
-                  <label>Họ tên<input value={guest.name} onChange={(event) => updateGuest(index, "name", event.target.value)} placeholder={index === 0 ? "Mặc định là người đại diện" : undefined} maxLength={120} required={index > 0} /></label>
-                  <label>Điện thoại<input value={guest.phone} onChange={(event) => updateGuest(index, "phone", event.target.value)} type="tel" maxLength={30} /></label>
-                  <label>Giá (VNĐ)<input value={guest.price} onChange={(event) => updateGuest(index, "price", event.target.value)} type="number" min="0" max="999999999999" step="1" required /></label>
-                </div>
-                {index > 0 && <button type="button" onClick={() => setGuests((previous) => previous.filter((_, position) => index !== position))}>Xóa khách {index + 1}</button>}
-              </fieldset>
-            ))}
-            <div className="staff-actions">
-              <button type="button" disabled={guests.length >= 100} onClick={() => setGuests((previous) => [...previous, emptyGuest])}>Thêm khách</button>
-              <button className="staff-primary">{busy ? "Đang lưu…" : "Lưu đơn"}</button>
-            </div>
-          </fieldset>
-        </form>
-      )}
-      {profile && (
-        <section className="staff-card">
-          <h2>{profile.role === "owner" && activeModule === "customer_service" ? "Đơn hàng toàn hệ thống" : module?.orders}</h2>
-          {orders.length === 0 ? <p>Chưa có đơn hiển thị.</p> : (
-            <ul className="staff-orders">
-              {orders.map((order) => (
-                <li key={order.id}>
-                  <strong>{order.nexa_departures?.tour} · {order.nexa_departures?.departure_date}</strong>
-                  <span>{order.nexa_bookings.length} khách · {currency.format(order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
-                  <small>{order.id}</small>
-                </li>
-              ))}
-            </ul>
+      </main>
+    );
+  }
+
+  const owner = profile.role === "owner";
+  const title = activePage === "accounts" ? "Quản lý tài khoản"
+    : activePage === "create" ? "Tạo đơn" : module?.orderPage;
+  const navButton = (moduleId, page, label) => (
+    <button type="button" disabled={busy} onClick={() => navigate(moduleId, page)}
+      aria-current={activeModule === moduleId && activePage === page ? "page" : undefined}>{label}</button>
+  );
+
+  return (
+    <main className="staff staff-workspace">
+      <aside className="staff-sidebar">
+        <header>
+          <span className="staff-sidebar-brand">NEXA</span>
+          <p>{profile.email}{owner && <><br />Chủ/Admin</>}</p>
+        </header>
+        <nav aria-label="Các module được cấp">
+          {profile.modules.map((id) => (
+            <details key={id} open={activeModule === id ? true : undefined}>
+              <summary>{modules[id].name}</summary>
+              {modules[id].canCreate && navButton(id, "create", "Tạo đơn")}
+              {navButton(id, "orders", modules[id].orderPage)}
+            </details>
+          ))}
+          {owner && (
+            <details open={activePage === "accounts" ? true : undefined}>
+              <summary>Cài đặt</summary>
+              {navButton(null, "accounts", "Quản lý tài khoản")}
+            </details>
           )}
-        </section>
-      )}
-      </>}
+        </nav>
+        <button className="staff-sidebar-logout" type="button" onClick={logout} disabled={busy}>Đăng xuất</button>
+      </aside>
+      <section className="staff-content">
+        <h1>{title}</h1>
+        {error && <p className="staff-error" role="alert">{error}</p>}
+        {notice && <p className="staff-notice" role="status">{notice}</p>}
+        {owner && activePage === "accounts" && <AccountManager getToken={getToken} embedded />}
+        {profile.modules.some((id) => modules[id].canCreate) && (
+          <form className="staff-card" onSubmit={createOrder} hidden={activePage !== "create"}>
+            <fieldset disabled={busy}>
+              <legend>Tạo đơn</legend>
+              <div className="staff-grid">
+                <label>Người đại diện<input name="name" maxLength={120} required /></label>
+                <label>Điện thoại đại diện<input name="phone" type="tel" maxLength={30} required /></label>
+                <label>Cung / tour<input name="tour" maxLength={120} required /></label>
+                <label>Ngày khởi hành<input name="date" type="date" required /></label>
+                <label>Nguồn khách<input name="source" maxLength={120} /></label>
+              </div>
+              {guests.map((guest, index) => (
+                <fieldset className="staff-guest" key={index}>
+                  <legend>Khách {index + 1}</legend>
+                  <div className="staff-grid">
+                    <label>Họ tên<input value={guest.name} onChange={(event) => updateGuest(index, "name", event.target.value)} placeholder={index === 0 ? "Mặc định là người đại diện" : undefined} maxLength={120} required={index > 0} /></label>
+                    <label>Điện thoại<input value={guest.phone} onChange={(event) => updateGuest(index, "phone", event.target.value)} type="tel" maxLength={30} /></label>
+                    <label>Giá (VNĐ)<input value={guest.price} onChange={(event) => updateGuest(index, "price", event.target.value)} type="number" min="0" max="999999999999" step="1" required /></label>
+                  </div>
+                  {index > 0 && <button type="button" onClick={() => setGuests((previous) => previous.filter((_, position) => index !== position))}>Xóa khách {index + 1}</button>}
+                </fieldset>
+              ))}
+              <div className="staff-actions">
+                <button type="button" disabled={guests.length >= 100} onClick={() => setGuests((previous) => [...previous, emptyGuest])}>Thêm khách</button>
+                <button className="staff-primary">{busy ? "Đang lưu…" : "Lưu đơn"}</button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+        {activePage === "orders" && (
+          <section className="staff-card">
+            {busy ? <p role="status">Đang tải đơn hàng…</p> : orders.length === 0 ? <p>Chưa có đơn hiển thị.</p> : (
+              <ul className="staff-orders">
+                {orders.map((order) => (
+                  <li key={order.id}>
+                    <strong>{order.nexa_departures?.tour} · {order.nexa_departures?.departure_date}</strong>
+                    <span>{order.nexa_bookings.length} khách · {currency.format(order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
+                    <small>{order.id}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+      </section>
     </main>
   );
 }
