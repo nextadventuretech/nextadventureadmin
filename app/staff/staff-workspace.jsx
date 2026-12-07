@@ -3,7 +3,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { useCallback, useMemo, useRef, useState } from "react";
 import AccountManager from "../admin/accounts/account-manager";
-import { roles } from "./roles";
+import { accountModules, modules } from "./roles";
 
 const emptyGuest = { name: "", phone: "", price: "" };
 const normalizePhone = (value) => value.trim().replace(/[\s().-]/g, "");
@@ -21,27 +21,44 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [manageAccounts, setManageAccounts] = useState(false);
+  const [activeModule, setActiveModule] = useState(null);
   const pendingOrder = useRef(null);
-  const role = profile && roles[profile.role];
-  const canCreate = role?.canCreate;
+  const module = modules[activeModule];
+  const canCreate = module?.canCreate;
   const getToken = useCallback(async () => {
     const { data } = await client.auth.getSession();
     return data.session?.access_token;
   }, [client]);
 
-  async function refreshOrders(viewer) {
+  async function refreshOrders(viewer, selectedModule) {
     const query = client.from("nexa_orders")
       .select("id, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
       .order("created_at", { ascending: false })
       .limit(20);
-    if (viewer.role === "customer_service") query.eq("created_by", viewer.id);
+    if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
     const { data, error: failure } = await query;
     if (failure) throw failure;
-    if (viewer.role === "operations") {
+    if (selectedModule === "operations") {
       data.sort((first, second) => (first.nexa_departures?.departure_date ?? "")
         .localeCompare(second.nexa_departures?.departure_date ?? ""));
     }
     setOrders(data);
+  }
+
+  async function openModule(nextModule) {
+    if (busy || activeModule === nextModule || !profile.modules.includes(nextModule)) return;
+    setActiveModule(nextModule);
+    setOrders([]);
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await refreshOrders(profile, nextModule);
+    } catch {
+      setError("Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function login(event) {
@@ -61,15 +78,17 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       }
       form.reset();
       const { data: membership, error: membershipError } = await client.from("nexa_staff")
-        .select("role").eq("user_id", data.user.id).maybeSingle();
-      if (membershipError || !membership) {
+        .select("role, modules").eq("user_id", data.user.id).maybeSingle();
+      const granted = membership ? accountModules(membership) : [];
+      if (membershipError || !granted.length) {
         await client.auth.signOut({ scope: "local" });
         setError(membershipError ? "Không kiểm tra được quyền nhân viên. Hãy thử lại." : "Tài khoản chưa được cấp quyền nhân viên.");
         return;
       }
-      const viewer = { id: data.user.id, email: data.user.email, role: membership.role };
+      const viewer = { id: data.user.id, email: data.user.email, role: membership.role, modules: granted };
       setProfile(viewer);
-      await refreshOrders(viewer);
+      setActiveModule(granted[0]);
+      await refreshOrders(viewer, granted[0]);
     } catch {
       setError("Không tải được dữ liệu. Hãy thử lại.");
     } finally {
@@ -88,6 +107,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       setGuests([emptyGuest]);
       setNotice("");
       setManageAccounts(false);
+      setActiveModule(null);
       pendingOrder.current = null;
     } catch {
       setError("Chưa đăng xuất được. Hãy thử lại hoặc đóng tab.");
@@ -143,7 +163,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       form.reset();
       setGuests([emptyGuest]);
       setNotice(`Đã lưu đơn ${id}.`);
-      await refreshOrders(profile);
+      await refreshOrders(profile, activeModule);
     } catch {
       setError(pendingOrder.current ? "Chưa xác nhận lưu được đơn. Hãy thử lại với cùng thông tin." : "Đơn đã lưu. Chưa tải lại được danh sách.");
     } finally {
@@ -157,14 +177,22 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         <AccountManager getToken={getToken} close={() => setManageAccounts(false)} />
       ) : <>
       <header className="staff-header">
-        <div><span className="staff-brand">NEXA</span><h1>{role?.title ?? "Đăng nhập nhân viên"}</h1></div>
+        <div><span className="staff-brand">NEXA</span><h1>{module?.title ?? "Đăng nhập Nexa"}</h1></div>
         {profile && <div className="staff-actions">
           {profile.role === "owner" && <button type="button" onClick={() => setManageAccounts(true)} disabled={busy}>Quản lý tài khoản</button>}
           <button type="button" onClick={logout} disabled={busy}>Đăng xuất</button>
         </div>}
       </header>
       {demo && <p className="staff-identity">Bản thử local. Chỉ nhập dữ liệu giả.</p>}
-      {profile && <p className="staff-identity">{profile.email} · {role?.name}</p>}
+      {profile && <>
+        <p className="staff-identity">{profile.email}{profile.role === "owner" && " · Chủ/Admin"}</p>
+        <nav className="staff-modules" aria-label="Module được cấp">
+          {profile.modules.map((id) => (
+            <button key={id} type="button" aria-pressed={activeModule === id} disabled={busy}
+              onClick={() => openModule(id)}>{modules[id].name}</button>
+          ))}
+        </nav>
+      </>}
       {error && <p className="staff-error" role="alert">{error}</p>}
       {notice && <p className="staff-notice" role="status">{notice}</p>}
       {!profile && (
@@ -208,7 +236,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       )}
       {profile && (
         <section className="staff-card">
-          <h2>{role?.orders}</h2>
+          <h2>{profile.role === "owner" && activeModule === "customer_service" ? "Đơn hàng toàn hệ thống" : module?.orders}</h2>
           {orders.length === 0 ? <p>Chưa có đơn hiển thị.</p> : (
             <ul className="staff-orders">
               {orders.map((order) => (

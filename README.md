@@ -39,19 +39,20 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
 
 1. Trên project Supabase thử nghiệm, áp dụng theo thứ tự
    `supabase/002_operations.sql`, `supabase/004_staff_create_order.sql` và
-   `supabase/005_staff_account_management.sql`. Bỏ qua các migration đã áp dụng.
+   `supabase/005_staff_account_management.sql` và
+   `supabase/006_staff_modules.sql`. Bỏ qua các migration đã áp dụng.
 2. Đặt `NEXA_SUPABASE_URL` và `NEXA_SUPABASE_PUBLISHABLE_KEY` (khóa
    `sb_publishable_...`) trong `.env.local` hoặc môi trường staging. Dùng
    `.env.example` làm mẫu. Khởi động lại ứng dụng sau khi đổi cấu hình.
 3. Đặt thêm `NEXA_SUPABASE_SERVICE_KEY` phía máy chủ để quản lý tài khoản.
    Đăng nhập trang quản trị và mở **Cài đặt → Quản lý tài khoản**. Nhập email, mật khẩu
-   tối thiểu 12 ký tự và chọn vai trò. Tài khoản Chủ/Admin cũng có thể quản lý
-   tài khoản trong cổng nhân viên.
-4. Mở `http://localhost:3000/staff` để đăng nhập bằng email và mật khẩu.
-   CSKH tạo và xem đơn của mình. Điều hành xem đơn chung theo ngày khởi hành
-   và có thể tạo đơn. Kế toán xem số khách và giá trị đơn. Chủ/Admin xem đơn
-   chung, tạo đơn và quản lý tài khoản. Đặt `active = false` trong
-   `nexa_staff` để thu hồi quyền cổng nhân viên.
+   tối thiểu 12 ký tự và tích các module cần cấp. Dùng tài khoản quản trị cũ
+   để tạo tài khoản email Chủ/Admin đầu tiên nếu cần.
+4. Mở `http://localhost:3000/admin` để đăng nhập bằng email và mật khẩu.
+   Bán hàng tạo và xem đơn của mình. Điều hành xem đơn chung theo ngày khởi hành
+   và có thể tạo đơn. Kế toán xem số khách và giá trị đơn. Chủ/Admin có toàn bộ
+   module và có thể thay đổi module được cấp cho từng tài khoản. Thay đổi quyền
+   được thực thi trong cơ sở dữ liệu ngay khi lưu, giao diện cập nhật khi đăng nhập lại.
 
 Cổng nhân viên hiển thị tối đa 20 đơn gần đây theo phạm vi của vai trò. Phiên đăng nhập
 được giữ trong tab và cần đăng nhập lại sau khi tải lại trang. Mỗi đơn được lưu

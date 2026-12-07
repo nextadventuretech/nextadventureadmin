@@ -1,9 +1,21 @@
 import { createClient } from "@supabase/supabase-js";
 import { adminCookie, adminCredentials, validAdminSession } from "../../../admin-session";
-import { roles } from "../../../staff/roles";
+import { moduleIds } from "../../../staff/roles";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 const reply = (data, status = 200) => Response.json(data, { status, headers });
+
+function validModules(value) {
+  return Array.isArray(value) && value.length <= moduleIds.length
+    && value.every((id) => moduleIds.includes(id)) && new Set(value).size === value.length;
+}
+
+function sameOrigin(request) {
+  const origin = URL.parse(request.headers.get("origin") ?? "");
+  return origin && ["http:", "https:"].includes(origin.protocol)
+    && origin.host === request.headers.get("host")
+    && request.headers.get("sec-fetch-site") !== "cross-site";
+}
 
 function serviceClient() {
   const endpoint = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");
@@ -37,15 +49,12 @@ async function authorizedClient(request) {
 export async function GET(request) {
   const access = await authorizedClient(request);
   if (access.error) return access.error;
-  const { data, error } = await access.client.rpc("nexa_list_staff_accounts");
+  const { data, error } = await access.client.rpc("nexa_list_staff_module_accounts");
   return error ? reply({ error: "Chưa tải được danh sách tài khoản." }, 503) : reply(data);
 }
 
 export async function POST(request) {
-  const origin = URL.parse(request.headers.get("origin") ?? "");
-  if (!origin || !["http:", "https:"].includes(origin.protocol)
-      || origin.host !== request.headers.get("host")
-      || request.headers.get("sec-fetch-site") === "cross-site") {
+  if (!sameOrigin(request)) {
     return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   }
   const access = await authorizedClient(request);
@@ -53,11 +62,12 @@ export async function POST(request) {
   const input = await request.json().catch(() => null);
   const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
   const password = input?.password;
-  const role = input?.role;
+  const modules = input?.modules;
+  const owner = input?.owner === true;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
       || typeof password !== "string" || password.length < 12 || Buffer.byteLength(password) > 72
-      || typeof role !== "string" || !Object.hasOwn(roles, role)) {
-    return reply({ error: "Kiểm tra email, mật khẩu từ 12 ký tự (tối đa 72 byte) và vai trò." }, 400);
+      || !validModules(modules) || (!owner && !modules.length)) {
+    return reply({ error: "Kiểm tra email, mật khẩu từ 12 ký tự (tối đa 72 byte) và chọn ít nhất một module cho nhân viên." }, 400);
   }
 
   const { client } = access;
@@ -69,12 +79,14 @@ export async function POST(request) {
     return reply({ error: "Dịch vụ xác thực chưa tạo được tài khoản." }, 503);
   }
 
-  const account = { user_id: created.data.user.id, role, active: true };
+  const role = owner ? "owner" : modules[0];
+  const account = { user_id: created.data.user.id, role, active: true, modules: owner ? null : modules };
   const membership = await client.from("nexa_staff").insert(account);
   if (membership.error) {
     // Resolve an ambiguous write before deleting an account that may have been activated.
-    const lookup = await client.from("nexa_staff").select("role, active").eq("user_id", account.user_id).maybeSingle();
-    if (!lookup.error && lookup.data?.role === role && lookup.data.active) return reply({ ...account, email }, 201);
+    const lookup = await client.from("nexa_staff").select("role, active, modules").eq("user_id", account.user_id).maybeSingle();
+    if (!lookup.error && lookup.data?.role === role && lookup.data.active
+        && JSON.stringify(lookup.data.modules) === JSON.stringify(account.modules)) return reply({ ...account, email }, 201);
     if (!lookup.error && !lookup.data) {
       const cleanup = await client.auth.admin.deleteUser(account.user_id);
       if (!cleanup.error) return reply({ error: "Chưa lưu được quyền. Bạn có thể thử tạo lại." }, 503);
@@ -82,4 +94,21 @@ export async function POST(request) {
     return reply({ error: "Chưa xác nhận được quyền tài khoản. Kiểm tra danh sách và Supabase trước khi thử lại." }, 503);
   }
   return reply({ ...account, email }, 201);
+}
+
+export async function PATCH(request) {
+  if (!sameOrigin(request)) return reply({ error: "Yêu cầu không hợp lệ." }, 403);
+  const access = await authorizedClient(request);
+  if (access.error) return access.error;
+  const input = await request.json().catch(() => null);
+  if (typeof input?.userId !== "string"
+      || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(input.userId)
+      || !validModules(input.modules)) {
+    return reply({ error: "Kiểm tra tài khoản và các module đã chọn." }, 400);
+  }
+  const { data, error } = await access.client.from("nexa_staff").update({ modules: input.modules })
+    .eq("user_id", input.userId).neq("role", "owner").select("user_id, modules").maybeSingle();
+  if (error) return reply({ error: "Chưa lưu được quyền module." }, 503);
+  if (!data) return reply({ error: "Tài khoản không tồn tại hoặc là Chủ/Admin." }, 404);
+  return reply(data);
 }

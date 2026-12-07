@@ -1,7 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { roles } from "../../staff/roles";
+import { accountModules, moduleIds, modules } from "../../staff/roles";
+
+function ModuleChoices({ selected }) {
+  return (
+    <div className="staff-module-choices">
+      {moduleIds.map((id) => (
+        <label key={id}><input type="checkbox" name="modules" value={id}
+          defaultChecked={selected.includes(id)} />{modules[id].name}</label>
+      ))}
+    </div>
+  );
+}
 
 async function accountsRequest(options, getToken) {
   const token = getToken && await getToken();
@@ -48,11 +59,36 @@ export default function AccountManager({ getToken, close, embedded }) {
       const account = await accountsRequest({
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(Object.fromEntries(fields)),
+        body: JSON.stringify({
+          email: fields.get("email"), password: fields.get("password"),
+          owner: fields.has("owner"), modules: fields.getAll("modules"),
+        }),
       }, getToken);
       setAccounts((previous) => [account, ...(previous ?? [])]);
       form.reset();
-      setNotice(`Đã tạo ${account.email} với vai trò ${roles[account.role].name}.`);
+      setNotice(`Đã tạo tài khoản ${account.email}.`);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateModules(event, account) {
+    event.preventDefault();
+    if (saving) return;
+    const fields = new FormData(event.currentTarget);
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await accountsRequest({
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: account.user_id, modules: fields.getAll("modules") }),
+      }, getToken);
+      setAccounts((previous) => previous.map((item) => item.user_id === updated.user_id ? { ...item, ...updated } : item));
+      setNotice(`Đã lưu module của ${account.email}.`);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -75,13 +111,13 @@ export default function AccountManager({ getToken, close, embedded }) {
           <div className="staff-grid">
             <label>Email<input name="email" type="email" autoComplete="off" maxLength={254} required /></label>
             <label>Mật khẩu<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
-            <label>Vai trò
-              <select name="role" defaultValue="customer_service">
-                {Object.entries(roles).map(([id, role]) => <option key={id} value={id}>{role.name}</option>)}
-              </select>
-            </label>
           </div>
-          <p>Mật khẩu tối thiểu 12 ký tự. Người dùng đăng nhập tại <a href="/staff">cổng nhân viên</a>.</p>
+          <fieldset className="staff-module-fieldset">
+            <legend>Module được cấp</legend>
+            <ModuleChoices selected={["customer_service"]} />
+          </fieldset>
+          <div className="staff-module-choices"><label><input type="checkbox" name="owner" />Chủ/Admin · toàn quyền</label></div>
+          <p>Mật khẩu tối thiểu 12 ký tự. Đăng nhập tại <a href="/admin">/admin</a>.</p>
           <button className="staff-primary">{saving ? "Đang tạo…" : "Tạo tài khoản"}</button>
         </fieldset>
       </form>
@@ -92,7 +128,16 @@ export default function AccountManager({ getToken, close, embedded }) {
             {accounts.map((account) => (
               <li key={account.user_id}>
                 <strong>{account.email}</strong>
-                <span>{roles[account.role].name} · {account.active ? "Đang hoạt động" : "Đã vô hiệu hóa"}</span>
+                <span>{account.active ? "Đang hoạt động" : "Đã vô hiệu hóa"}{account.role === "owner" && " · Chủ/Admin"}</span>
+                {account.role !== "owner" && (
+                  <form onSubmit={(event) => updateModules(event, account)}>
+                    <fieldset disabled={saving}>
+                      <legend>Module được cấp</legend>
+                      <ModuleChoices selected={accountModules(account)} />
+                      <button type="submit">Lưu quyền</button>
+                    </fieldset>
+                  </form>
+                )}
               </li>
             ))}
           </ul>

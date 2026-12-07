@@ -10,7 +10,7 @@ export async function middleware(request) {
     return NextResponse.next({ headers: { ...headers, "Referrer-Policy": "no-referrer" } });
   }
   const path = request.nextUrl.pathname;
-  if (["/staff", "/admin/login", "/api/admin/session", "/api/admin/accounts"].includes(path)) {
+  if (["/admin", "/staff", "/admin/login", "/api/admin/session", "/api/admin/accounts"].includes(path)) {
     return NextResponse.next({ headers });
   }
   const credentials = adminCredentials();

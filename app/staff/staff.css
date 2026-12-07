@@ -23,6 +23,28 @@
   flex-wrap: wrap;
 }
 .staff-brand { font-weight: 800; letter-spacing: .17em; color: var(--accent); }
+.staff-modules, .staff-module-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+}
+.staff-modules button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+.staff fieldset.staff-module-fieldset { margin: 1rem 0; }
+.staff-module-choices label {
+  display: inline-flex;
+  align-items: center;
+}
+.staff-module-choices input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.staff-orders .staff-module-choices { margin-bottom: .65rem; }
 .staff h1 { margin: .4rem 0 0; font-size: clamp(1.7rem, 5vw, 2.6rem); letter-spacing: -.035em; }
 .staff h2 { font-size: 1.25rem; margin: 0 0 1rem; }
 .staff-identity, .staff small { color: var(--muted); overflow-wrap: anywhere; }
