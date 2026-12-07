@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   adminCookie, adminCredentials, createAdminSession, matchesAdminCredentials, sessionLifetime,
 } from "../../../admin-session";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 
@@ -23,9 +24,22 @@ export async function POST(request) {
   const { protocol, hostname } = origin;
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
   const cookieOptions = { httpOnly: true, sameSite: "lax", secure: protocol === "https:" || !loopback, path: "/" };
+  if (fields?.get("intent") === "workspace") {
+    const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+    if (!(await canOpenOwnerWorkspace(token))) return new NextResponse(null, { status: 403, headers });
+    const response = new NextResponse(null, { status: 204, headers });
+    response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
+    return response;
+  }
+  if (fields?.get("intent") === "close-workspace") {
+    const response = new NextResponse(null, { status: 204, headers });
+    response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
+    return response;
+  }
   if (fields?.get("intent") === "logout") {
-    const response = redirectTo("/admin/login");
+    const response = redirectTo(request.cookies.has(ownerWorkspaceCookie) ? "/admin" : "/admin/login");
     response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
+    response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
 

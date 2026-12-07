@@ -56,6 +56,31 @@
   background: white;
 }
 .staff-login { max-width: 27rem; }
+.owner-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.owner-workspace-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: .4rem 1rem;
+  background: #f3f6f2;
+}
+.owner-workspace-toolbar button {
+  font: inherit;
+  padding: .35rem .7rem;
+  color: #14634e;
+  background: white;
+  border: 1px solid #afc2b6;
+  border-radius: .5rem;
+  cursor: pointer;
+}
+.owner-workspace iframe {
+  width: 100%;
+  flex: 1;
+  border: 0;
+}
 .staff-login-page {
   display: flex;
   flex-direction: column;

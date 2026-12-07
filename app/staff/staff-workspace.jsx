@@ -21,6 +21,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [manageAccounts, setManageAccounts] = useState(false);
+  const [showWorkspace, setShowWorkspace] = useState(false);
   const [activeModule, setActiveModule] = useState(null);
   const pendingOrder = useRef(null);
   const module = modules[activeModule];
@@ -29,6 +30,21 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     const { data } = await client.auth.getSession();
     return data.session?.access_token;
   }, [client]);
+
+  async function openWorkspace(token) {
+    setError("");
+    try {
+      const response = await fetch("/api/admin/session", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: new URLSearchParams({ intent: "workspace" }),
+      });
+      if (!response.ok) throw new Error("Workspace access denied");
+      setShowWorkspace(true);
+    } catch {
+      setError("Chưa mở được menu quản trị. Hãy thử lại.");
+    }
+  }
 
   async function refreshOrders(viewer, selectedModule) {
     const query = client.from("nexa_orders")
@@ -88,6 +104,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       const viewer = { id: data.user.id, email: data.user.email, role: membership.role, modules: granted };
       setProfile(viewer);
       setActiveModule(granted[0]);
+      if (viewer.role === "owner") await openWorkspace(data.session.access_token);
       await refreshOrders(viewer, granted[0]);
     } catch {
       setError("Không tải được dữ liệu. Hãy thử lại.");
@@ -100,6 +117,12 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setBusy(true);
     setError("");
     try {
+      if (profile.role === "owner") {
+        const response = await fetch("/api/admin/session", {
+          method: "POST", body: new URLSearchParams({ intent: "close-workspace" }),
+        });
+        if (!response.ok) throw new Error("Workspace logout failed");
+      }
       const { error: failure } = await client.auth.signOut({ scope: "local" });
       if (failure) throw failure;
       setProfile(null);
@@ -107,6 +130,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       setGuests([emptyGuest]);
       setNotice("");
       setManageAccounts(false);
+      setShowWorkspace(false);
       setActiveModule(null);
       pendingOrder.current = null;
     } catch {
@@ -171,6 +195,17 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     }
   }
 
+  if (showWorkspace) {
+    return (
+      <main className="owner-workspace">
+        <div className="owner-workspace-toolbar">
+          <button type="button" onClick={() => setShowWorkspace(false)}>Đơn Supabase</button>
+        </div>
+        <iframe title="Workspace quản trị NEXA" src="/workspace.html?v=nexa-sidebar-logout" />
+      </main>
+    );
+  }
+
   return (
     <main className={profile ? "staff" : "staff staff-login-page"}>
       {profile?.role === "owner" && manageAccounts ? (
@@ -179,7 +214,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       <header className="staff-header">
         <div><span className="staff-brand">NEXA</span><h1>{module?.title ?? "Đăng nhập Nexa"}</h1></div>
         {profile && <div className="staff-actions">
-          {profile.role === "owner" && <button type="button" onClick={() => setManageAccounts(true)} disabled={busy}>Quản lý tài khoản</button>}
+          {profile.role === "owner" && <>
+            <button type="button" onClick={async () => openWorkspace(await getToken())} disabled={busy}>Menu quản trị</button>
+            <button type="button" onClick={() => setManageAccounts(true)} disabled={busy}>Quản lý tài khoản</button>
+          </>}
           <button type="button" onClick={logout} disabled={busy}>Đăng xuất</button>
         </div>}
       </header>

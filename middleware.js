@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 import { adminCookie, adminCredentials, validAdminSession } from "./app/admin-session";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "./app/owner-workspace";
+
+const ownerWorkspacePaths = new Set([
+  "/", "/workspace.html", "/workspace.css", "/workspace.js", "/workspace-xlsx.js",
+  "/admin/accounts", "/api/guest-links",
+]);
 
 export async function middleware(request) {
   const headers = {
@@ -15,7 +21,9 @@ export async function middleware(request) {
   }
   const credentials = adminCredentials();
   const session = request.cookies.get(adminCookie)?.value;
-  if (!validAdminSession(session, credentials)) {
+  const ownerToken = request.cookies.get(ownerWorkspaceCookie)?.value;
+  const allowedOwner = ownerWorkspacePaths.has(path) && ownerToken;
+  if (!validAdminSession(session, credentials) && !(allowedOwner && await canOpenOwnerWorkspace(ownerToken))) {
     if (request.method === "GET" && ["/", "/workspace.html", "/admin/accounts"].includes(path)) {
       const host = request.headers.get("host");
       const origin = URL.parse(`${request.nextUrl.protocol}//${host}`);
