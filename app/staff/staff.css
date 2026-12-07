@@ -56,6 +56,17 @@
   background: white;
 }
 .staff-login { max-width: 27rem; }
+.staff-login-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.staff-login-page > * { width: min(100%, 27rem); }
+.staff-login-page > .staff-header {
+  justify-content: center;
+  text-align: center;
+}
 .staff fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .staff legend { font-weight: 700; padding: 0; margin-bottom: 1rem; }
 .staff label { display: grid; gap: .35rem; font-size: .94rem; font-weight: 600; }

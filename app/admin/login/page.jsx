@@ -11,7 +11,7 @@ export default async function AdminLogin({ searchParams }) {
   if (validAdminSession(cookieStore.get(adminCookie)?.value, credentials)) redirect("/");
 
   return (
-    <main className="staff">
+    <main className="staff staff-login-page">
       <header className="staff-header">
         <div><span className="staff-brand">NEXA</span><h1>Đăng nhập quản trị</h1></div>
       </header>

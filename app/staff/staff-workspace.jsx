@@ -172,7 +172,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   }
 
   return (
-    <main className="staff">
+    <main className={profile ? "staff" : "staff staff-login-page"}>
       {profile?.role === "owner" && manageAccounts ? (
         <AccountManager getToken={getToken} close={() => setManageAccounts(false)} />
       ) : <>
