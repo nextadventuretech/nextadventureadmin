@@ -47,6 +47,7 @@ const mapFields = [
   "assignments",
   "guideAssignments",
   "points",
+  "routeServices",
   "documents",
   "templates",
   "customerProfiles",
@@ -87,6 +88,7 @@ function normalizeWorkspace(state) {
     assignments: {},
     guideAssignments: {},
     points: {},
+    routeServices: {},
     documents: {},
     templates: { contract: "", waiver: "" },
     customerProfiles: {},
@@ -340,7 +342,11 @@ function customers() {
 }
 
 let priceRoute = "";
+let editPriceDate = "";
 const servicePrices = [["base", "Chân núi", "pb"], ["one", "Một chiều", "po"], ["round", "Hai chiều", "pr"]];
+const serviceLabel = (key) => servicePrices.find(([id]) => id === key)?.[1]
+  ?? (key?.startsWith("custom:") ? key.slice(7) : key);
+const customServices = (route) => Object.hasOwn(db.routeServices, route) ? db.routeServices[route] : [];
 
 function routeCatalog() {
   $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="newRoute">
@@ -370,29 +376,59 @@ function routeCatalog() {
 function openRoutePricing(name) {
   if (page !== "Danh sách Cung" || !allowed().includes(page) || !db.routes.includes(name)) return;
   priceRoute = name;
+  editPriceDate = "";
   render();
   $("routePricingTitle")?.focus();
 }
 
 function priceList() {
+  const extra = customServices(priceRoute);
+  const packages = [...servicePrices, ...extra.map((name, index) => [`custom:${name}`, name, `extra-price-${index}`])];
+  const existing = db.prices.find((entry) => entry.name === priceRoute && entry.from === editPriceDate);
   $("main").insertAdjacentHTML("beforeend", `<div class="panel">
     <button type="button" class="alt" onclick="go('Danh sách Cung')">Quay lại danh sách cung</button>
     <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${esc(priceRoute)}</h3>
+    <form id="serviceForm">
+      <label for="serviceName">Tên gói dịch vụ mới</label>
+      <input id="serviceName" maxlength="80" required>
+      <p><button type="submit">Thêm gói dịch vụ</button></p>
+    </form>
     <form id="priceForm">
       <div class="grid">
-        <div><label for="pf">Áp dụng từ</label><input id="pf" type="date" required></div>
-        ${servicePrices.map(([, label, id]) => `<div><label for="${id}">${label}</label>
-          <input id="${id}" type="text" inputmode="numeric" data-money required></div>`).join("")}
+        <div><label for="pf">Áp dụng từ</label><input id="pf" type="date" value="${esc(existing?.from)}" ${existing ? "readonly" : ""} required></div>
+        ${packages.map(([key, label, id]) => {
+          const amount = key.startsWith("custom:") ? existing?.extra?.[key] : existing?.[key];
+          return `<div><label for="${id}">${esc(label)}</label>
+            <input id="${id}" type="text" inputmode="numeric" data-money ${key.startsWith("custom:") ? "" : "required"}
+              value="${amount == null ? "" : formatMoney(amount)}"></div>`;
+        }).join("")}
       </div>
-      <p><button type="submit">Lưu bảng giá</button></p>
+      <p><button type="submit">Lưu bảng giá</button>
+        ${existing ? '<button type="button" class="alt" data-edit-price="">Thêm bảng giá mới</button>' : ""}</p>
     </form>
-    <div class="scroll"><table><tr><th>Cung</th><th>Từ ngày</th>${servicePrices.map(([, label]) => `<th>${label}</th>`).join("")}<th>Xác nhận</th></tr>
+    <div class="scroll"><table><tr><th>Cung</th><th>Từ ngày</th>${packages.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th>Thao tác</th></tr>
       ${db.prices.map((entry, index) => entry.name === priceRoute ? `<tr><td>${esc(entry.name)}</td><td>${esc(entry.from)}</td>
-        ${servicePrices.map(([key]) => `<td>${money(entry[key])}</td>`).join("")}
-        <td><button type="button" class="alt" data-confirm-price="${index}">Xác nhận bảng giá</button>
+        ${packages.map(([key]) => {
+          const amount = key.startsWith("custom:") ? entry.extra?.[key] : entry[key];
+          return `<td>${amount == null ? "—" : money(amount)}</td>`;
+        }).join("")}
+        <td><button type="button" class="alt" data-edit-price="${esc(entry.from)}">Sửa giá</button>
+          <button type="button" class="alt" data-confirm-price="${index}">Xác nhận bảng giá</button>
           <span role="status"></span></td></tr>` : "").join("")}
     </table></div>
   </div>`);
+  $("serviceForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = $("serviceName").value.trim();
+    const names = [...servicePrices.map(([, label]) => label), ...extra];
+    if (!name || names.some((label) => label.toLocaleLowerCase("vi-VN") === name.toLocaleLowerCase("vi-VN"))) {
+      return alert("Nhập tên gói dịch vụ khác với các gói hiện có.");
+    }
+    if (extra.length >= 30) return alert("Mỗi cung hỗ trợ tối đa 30 gói bổ sung.");
+    db.routeServices = { ...db.routeServices, [priceRoute]: [...extra, name] };
+    save();
+    render();
+  });
   $("priceForm").addEventListener("submit", addPrice);
 }
 
@@ -408,7 +444,7 @@ async function confirmPrice(button) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tour: entry.name, effective_from: entry.from,
-        base: entry.base, one: entry.one, round: entry.round }),
+        base: entry.base, one: entry.one, round: entry.round, extra: entry.extra ?? {} }),
     });
     if (!response.ok) throw new Error("Publication failed");
     status.textContent = "Đã xác nhận trên Supabase";
@@ -427,19 +463,30 @@ function addPrice(event) {
   const amounts = servicePrices.map(([, , id]) => parseMoney($(id).value));
   if (amounts.some((amount, index) => !$(servicePrices[index][2]).value.trim()
     || !Number.isSafeInteger(amount) || amount < 0)) return alert("Nhập giá hợp lệ cho cả ba dịch vụ.");
-  if (db.prices.some((entry) => entry.name === name && entry.from === from)) {
+  const index = db.prices.findIndex((entry) => entry.name === name && entry.from === from);
+  if (index !== -1 && from !== editPriceDate) {
     return alert("Cung này đã có bảng giá cho ngày áp dụng đó.");
   }
   const [base, one, round] = amounts;
-  db.prices.push({ name, from, base, one, round });
-  priceRoute = name;
+  const extra = {};
+  for (const [i, label] of customServices(name).entries()) {
+    const value = $(`extra-price-${i}`).value.trim();
+    if (!value) continue;
+    const amount = parseMoney(value);
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 999999999999) return alert("Kiểm tra giá gói " + label);
+    extra[`custom:${label}`] = amount;
+  }
+  const entry = { name, from, base, one, round, extra };
+  if (index === -1) db.prices.push(entry);
+  else db.prices[index] = entry;
+  editPriceDate = "";
   save();
   render();
 }
 function form() {
   draft = { rows: [] };
   $("main").innerHTML +=
-    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="reprice()">${[...new Set(db.prices.map((p) => p.name))].map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><input type="date" id="date" value="2027-01-09" onchange="reprice()"></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
+    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="reprice()">${db.routes.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><input type="date" id="date" value="2027-01-09" onchange="reprice()"></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
   rows();
 }
 function rows() {
@@ -476,22 +523,11 @@ function drawRows() {
           )
           .join(
             "",
-          )}<div><label>Gói</label><select onchange="change(${i},'service',this.value)">${[
-          ["base", "Chân núi"],
-          ["one", "Một chiều"],
-          ["round", "Hai chiều"],
-        ]
-          .map(
-            ([k, l]) =>
-              `<option value="${k}" ${g.service === k ? "selected" : ""}>${l}</option>`,
-          )
-          .join(
-            "",
-          )}</select></div><div><label>Mã bảo lưu (nếu có)</label><select id="credit${i}" onchange="change(${i},'credit',this.value)"></select></div></div><p id="line${i}"></p></div>`,
+          )}<div><label>Gói</label><select id="service${i}" onchange="change(${i},'service',this.value)"></select></div><div><label>Mã bảo lưu (nếu có)</label><select id="credit${i}" onchange="change(${i},'credit',this.value)"></select></div></div><p id="line${i}"></p></div>`,
     )
     .join("");
   drawDraftAlloc();
-  calc();
+  reprice();
 }
 function change(i, k, v) {
   if (["discount", "deposit", "paid"].includes(k)) v = parseMoney(v);
@@ -501,17 +537,24 @@ function change(i, k, v) {
   calc();
 }
 function reprice() {
+  const entries = [...servicePrices, ...customServices($("tour").value).map((name) => [`custom:${name}`, name])];
+  draft.rows.forEach((guest, index) => {
+    if (!entries.some(([key]) => key === guest.service)) guest.service = "one";
+    $("service" + index).innerHTML = entries.map(([key, label]) =>
+      `<option value="${esc(key)}" ${guest.service === key ? "selected" : ""}>${esc(label)}</option>`).join("");
+  });
   calc();
 }
 function price(g) {
   let p = db.prices
     .filter((p) => p.name === $("tour").value && p.from <= $("date").value)
     .sort((a, b) => b.from.localeCompare(a.from))[0];
-  return p
+  const amount = g.service.startsWith("custom:") ? p?.extra?.[g.service] : p?.[g.service];
+  return Number.isFinite(amount)
     ? Math.max(
         0,
         Math.round(
-          p[g.service] * (1 - Math.min(100, num($("disc").value)) / 100) -
+          amount * (1 - Math.min(100, num($("disc").value)) / 100) -
             num(g.discount),
         ),
       )
@@ -1228,7 +1271,7 @@ function accounting() {
   });
   let a = Object.values(groups);
   $("main").innerHTML +=
-    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${{ base: "Chân núi", one: "Một chiều", round: "Hai chiều" }[x.service]}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
+    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
   window.accountRows = a;
 }
 function exportAccounting() {
@@ -2074,6 +2117,12 @@ async function cloudPush() {
 }
 
 $("main").addEventListener("click", (event) => {
+  const editPrice = event.target.closest("[data-edit-price]");
+  if (editPrice && isOwner() && page === "Danh sách Cung") {
+    editPriceDate = editPrice.dataset.editPrice;
+    render();
+    $("pf")?.focus();
+  }
   const priceConfirmation = event.target.closest("[data-confirm-price]");
   if (priceConfirmation) confirmPrice(priceConfirmation);
   const route = event.target.closest("[data-price-route]");

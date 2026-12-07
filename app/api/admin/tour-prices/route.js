@@ -15,11 +15,15 @@ export async function POST(request) {
   }
 
   const row = await request.json().catch(() => null);
-  const { tour, effective_from, base, one, round } = row ?? {};
+  const { tour, effective_from, base, one, round, extra = {} } = row ?? {};
+  const validAmount = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 999999999999;
   if (typeof tour !== "string" || tour !== tour.trim() || !tour || tour.length > 120
     || typeof effective_from !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(effective_from)
-    || [base, one, round].some((value) => !Number.isSafeInteger(value) || value < 0 || value > 999999999999)) {
-    return reply({ error: "Kiểm tra tên cung, ngày áp dụng và ba mức giá." }, 400);
+    || ![base, one, round].every(validAmount) || !extra || typeof extra !== "object" || Array.isArray(extra)
+    || Object.keys(extra).length > 30
+    || Object.entries(extra).some(([id, value]) => !id.startsWith("custom:")
+      || !id.slice(7).trim() || id.length > 87 || !validAmount(value))) {
+    return reply({ error: "Kiểm tra tên cung, ngày áp dụng và giá dịch vụ." }, 400);
   }
 
   const url = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");
@@ -27,6 +31,6 @@ export async function POST(request) {
   if (url?.protocol !== "https:" || !key) return reply({ error: "Chưa cấu hình Supabase." }, 503);
   const client = createClient(url.origin, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { error } = await client.from("nexa_tour_prices")
-    .upsert({ tour, effective_from, base, one, round }, { onConflict: "tour,effective_from" });
+    .upsert({ tour, effective_from, base, one, round, extra }, { onConflict: "tour,effective_from" });
   return error ? reply({ error: "Chưa xác nhận được bảng giá trên Supabase. Hãy thử lại." }, 503) : reply({ confirmed: true });
 }

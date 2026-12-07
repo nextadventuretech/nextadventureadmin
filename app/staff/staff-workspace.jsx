@@ -54,6 +54,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const confirmedPrice = departureDate && tourPrices.find(
     (entry) => entry.tour === tour && entry.effective_from <= departureDate,
   );
+  const extraServices = departureDate ? Object.keys(confirmedPrice?.extra ?? {})
+    : [...new Set(tourPrices.filter((entry) => entry.tour === tour).flatMap((entry) => Object.keys(entry.extra ?? {})))];
+  const availableServices = [...tourServices, ...extraServices.map((id) => [id, id.slice(7)])];
+  const serviceAmount = (id) => id.startsWith("custom:") ? confirmedPrice?.extra?.[id] : confirmedPrice?.[id];
+  const allGuestsPriced = Boolean(confirmedPrice) && guests.every((guest) => serviceAmount(guest.service) != null);
   const getToken = useCallback(async () => {
     const { data } = await client.auth.getSession();
     return data.session?.access_token;
@@ -98,7 +103,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     const rows = [];
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await client.from("nexa_tour_prices").select("tour,effective_from,base,one,round")
+      const { data, error } = await client.from("nexa_tour_prices").select("tour,effective_from,base,one,round,extra")
         .order("effective_from", { ascending: false }).order("tour").range(offset, offset + pageSize - 1);
       if (error) throw error;
       rows.push(...data);
@@ -185,7 +190,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function createOrder(event) {
     event.preventDefault();
-    if (busy || activePage !== "create" || !module?.canCreate || !confirmedPrice) return;
+    if (busy || activePage !== "create" || !module?.canCreate || !allGuestsPriced) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const details = {
@@ -198,7 +203,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         name: guest.name.trim() || (index === 0 ? fields.get("name").trim() : ""),
         phone: normalizePhone(guest.phone) || (index === 0 && !guest.name.trim() ? normalizePhone(fields.get("phone")) : ""),
         service: guest.service,
-        price: Number(confirmedPrice[guest.service]),
+        price: Number(serviceAmount(guest.service)),
       })),
     };
     if (!details.p_tour || !details.p_name || !phonePattern.test(details.p_phone)
@@ -350,10 +355,12 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                   <div className="staff-grid">
                     <label>Họ tên<input value={guest.name} onChange={(event) => updateGuest(index, "name", event.target.value)} placeholder={index === 0 ? "Mặc định là người đại diện" : undefined} maxLength={120} required={index > 0} /></label>
                     <label>Điện thoại<input value={guest.phone} onChange={(event) => updateGuest(index, "phone", event.target.value)} type="tel" maxLength={30} /></label>
-                    <label>Dịch vụ<select value={guest.service} onChange={(event) => updateGuest(index, "service", event.target.value)}>
-                      {tourServices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                    <label>Dịch vụ<select value={availableServices.some(([id]) => id === guest.service) ? guest.service : ""}
+                      onChange={(event) => updateGuest(index, "service", event.target.value)} required>
+                      <option value="" disabled>Chọn dịch vụ</option>
+                      {availableServices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                     </select></label>
-                    <label>Giá (VNĐ)<input value={confirmedPrice ? priceFormatter.format(confirmedPrice[guest.service]) : ""} readOnly /></label>
+                    <label>Giá (VNĐ)<input value={serviceAmount(guest.service) == null ? "" : priceFormatter.format(serviceAmount(guest.service))} readOnly /></label>
                   </div>
                   {index > 0 && <button type="button" onClick={() => setGuests((previous) => previous.filter((_, position) => index !== position))}>Xóa khách {index + 1}</button>}
                 </fieldset>
@@ -362,7 +369,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
               {tour && departureDate && !confirmedPrice && !busy && <p>Chưa có giá áp dụng cho ngày khởi hành này.</p>}
               <div className="staff-actions">
                 <button type="button" disabled={guests.length >= 100} onClick={() => setGuests((previous) => [...previous, emptyGuest])}>Thêm khách</button>
-                <button className="staff-primary" disabled={!confirmedPrice}>{busy ? "Đang xử lý…" : "Lưu đơn"}</button>
+                <button className="staff-primary" disabled={!allGuestsPriced}>{busy ? "Đang xử lý…" : "Lưu đơn"}</button>
               </div>
             </fieldset>
           </form>
