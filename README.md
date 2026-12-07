@@ -58,7 +58,7 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
    module và có thể thay đổi module được cấp cho từng tài khoản. Thay đổi quyền
    được thực thi trong cơ sở dữ liệu ngay khi lưu, giao diện cập nhật khi đăng nhập lại.
 
-Trong **Cung đường → Bảng giá**, Chủ/Admin bấm **Xác nhận bảng giá** ở mỗi
+Trong **Cung đường → Danh sách Cung**, Chủ/Admin chọn cung rồi bấm **Xác nhận bảng giá** ở mỗi
 dòng cần đưa lên Supabase. Cổng nhân viên hiển thị các cung đã có giá xác nhận.
 Khi tạo đơn, mỗi khách có thể chọn Chân núi, Một chiều hoặc Hai chiều. Giá lấy
 từ bảng giá xác nhận gần nhất có ngày áp dụng không sau ngày khởi hành.

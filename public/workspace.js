@@ -177,7 +177,7 @@ function askMoney(label, initialValue) {
 const navGroups = {
   "Quản lý đơn hàng": ["Tạo đơn", "Đơn hàng"],
   "Khách hàng": ["Khách hàng", "Bảo lưu"],
-  "Cung đường": ["Danh sách Cung", "Bảng giá", "Điều hành"],
+  "Cung đường": ["Danh sách Cung", "Điều hành"],
   "Tài chính": ["Kế toán", "Marketing", "Chi phí & P&L", "Hợp đồng", "Hoàn tiền"],
 };
 
@@ -201,6 +201,7 @@ function toggleSidebar() {
 
 function go(p) {
   if (!allowed().includes(p)) return;
+  if (p === "Danh sách Cung") priceRoute = "";
   page = p;
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
@@ -274,8 +275,10 @@ function render() {
       customers());
   if (page === "Bảo lưu")
     m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
-  if (page === "Danh sách Cung") routeCatalog();
-  if (page === "Bảng giá") priceList();
+  if (page === "Danh sách Cung") {
+    if (db.routes.includes(priceRoute)) priceList();
+    else routeCatalog();
+  }
 
 
 }
@@ -346,10 +349,9 @@ function routeCatalog() {
     <input id="routeName" name="name" maxlength="120" required>
     <p><button type="submit">Tạo cung</button></p>
   </form><div class="panel scroll"><table>
-    <tr><th>Cung</th><th>Số bảng giá</th><th></th></tr>
-    ${db.routes.map((name) => `<tr><td>${esc(name)}</td>
-      <td>${db.prices.filter((entry) => entry.name === name).length}</td>
-      <td><button type="button" class="alt" data-price-route="${esc(name)}">Thêm giá</button></td></tr>`).join("")}
+    <tr><th>Cung</th><th>Số bảng giá</th></tr>
+    ${db.routes.map((name) => `<tr><td><button type="button" class="alt" data-price-route="${esc(name)}">${esc(name)}</button></td>
+      <td>${db.prices.filter((entry) => entry.name === name).length}</td></tr>`).join("")}
   </table></div>`);
 
   $("newRoute").addEventListener("submit", (event) => {
@@ -366,30 +368,29 @@ function routeCatalog() {
 }
 
 function openRoutePricing(name) {
+  if (page !== "Danh sách Cung" || !allowed().includes(page) || !db.routes.includes(name)) return;
   priceRoute = name;
-  go("Bảng giá");
-  $("pf")?.focus();
+  render();
+  $("routePricingTitle")?.focus();
 }
 
 function priceList() {
   $("main").insertAdjacentHTML("beforeend", `<div class="panel">
+    <button type="button" class="alt" onclick="go('Danh sách Cung')">Quay lại danh sách cung</button>
+    <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${esc(priceRoute)}</h3>
     <form id="priceForm">
       <div class="grid">
-        <div><label for="pn">Cung</label><select id="pn" required>
-          <option value="">Chọn cung</option>${db.routes.map((name) =>
-            `<option ${name === priceRoute ? "selected" : ""}>${esc(name)}</option>`).join("")}
-        </select></div>
         <div><label for="pf">Áp dụng từ</label><input id="pf" type="date" required></div>
         ${servicePrices.map(([, label, id]) => `<div><label for="${id}">${label}</label>
           <input id="${id}" type="text" inputmode="numeric" data-money required></div>`).join("")}
       </div>
-      <p><button type="submit">Lưu bảng giá</button> <button type="button" class="alt" onclick="go('Danh sách Cung')">Danh sách Cung</button></p>
+      <p><button type="submit">Lưu bảng giá</button></p>
     </form>
     <div class="scroll"><table><tr><th>Cung</th><th>Từ ngày</th>${servicePrices.map(([, label]) => `<th>${label}</th>`).join("")}<th>Xác nhận</th></tr>
-      ${db.prices.map((entry, index) => `<tr><td>${esc(entry.name)}</td><td>${esc(entry.from)}</td>
+      ${db.prices.map((entry, index) => entry.name === priceRoute ? `<tr><td>${esc(entry.name)}</td><td>${esc(entry.from)}</td>
         ${servicePrices.map(([key]) => `<td>${money(entry[key])}</td>`).join("")}
         <td><button type="button" class="alt" data-confirm-price="${index}">Xác nhận bảng giá</button>
-          <span role="status"></span></td></tr>`).join("")}
+          <span role="status"></span></td></tr>` : "").join("")}
     </table></div>
   </div>`);
   $("priceForm").addEventListener("submit", addPrice);
@@ -420,7 +421,7 @@ async function confirmPrice(button) {
 
 function addPrice(event) {
   event.preventDefault();
-  const name = $("pn").value;
+  const name = priceRoute;
   const from = $("pf").value;
   if (!db.routes.includes(name) || !from) return alert("Chọn cung và ngày áp dụng.");
   const amounts = servicePrices.map(([, , id]) => parseMoney($(id).value));
@@ -1035,7 +1036,7 @@ const canEditSettings = () => isOwner() || (staffRoles.includes(role) && db.sett
 function allowed() {
   const pages = {
     "Chủ/Admin": [
-      "Tổng quan", "Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Danh sách Cung", "Bảng giá",
+      "Tổng quan", "Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Danh sách Cung",
       "Điều hành", "Kế toán", "Marketing", "Chi phí & P&L", "Hợp đồng", "Hoàn tiền",
     ],
     CSKH: ["Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Hợp đồng"],
@@ -2076,7 +2077,7 @@ $("main").addEventListener("click", (event) => {
   const priceConfirmation = event.target.closest("[data-confirm-price]");
   if (priceConfirmation) confirmPrice(priceConfirmation);
   const route = event.target.closest("[data-price-route]");
-  if (route && allowed().includes("Bảng giá")) openRoutePricing(route.dataset.priceRoute);
+  if (route) openRoutePricing(route.dataset.priceRoute);
   const button = event.target.closest("button[data-guest-form-order]");
   if (button) openGuestForms(button.dataset.guestFormOrder);
   const settingsTab = event.target.closest("button[data-settings-section]");
