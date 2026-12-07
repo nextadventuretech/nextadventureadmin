@@ -31,6 +31,24 @@ h1 {
   width: 100%;
   text-align: left;
 }
+.admin-logout > button + button { margin-top: 6px; }
+.nav-icon { display: inline-block; width: 1.5em; font-size: 1.15em; }
+#nav summary .nav-label { flex: 1; }
+.compact-sidebar > aside { width: 62px; padding: 16px 5px; }
+.compact-sidebar > aside h1 { font-size: 13px; text-align: center; }
+.compact-sidebar > aside p,
+.compact-sidebar .sidebar-role,
+.compact-sidebar .nav-children,
+.compact-sidebar #nav summary::after { display: none; }
+.compact-sidebar .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.compact-sidebar #nav > button,
+.compact-sidebar .admin-logout > button { text-align: center; padding-inline: 0; }
+.compact-sidebar #nav summary { justify-content: center; padding-inline: 0; }
+.compact-sidebar #nav .nav-icon { width: auto; }
+.compact-sidebar > main { margin-left: 62px; }
+@media (max-width: 700px) {
+  .compact-sidebar > aside { position: fixed; height: 100dvh; }
+}
 .settings-accounts {
   display: block;
   width: 100%;

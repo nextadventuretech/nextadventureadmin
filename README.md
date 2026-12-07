@@ -49,7 +49,8 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
    tối thiểu 12 ký tự và tích các module cần cấp. Dùng tài khoản quản trị cũ
    để tạo tài khoản email Chủ/Admin đầu tiên nếu cần.
 4. Mở `http://localhost:3000/admin` để đăng nhập bằng email và mật khẩu.
-   Tất cả tài khoản dùng cùng giao diện với menu trái theo module được cấp.
+   Chủ/Admin mở workspace quản trị gốc với menu đã nhóm. Các tài khoản nhân viên
+   thấy menu theo module được cấp.
    Bán hàng tạo và xem đơn của mình. Điều hành xem đơn chung theo ngày khởi hành
    và có thể tạo đơn. Kế toán xem số khách và giá trị đơn. Chủ/Admin có toàn bộ
    module và có thể thay đổi module được cấp cho từng tài khoản. Thay đổi quyền

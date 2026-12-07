@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { adminCookie, adminCredentials, validAdminSession } from "../../../admin-session";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { moduleIds } from "../../../staff/roles";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
@@ -30,10 +31,11 @@ function serviceClient() {
 async function authorizedClient(request) {
   const admin = validAdminSession(request.cookies.get(adminCookie)?.value, adminCredentials());
   const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
-  if (!admin && !token) return { error: reply({ error: "Cần đăng nhập quản trị." }, 401) };
+  const ownerWorkspace = !token && await canOpenOwnerWorkspace(request.cookies.get(ownerWorkspaceCookie)?.value);
+  if (!admin && !token && !ownerWorkspace) return { error: reply({ error: "Cần đăng nhập quản trị." }, 401) };
   const client = serviceClient();
   if (!client) return { error: reply({ error: "Chưa cấu hình quản lý tài khoản Supabase." }, 503) };
-  if (!admin) {
+  if (!admin && !ownerWorkspace) {
     const { data, error } = await client.auth.getUser(token);
     if (error || !data.user) return { error: reply({ error: "Phiên đăng nhập không hợp lệ." }, 401) };
     const membership = await client.from("nexa_staff").select("role")

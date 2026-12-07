@@ -140,6 +140,19 @@ const navGroups = {
   "Tài chính": ["Kế toán", "Marketing", "Chi phí & P&L", "Hợp đồng", "Hoàn tiền"],
 };
 
+const navIcons = {
+  "Tổng quan": "◴", "Quản lý đơn hàng": "▤", "Khách hàng": "♙",
+  "Cung đường": "◇", "Tài chính": "₫", "Cài đặt": "⚙",
+};
+
+function toggleSidebar() {
+  const compact = document.body.classList.toggle("compact-sidebar");
+  const toggle = $("sidebar-toggle");
+  toggle.setAttribute("aria-expanded", String(!compact));
+  toggle.querySelector(".nav-label").textContent = compact ? "Mở rộng menu" : "Thu gọn";
+  toggle.firstElementChild.textContent = compact ? "⇥" : "⇤";
+}
+
 function go(p) {
   if (!allowed().includes(p)) return;
   page = p;
@@ -151,14 +164,18 @@ function go(p) {
 function renderNavigation() {
   const nav = $("nav");
   const pages = allowed();
+  const label = (name) => navIcons[name]
+    ? `<span class="nav-icon" aria-hidden="true">${navIcons[name]}</span><span class="nav-label">${name}</span>`
+    : name;
   const openGroups = new Set(Array.from(nav.querySelectorAll("details[open]"), (group) => group.dataset.navGroup));
   const button = (target) => `<button type="button" ${target === page ? 'class="active" aria-current="page"' : ""}
-    onclick="go('${target}')">${target}</button>`;
+    title="${target}" onclick="go('${target}')">${label(target)}</button>`;
   const groups = Object.entries(navGroups).map(([name, targets]) => {
     const visible = targets.filter((target) => pages.includes(target));
     if (!visible.length) return "";
     return `<details class="nav-group" data-nav-group="${name}" ${openGroups.has(name) ? "open" : ""}>
-      <summary ${visible.includes(page) ? 'class="active"' : ""}>${name}</summary>
+      <summary title="${name}" onclick="if (document.body.classList.contains('compact-sidebar')) { event.preventDefault(); toggleSidebar(); this.parentElement.open = true; }"
+        ${visible.includes(page) ? 'class="active"' : ""}>${label(name)}</summary>
       <div class="nav-children">${visible.map(button).join("")}</div>
     </details>`;
   });

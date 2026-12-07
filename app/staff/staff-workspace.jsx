@@ -34,6 +34,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     auth: { persistSession: false, detectSessionInUrl: false },
   }), [url, publishableKey]);
   const [profile, setProfile] = useState(null);
+  const [ownerWorkspaceOpen, setOwnerWorkspaceOpen] = useState(false);
   const [orders, setOrders] = useState([]);
   const [guests, setGuests] = useState([emptyGuest]);
   const [busy, setBusy] = useState(false);
@@ -107,6 +108,20 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         return;
       }
       const viewer = { id: data.user.id, email: data.user.email, role: membership.role, modules: granted };
+      if (viewer.role === "owner") {
+        const response = await fetch("/api/admin/session", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${data.session.access_token}` },
+          body: new URLSearchParams({ intent: "workspace" }),
+        });
+        if (!response.ok) {
+          await client.auth.signOut({ scope: "local" });
+          setError("Chưa mở được workspace quản trị. Hãy thử đăng nhập lại.");
+          return;
+        }
+        setOwnerWorkspaceOpen(true);
+        return;
+      }
       setProfile(viewer);
       setSelection({ moduleId: granted[0], page: "orders" });
       await refreshOrders(viewer, granted[0]);
@@ -191,6 +206,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (ownerWorkspaceOpen) {
+    return <iframe className="staff-original-workspace" title="Workspace quản trị NEXA"
+      src="/workspace.html?v=nexa-original-workspace" />;
   }
 
   if (!profile) {
