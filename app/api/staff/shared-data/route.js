@@ -23,14 +23,33 @@ async function access(request, section) {
     return reply({ error: "Bạn chưa được cấp quyền xem mục này." }, 403);
   }
 
-  return createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  return {
+    viewer,
+    database: createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } }),
+  };
 }
 
 export async function GET(request) {
   const section = request.nextUrl.searchParams.get("section");
-  if (!["catalog", "finance", "operations"].includes(section)) return reply({ error: "Mục không hợp lệ." }, 400);
-  const database = await access(request, section);
-  if (database instanceof Response) return database;
+  if (!["catalog", "finance", "operations", "guest-progress"].includes(section)) return reply({ error: "Mục không hợp lệ." }, 400);
+  const session = await access(request, section);
+  if (session instanceof Response) return session;
+  const { database, viewer } = session;
+  if (section === "guest-progress") {
+    const id = request.nextUrl.searchParams.get("order");
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id ?? "")) return reply({ error: "Mã đơn không hợp lệ." }, 400);
+    const order = await viewer.from("nexa_orders").select("id,legacy_code,nexa_bookings(id)").eq("id", id).maybeSingle();
+    if (order.error) return reply({ error: "Chưa tải được tình trạng hồ sơ." }, 503);
+    if (!order.data) return reply({ error: "Không tìm thấy đơn." }, 404);
+    const { data, error } = await database.rpc("nexa_read_admin_workspace");
+    if (error || !data) return reply({ error: "Chưa tải được tình trạng hồ sơ." }, 503);
+    const legacy = (data.state?.orders ?? []).find((item) => item.id === order.data.legacy_code);
+    const guests = legacy?.guests ?? order.data.nexa_bookings.map((booking) => ({
+      id: booking.id, profile: data.state?.bookingForms?.[booking.id]?.profile,
+    }));
+    return reply({ total: guests.length, filled: guests.filter((guest) => guest.profile).length,
+      signed: guests.filter((guest) => data.state?.documents?.[guest.id]).length });
+  }
   if (section === "operations") {
     const { data, error } = await database.from("nexa_workspace_state").select("revision,state").eq("id", 1).single();
     if (error) return reply({ error: "Chưa tải được phân công." }, 503);
@@ -72,8 +91,9 @@ export async function PATCH(request) {
   const origin = URL.parse(request.headers.get("origin") ?? "");
   if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
-  const database = await access(request, "operations");
-  if (database instanceof Response) return database;
+  const session = await access(request, "operations");
+  if (session instanceof Response) return session;
+  const { database } = session;
   const input = await request.json().catch(() => null);
   if (typeof input?.tour !== "string" || typeof input.date !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !Number.isSafeInteger(input.revision) || input.revision < 0 ||

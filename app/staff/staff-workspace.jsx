@@ -53,6 +53,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [catalog, setCatalog] = useState({ labels: {}, sources: [] });
   const [finance, setFinance] = useState(null);
   const [assignment, setAssignment] = useState(null);
+  const [guestProgress, setGuestProgress] = useState(null);
   const [retiredServices, setRetiredServices] = useState([]);
   const [tour, setTour] = useState("");
   const [departureDate, setDepartureDate] = useState("");
@@ -128,6 +129,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setNotice("");
     setOrderEdit(null);
     setAssignment(null);
+    setGuestProgress(null);
     if (page !== "orders" && page !== "create") return;
     if (page === "orders") setOrders([]);
     setBusy(true);
@@ -139,6 +141,16 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         : "Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function showGuestProgress(id) {
+    setError("");
+    try {
+      const progress = await sharedData("guest-progress&order=" + encodeURIComponent(id));
+      setGuestProgress({ id, ...progress });
+    } catch (failure) {
+      setError(failure.message);
     }
   }
 
@@ -649,6 +661,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                       : <span>{order.guest_count ?? order.nexa_bookings.filter((guest) => guest.status === "confirmed").length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + (guest.status === "confirmed" ? Number(guest.price_vnd) : 0), 0))}</span>}
                     <small>{order.legacy_code ?? order.id}</small>
                     {order.source && <span>Nguồn khách {order.source}</span>}
+                    {activeModule !== "accounting" && <button type="button" onClick={() => showGuestProgress(order.id)}>Tình trạng hồ sơ</button>}
+                    {guestProgress?.id === order.id && <span role="status">
+                      Hồ sơ {guestProgress.filled}/{guestProgress.total} · Ký thử {guestProgress.signed}/{guestProgress.total}
+                    </span>}
                     {activeModule === "operations" && order.nexa_departures &&
                       <button type="button" onClick={() => openAssignment(order.nexa_departures.tour, order.nexa_departures.departure_date)}>
                         Phân công chuyến

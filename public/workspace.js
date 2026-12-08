@@ -53,6 +53,7 @@ const mapFields = [
   "documents",
   "templates",
   "customerProfiles",
+  "bookingForms",
 ];
 
 function normalizeWorkspace(state) {
@@ -96,6 +97,7 @@ function normalizeWorkspace(state) {
     documents: {},
     templates: { contract: "", waiver: "" },
     customerProfiles: {},
+    bookingForms: {},
     seq: 0,
   };
   const workspace = { ...defaults, ...state };
@@ -314,7 +316,7 @@ function go(p) {
     });
   }
   if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
-  if (["Khách hàng", "Kế toán"].includes(p)) void refreshSharedRoster(p);
+  if (["Khách hàng", "Kế toán", "Hợp đồng", "Đơn hàng"].includes(p)) void refreshSharedRoster(p);
 }
 
 async function refreshSharedRoster(view) {
@@ -518,6 +520,7 @@ function renderOrderList() {
         <p>${esc(order.tour)} · ${esc(order.departure_date)}</p>
         <p>${esc(order.guest_count)} khách · ${money(order.total_vnd)}</p>
         ${order.source ? `<p>Nguồn khách ${esc(order.source)}</p>` : ""}
+        ${order.cancelled ? "" : `<button type="button" class="alt" data-guest-form-order="${esc(order.id)}" aria-haspopup="dialog">Form khách hàng</button>`}
         <div data-staff-order-detail aria-live="polite"></div>
       </div>`}
       </section>`;
@@ -657,11 +660,38 @@ function customerDetails(fields, profile) {
     '<p class="muted">Chưa có thông tin bổ sung.</p>';
 }
 
+function rosterGuest(guest) {
+  const saved = db.bookingForms[guest.id];
+  return { ...guest, ...(saved ?? {}) };
+}
+
+function orderWithGuests(id) {
+  const legacy = db.orders.find((order) => order.id === id);
+  if (legacy) return legacy;
+  const order = staffOrders.find((item) => item.id === id);
+  if (!order) return;
+  return {
+    id, tour: order.tour, date: order.departure_date, rep: order.full_name, phone: order.phone,
+    guests: sharedRoster.filter((guest) => guest.order.id === id).map(rosterGuest),
+    online: true,
+  };
+}
+
+function saveBookingForm(order, guest) {
+  if (!order.online) return;
+  db.bookingForms[guest.id] = {
+    ...(guest.profile && { profile: guest.profile }),
+    ...(guest.guestLink && { guestLink: guest.guestLink }),
+    name: guest.name,
+    phone: guest.phone,
+  };
+}
+
 function customers() {
   const query = $("search").value.trim();
   const phoneQuery = /^[+\d().\s-]+$/.test(query) ? normalize(query) : "";
   const directory = new Map();
-  for (const guest of [...guests(), ...sharedRoster]) {
+  for (const guest of [...guests(), ...sharedRoster.map(rosterGuest)]) {
     const name = customerName(guest.name);
     const phone = normalize(guest.phone);
     if (query && !name.includes(customerName(query)) && !(phoneQuery && phone.includes(phoneQuery))) continue;
@@ -698,7 +728,7 @@ function customers() {
         <summary>${esc(booking.order.tour)} · ${esc(booking.order.date)} · ${esc(booking.status)}</summary>
         ${customerDetails(tripFields, booking.profile)}
         ${booking.online
-          ? `<button type="button" class="alt" data-open-order="${esc(booking.order.id)}">Mở đơn</button>`
+          ? `<button type="button" class="alt" data-guest-form-order="${esc(booking.order.id)}">Form khách hàng</button>`
           : `<button class="alt" data-edit-customer-order="${esc(booking.order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>`}
       </details>`).join("")}
     </details>`;
@@ -1235,8 +1265,12 @@ function settle(k) {
   save();
   render();
 }
-function openGuestForms(orderId) {
-  const order = db.orders.find((item) => item.id === orderId);
+async function openGuestForms(orderId) {
+  let order = orderWithGuests(orderId);
+  if (order?.online && !order.guests.length) {
+    await refreshSharedRoster(page);
+    order = orderWithGuests(orderId);
+  }
   if (!order) return;
 
   const dialog = $("dlg");
@@ -1245,7 +1279,7 @@ function openGuestForms(orderId) {
     <p><strong>Đã điền ${completed}/${order.guests.length} hồ sơ.</strong></p>
     <p class="muted">Form riêng dùng để thử tại chỗ. Link gửi khách mở ở tab mới và cần kho lưu Supabase. Chỉ dùng dữ liệu giả.</p>
     <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button></p>
-    ${order.guests.map((guest, index) => `<p>
+    ${order.guests.filter((guest) => guest.status !== "Đã hủy").map((guest, index) => `<p>
       ${esc(guest.name || "Khách " + (index + 1))} · ${money(guest.price)} · ${guest.profile ? "Đã điền" : "Chưa điền"}
       <button type="button" class="alt" data-guest-booking="${esc(guest.id)}" aria-label="Form riêng khách ${index + 1}">Form riêng</button>
       ${guest.guestLink?.token ? `<a class="guest-link" href="/booking#${esc(guest.guestLink.token)}" target="_blank" rel="noopener noreferrer">Mở link khách ↗</a>` : ""}
@@ -1269,7 +1303,7 @@ function openGuestForms(orderId) {
 async function manageGuestLink(order, button, status) {
   const guest = order.guests.find((item) => item.id === button.dataset.linkGuest);
   const action = button.dataset.linkAction;
-  if (!guest) return;
+  if (!guest || guest.status !== "Xác nhận") return;
   if (action === "import" && db.documents[guest.id]) {
     status.textContent = "Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.";
     return;
@@ -1302,6 +1336,7 @@ async function manageGuestLink(order, button, status) {
       guest.name = result.profile.name;
       guest.phone = result.profile.phone;
     }
+    saveBookingForm(order, guest);
     save();
     render();
     openGuestForms(order.id);
@@ -1341,7 +1376,7 @@ const guestFormFields = [
 const reusableGuestFields = new Set(["name", "phone", "dob", "gender", "address", "email"]);
 
 function openForm(k, b) {
-  let o = db.orders.find((x) => x.id === k),
+  let o = orderWithGuests(k),
     g = o.guests.find((x) => x.id === b);
   if (!g) {
     $("dlg").innerHTML = `<h3>Chọn suất đăng ký</h3>${o.guests
@@ -1379,9 +1414,14 @@ function openForm(k, b) {
     </form>`;
   $("guestForm").onsubmit = (e) => {
     e.preventDefault();
+    if (db.documents[g.id]) {
+      alert("Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.");
+      return;
+    }
     g.profile = Object.fromEntries(new FormData(e.target));
     g.name = g.profile.name;
     g.phone = g.profile.phone;
+    saveBookingForm(o, g);
     save();
     render();
     docView(k, b);
@@ -2101,8 +2141,8 @@ const oldOpen = openForm;
 openForm = function (k, b) {
   oldOpen(k, b);
   if (!b) return;
-  let o = db.orders.find((x) => x.id === k),
-    g = find(k, b),
+  let o = orderWithGuests(k),
+    g = o.guests.find((item) => item.id === b),
     f = $("guestForm");
   if (!f) return;
   for (let key of ["pickup", "dropoff"]) {
@@ -2128,10 +2168,11 @@ openForm = function (k, b) {
   let prev = f.onsubmit;
   f.onsubmit = (e) => {
     prev(e);
-    if (g.profile) {
-      let p = normalize(g.phone);
+    const saved = orderWithGuests(k)?.guests.find((item) => item.id === b);
+    if (saved?.profile) {
+      let p = normalize(saved.phone);
       if (p) db.customerProfiles[p] = Object.fromEntries(
-        [...reusableGuestFields].map((key) => [key, g.profile[key]]),
+        [...reusableGuestFields].map((key) => [key, saved.profile[key]]),
       );
       save();
     }
@@ -2156,7 +2197,7 @@ function templateSettings() {
 }
 
 function documentsPage() {
-  const orders = db.orders.filter((order) => order.guests.length);
+  const orders = [...db.orders, ...staffOrders.map((order) => orderWithGuests(order.id))].filter((order) => order?.guests.length);
   $("main").insertAdjacentHTML("beforeend", orders.map((order) => {
     const signed = order.guests.filter((guest) => db.documents[guest.id]).length;
     return `<details class="panel order-panel">
@@ -2372,11 +2413,12 @@ function bindDocumentReader(container, documents, signed) {
 }
 
 const demoPrivacyNotice =
-  "Đây là bản thử nghiệm. Chỉ nhập dữ liệu giả. Thông tin bạn nhập được lưu trong trình duyệt đang sử dụng để thử luồng đăng ký và ký văn bản.";
+  "Đây là luồng ký thử. Hồ sơ và bản ký thử được lưu trên Supabase của Nexa.";
 
 function docView(k, b) {
-  const order = db.orders.find((item) => item.id === k);
-  const guest = find(k, b);
+  const order = orderWithGuests(k);
+  const guest = order?.guests.find((item) => item.id === b);
+  if (!guest) return;
   const signed = db.documents[b];
   const text = signed || docText(order, guest);
   const dialog = $("dlg");
@@ -2407,7 +2449,7 @@ function docView(k, b) {
     </dialog>
     ${signed ? `<p>Đã ký thử ${esc(signed.at)}</p>
       <img class="signed-preview" src="${esc(signed.signature)}" alt="Chữ ký đã lưu">
-      <p><button onclick="printDoc('${b}')">In / lưu PDF</button></p>` : `
+      <p><button onclick="printDoc('${b}')">In / lưu PDF</button></p>` : guest.status !== "Xác nhận" ? "" : `
       <div class="confirmation-privacy">
         <label class="confirmation-consent">
           <input id="acceptPrivacy" type="checkbox">
@@ -2431,7 +2473,7 @@ function docView(k, b) {
   bindDocumentReader(dialog, documents, signed);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-  if (!signed) {
+  if (!signed && guest.status === "Xác nhận") {
     $("signDocButton").onclick = () => signDoc(k, b, text);
     let c = $("sig"),
       ctx = c.getContext("2d");
@@ -2468,6 +2510,8 @@ function clearSig() {
 }
 function signDoc(k, b, text) {
   if (db.documents[b]) return;
+  if (orderWithGuests(k)?.guests.find((guest) => guest.id === b)?.status !== "Xác nhận")
+    return alert("Chỉ suất đã xác nhận mới có thể ký văn bản.");
   if (["acceptContract", "acceptWaiver"].some((key) => $(key).disabled || !$(key).checked))
     return alert("Vui lòng xác nhận đã đọc và đồng ý với từng văn bản.");
   if (!$("acceptPrivacy").checked)
