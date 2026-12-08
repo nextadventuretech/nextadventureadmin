@@ -2093,8 +2093,25 @@ async function refundCredit(k) {
 }
 let cloud = { token: null, revision: null, url: null, key: null };
 function cloudPage() {
-  $("main").innerHTML +=
-    `<div class="panel"><h3>Supabase – đồng bộ thử nghiệm dành riêng cho chủ</h3><p>Chỉ tài khoản owner được cấp quyền RLS. Không dùng dữ liệu thật. Đồng bộ thủ công, không tự ghi đè phiên bản mới.</p><label>Project URL</label><input id="cloudUrl" value="${esc(cloud.url || "")}"><label>Publishable / anon key (không dùng service role)</label><input id="cloudKey" value="${esc(cloud.key || "")}"><label>Email owner</label><input id="cloudEmail" type="email"><label>Mật khẩu</label><input id="cloudPass" type="password"><p><button onclick="cloudLogin()">Đăng nhập</button> <button onclick="cloudPull()">Tải bản cloud</button> <button onclick="cloudPush()">Lưu bản cloud</button> <button onclick="cloud={token:null,revision:null,url:null,key:null};render()">Đăng xuất</button></p><p id="cloudStatus">${cloud.token ? "Đã xác thực · revision " + cloud.revision : "Chưa xác thực"}</p></div>`;
+  $("main").insertAdjacentHTML("beforeend", `<section class="panel">
+    <h3>Sao lưu dữ liệu trên máy này</h3>
+    <p>Tải bản sao trước khi chuyển dữ liệu lên Supabase. Tệp chứa thông tin khách hàng và tài chính.</p>
+    <button type="button" id="downloadWorkspaceBackup">Tải bản sao lưu</button>
+  </section>`);
+  $("downloadWorkspaceBackup").addEventListener("click", () => {
+    const exportedAt = new Date().toISOString();
+    const blob = new Blob([JSON.stringify({ version: 1, exportedAt, workspace: db })], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `nexa-workspace-${exportedAt.replaceAll(":", "-")}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  $("main").insertAdjacentHTML("beforeend",
+    `<div class="panel"><h3>Supabase – đồng bộ thử nghiệm dành riêng cho chủ</h3><p>Chỉ tài khoản owner được cấp quyền RLS. Không dùng dữ liệu thật. Đồng bộ thủ công, không tự ghi đè phiên bản mới.</p><label>Project URL</label><input id="cloudUrl" value="${esc(cloud.url || "")}"><label>Publishable / anon key (không dùng service role)</label><input id="cloudKey" value="${esc(cloud.key || "")}"><label>Email owner</label><input id="cloudEmail" type="email"><label>Mật khẩu</label><input id="cloudPass" type="password"><p><button onclick="cloudLogin()">Đăng nhập</button> <button onclick="cloudPull()">Tải bản cloud</button> <button onclick="cloudPush()">Lưu bản cloud</button> <button onclick="cloud={token:null,revision:null,url:null,key:null};render()">Đăng xuất</button></p><p id="cloudStatus">${cloud.token ? "Đã xác thực · revision " + cloud.revision : "Chưa xác thực"}</p></div>`);
 }
 async function cloudRequest(path, method = "GET", body) {
   let r = await fetch(cloud.url + path, {
