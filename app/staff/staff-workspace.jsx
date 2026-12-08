@@ -60,6 +60,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pendingOrder = useRef(null);
   const ownerActive = useRef(false);
+  const ownerFrame = useRef(null);
+  const recoveringFrame = useRef(false);
+  const refreshedOwnerToken = useRef(null);
+  const ownerRefresh = useRef(null);
   const activeModule = selection?.moduleId;
   const activePage = selection?.page;
   const module = modules[activeModule];
@@ -180,6 +184,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         return;
       }
       ownerActive.current = true;
+      refreshedOwnerToken.current = session.access_token;
       setOwnerWorkspaceOpen(true);
       return;
     }
@@ -193,10 +198,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     let active = true;
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       if (event === "TOKEN_REFRESHED" && ownerActive.current && session) {
-        void ownerSession("workspace", session.access_token).catch(() => {});
+        window.setTimeout(() => { if (active) void renewOwnerSession(); }, 0);
       }
       if (event === "SIGNED_OUT") {
         ownerActive.current = false;
+        refreshedOwnerToken.current = null;
         setOwnerWorkspaceOpen(false);
         setProfile(null);
         void ownerSession("close-workspace").catch(() => {});
@@ -224,11 +230,76 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       }
     }
     void restore();
+    const resume = () => {
+      if (document.visibilityState === "visible") void renewOwnerSession();
+    };
+    const renewFromFrame = async (event) => {
+      if (event.origin !== window.location.origin || event.source !== ownerFrame.current?.contentWindow
+        || event.data?.type !== "nexa:renew-owner-session" || !event.ports[0]) return;
+      event.ports[0].postMessage(await renewOwnerSession(true));
+      event.ports[0].close();
+    };
+    const timer = window.setInterval(resume, 30_000);
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", resume);
+    window.addEventListener("message", renewFromFrame);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       active = false;
       subscription.unsubscribe();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("message", renewFromFrame);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [client]);
+
+  async function renewOwnerSession(force = false) {
+    if (!ownerActive.current) return false;
+    if (ownerRefresh.current) return ownerRefresh.current;
+    ownerRefresh.current = (async () => {
+      try {
+        const { data } = await client.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token || !ownerActive.current) return false;
+        if (!force && refreshedOwnerToken.current === token) return true;
+        const response = await ownerSession("workspace", token);
+        if (!response.ok) {
+          refreshedOwnerToken.current = null;
+          return false;
+        }
+        if (ownerActive.current) {
+          refreshedOwnerToken.current = token;
+          return true;
+        }
+        await ownerSession("close-workspace");
+        return false;
+      } catch {
+        refreshedOwnerToken.current = null;
+        return false;
+      }
+    })();
+    try {
+      return await ownerRefresh.current;
+    } finally {
+      ownerRefresh.current = null;
+    }
+  }
+
+  async function recoverOwnerFrame() {
+    const frame = ownerFrame.current;
+    if (!frame) return;
+    if (frame.contentDocument?.getElementById("main")) {
+      recoveringFrame.current = false;
+      return;
+    }
+    if (recoveringFrame.current) return;
+    if (await renewOwnerSession(true) && ownerFrame.current === frame) {
+      recoveringFrame.current = true;
+      frame.contentWindow.location.replace(frame.src);
+    }
+  }
 
   async function logout() {
     setBusy(true);
@@ -319,7 +390,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   }
 
   if (ownerWorkspaceOpen) {
-    return <iframe className="staff-original-workspace" title="Workspace quản trị NEXA"
+    return <iframe ref={ownerFrame} onLoad={recoverOwnerFrame} className="staff-original-workspace" title="Workspace quản trị NEXA"
       src="/workspace.html?v=nexa-original-workspace" />;
   }
 

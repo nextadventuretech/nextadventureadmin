@@ -137,6 +137,22 @@ function workspaceStatus(message) {
   status.textContent = message;
 }
 
+async function workspaceFetch(path, options) {
+  const response = await fetch(path, options);
+  if (![401, 403].includes(response.status) || window.parent === window) return response;
+  const channel = new MessageChannel();
+  const renewed = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 10_000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      resolve(event.data === true);
+    };
+    window.parent.postMessage({ type: "nexa:renew-owner-session" }, window.location.origin, [channel.port2]);
+  });
+  channel.port1.close();
+  return renewed ? fetch(path, options) : response;
+}
+
 function save() {
   pendingWorkspace = JSON.stringify(db);
   void flushWorkspace();
@@ -149,7 +165,7 @@ async function flushWorkspace() {
   try {
     while (pendingWorkspace) {
       const state = pendingWorkspace;
-      const response = await fetch("/api/admin/workspace", {
+      const response = await workspaceFetch("/api/admin/workspace", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: `{"revision":${workspaceRevision},"state":${state}}`,
@@ -181,7 +197,7 @@ async function flushWorkspace() {
 
 async function loadWorkspace() {
   try {
-    const response = await fetch("/api/admin/workspace", { cache: "no-store" });
+    const response = await workspaceFetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
     const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators } = await response.json();
     db = normalizeWorkspace(state ?? {});

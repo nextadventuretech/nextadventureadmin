@@ -24,6 +24,9 @@ export async function middleware(request) {
   const ownerToken = request.cookies.get(ownerWorkspaceCookie)?.value;
   const allowedOwner = ownerWorkspacePaths.has(path) && ownerToken;
   if (!validAdminSession(session, credentials) && !(allowedOwner && await canOpenOwnerWorkspace(ownerToken))) {
+    if (path === "/workspace.html" && request.headers.get("sec-fetch-dest") === "iframe") {
+      return new NextResponse("Chưa xác thực được phiên quản trị.", { status: 401, headers });
+    }
     if (request.method === "GET" && ["/", "/workspace.html", "/admin/accounts"].includes(path)) {
       const host = request.headers.get("host");
       const origin = URL.parse(`${request.nextUrl.protocol}//${host}`);
