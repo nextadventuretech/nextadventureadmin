@@ -3,7 +3,7 @@ import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-work
 import { reply } from "../../../guest-links-db";
 
 function identity(user) {
-  return user ? { name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
+  return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
 }
 
 async function storage(request) {
@@ -49,12 +49,23 @@ export async function GET(request) {
     for (const row of result.data) creators.set(row.id, row.created_by);
   }
   const profiles = new Map([[auth.user.id, identity(auth.user)]]);
-  await Promise.all([...new Set(creators.values())].filter((id) => id && !profiles.has(id)).map(async (id) => {
+  const legacyOrders = (data.state?.orders ?? []).filter((order) => order.creator?.id || order.creator?.email);
+  const accountIdsByEmail = new Map();
+  if (legacyOrders.some((order) => !order.creator.id && order.creator.email)) {
+    const { data: accounts, error: lookupError } = await client.rpc("nexa_list_staff_module_accounts");
+    if (!lookupError) for (const account of accounts) accountIdsByEmail.set(account.email.toLowerCase(), account.user_id);
+  }
+  const legacyCreatorId = (order) => order.creator.id ?? accountIdsByEmail.get(order.creator.email?.toLowerCase());
+  const profileIds = new Set([...creators.values(), ...legacyOrders.map(legacyCreatorId)]);
+  await Promise.all([...profileIds].filter((id) => id && !profiles.has(id)).map(async (id) => {
     const { data: account } = await client.auth.admin.getUserById(id);
     profiles.set(id, identity(account?.user));
   }));
   for (const order of data.staffOrders) order.creator = profiles.get(creators.get(order.id)) ?? null;
-  return reply({ ...data, viewer: identity(auth.user) });
+  const legacyCreators = Object.fromEntries(legacyOrders.map((order) => [
+    order.id, profiles.get(legacyCreatorId(order)) ?? order.creator,
+  ]));
+  return reply({ ...data, legacyCreators, viewer: identity(auth.user) });
 }
 
 export async function PUT(request) {

@@ -123,6 +123,7 @@ function normalizeWorkspace(state) {
 let db = normalizeWorkspace({});
 let staffOrders = [];
 let workspaceViewer = null;
+let legacyCreators = {};
 let page = "Tổng quan", draft = null;
 let workspaceRevision = null;
 let remoteHasState = false;
@@ -182,10 +183,11 @@ async function loadWorkspace() {
   try {
     const response = await fetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
-    const { revision, state, staffOrders: onlineOrders, viewer } = await response.json();
+    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators } = await response.json();
     db = normalizeWorkspace(state ?? {});
     staffOrders = onlineOrders;
     workspaceViewer = viewer ?? null;
+    legacyCreators = onlineCreators ?? {};
     workspaceRevision = revision;
     remoteHasState = state !== null;
     workspaceStatus("");
@@ -282,6 +284,23 @@ function go(p) {
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
+  if (p === "Đơn hàng") void refreshOrderCreators();
+}
+
+async function refreshOrderCreators() {
+  try {
+    const response = await fetch("/api/admin/workspace", { cache: "no-store" });
+    if (!response.ok) return;
+    const online = await response.json();
+    workspaceViewer = online.viewer ?? workspaceViewer;
+    legacyCreators = online.legacyCreators ?? {};
+    const byId = new Map(online.staffOrders.map((order) => [order.id, order.creator]));
+    staffOrders = staffOrders.map((order) => byId.has(order.id) ? { ...order, creator: byId.get(order.id) } : order);
+    const rows = $("order-list-rows");
+    if (rows && !rows.contains(document.activeElement)) rows.innerHTML = orderListRows();
+  } catch {
+    // Keep the currently displayed creator information if the refresh fails.
+  }
 }
 
 function renderNavigation() {
@@ -402,7 +421,7 @@ function orderListRows() {
     ...db.orders.map((order) => ({
       id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
       count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
-      creator: order.creator ?? (order.captureCreator ? workspaceViewer : null),
+      creator: legacyCreators[order.id] ?? order.creator ?? (order.captureCreator ? workspaceViewer : null),
     })),
     ...staffOrders.map((order) => ({
       id: order.id, name: order.full_name, phone: order.phone, tour: order.tour,

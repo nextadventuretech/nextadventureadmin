@@ -112,6 +112,20 @@ export async function PATCH(request) {
   const access = await authorizedClient(request);
   if (access.error) return access.error;
   const input = await request.json().catch(() => null);
+  if (typeof input?.userId === "string" && userIdPattern.test(input.userId)
+      && Object.hasOwn(input, "name") && !Object.hasOwn(input, "modules")) {
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (!name || name.length > 120) return reply({ error: "Nhập tên tài khoản (tối đa 120 ký tự)." }, 400);
+    const membership = await access.client.from("nexa_staff").select("user_id")
+      .eq("user_id", input.userId).maybeSingle();
+    if (membership.error) return reply({ error: "Chưa kiểm tra được tài khoản." }, 503);
+    if (!membership.data) return reply({ error: "Tài khoản không tồn tại." }, 404);
+    const { error } = await access.client.auth.admin.updateUserById(input.userId, {
+      user_metadata: { full_name: name },
+    });
+    if (error) return reply({ error: "Chưa lưu được tên tài khoản." }, 503);
+    return reply({ user_id: input.userId, name });
+  }
   if (typeof input?.userId !== "string"
       || !userIdPattern.test(input.userId)
       || !validModules(input.modules)) {

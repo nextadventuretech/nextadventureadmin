@@ -116,6 +116,28 @@ export default function AccountManager({ getToken, close, embedded }) {
     }
   }
 
+  async function renameAccount(event, account) {
+    event.preventDefault();
+    if (saving) return;
+    const name = new FormData(event.currentTarget).get("name");
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await accountsRequest({
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: account.user_id, name }),
+      }, getToken);
+      setAccounts((previous) => previous.map((item) => item.user_id === updated.user_id ? { ...item, ...updated } : item));
+      setNotice(`Đã lưu tên tài khoản ${account.email}.`);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <section className={close ? undefined : embedded ? "staff staff-embedded" : "staff"}>
       {!embedded && <header className="staff-header">
@@ -151,6 +173,13 @@ export default function AccountManager({ getToken, close, embedded }) {
                 <strong>{account.name || "Chưa đặt tên"}</strong>
                 <small>{account.email}</small>
                 <span>{account.active ? "Đang hoạt động" : "Đã vô hiệu hóa"}{account.role === "owner" && " · Chủ/Admin"}</span>
+                <form onSubmit={(event) => renameAccount(event, account)}>
+                  <fieldset disabled={saving}>
+                    <label>Tên tài khoản<input key={account.name} name="name" defaultValue={account.name ?? ""}
+                      maxLength={120} required /></label>
+                    <button type="submit">Lưu tên</button>
+                  </fieldset>
+                </form>
                 {account.role !== "owner" && (
                   <form onSubmit={(event) => updateModules(event, account)}>
                     <fieldset disabled={saving}>
