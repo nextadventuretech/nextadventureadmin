@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { adminCookie, adminCredentials, validAdminSession } from "../../../admin-session";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
+import { permitsWorkspaceModule } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 
 async function ownerPricingClient(request) {
@@ -10,8 +11,9 @@ async function ownerPricingClient(request) {
     return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   }
   const admin = validAdminSession(request.cookies.get(adminCookie)?.value, adminCredentials());
-  if (!admin && !(await canOpenOwnerWorkspace(request.cookies.get(ownerWorkspaceCookie)?.value))) {
-    return reply({ error: "Chỉ Chủ/Admin được quản lý bảng giá." }, 403);
+  const token = request.cookies.get(ownerWorkspaceCookie)?.value;
+  if (!admin && !(await canOpenOwnerWorkspace(token)) && !(await permitsWorkspaceModule(token, "operations"))) {
+    return reply({ error: "Bạn chưa được cấp quyền quản lý bảng giá." }, 403);
   }
   const url = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");
   const key = process.env.NEXA_SUPABASE_SERVICE_KEY;

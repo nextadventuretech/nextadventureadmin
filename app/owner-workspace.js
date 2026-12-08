@@ -11,16 +11,20 @@ function supabaseHeaders(token) {
 }
 
 export async function canOpenOwnerWorkspace(token) {
+  return (await workspaceMembership(token))?.role === "owner";
+}
+
+export async function workspaceMembership(token) {
   const config = supabaseHeaders(token);
-  if (!config) return false;
-  const url = new URL("/rest/v1/nexa_staff?select=role&role=eq.owner&active=is.true&limit=1", config.base);
+  if (!config) return null;
+  const url = new URL("/rest/v1/nexa_staff?select=role,modules&active=is.true&limit=1", config.base);
   try {
     // RLS permits a staff member to read only their own active membership.
     const response = await fetch(url, {
       headers: config.headers, cache: "no-store", signal: AbortSignal.timeout(5000),
     });
-    return response.ok && (await response.json())[0]?.role === "owner";
+    return response.ok ? (await response.json())[0] ?? null : null;
   } catch {
-    return false;
+    return null;
   }
 }

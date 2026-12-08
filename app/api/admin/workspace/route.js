@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
+import { workspaceModules } from "../../../staff/roles";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -80,7 +81,10 @@ export async function GET(request) {
   const legacyCreators = Object.fromEntries(legacyOrders.map((order) => [
     order.id, profiles.get(legacyCreatorId(order)) ?? order.creator,
   ]));
-  return reply({ ...data, legacyCreators, viewer: identity(auth.user) });
+  return reply({
+    ...data, legacyCreators, viewer: identity(auth.user),
+    permissions: { owner: true, pages: Object.values(workspaceModules).flat() },
+  });
 }
 
 async function orderContact(request, client, orderKey, input) {

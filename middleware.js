@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminCookie, adminCredentials, validAdminSession } from "./app/admin-session";
-import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "./app/owner-workspace";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie, workspaceMembership } from "./app/owner-workspace";
+import { permitsWorkspaceModule, scopedModules } from "./app/scoped-workspace";
 
 const ownerWorkspacePaths = new Set([
   "/", "/workspace.html", "/workspace.css", "/workspace.js", "/workspace-xlsx.js",
@@ -17,13 +18,20 @@ export async function middleware(request) {
   }
   const path = request.nextUrl.pathname;
   if (["/admin", "/staff", "/admin/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
-    "/api/staff/shared-data"].includes(path)) {
+    "/api/staff/shared-data", "/api/staff/module-workspace"].includes(path)) {
     return NextResponse.next({ headers });
   }
   const credentials = adminCredentials();
   const session = request.cookies.get(adminCookie)?.value;
   const ownerToken = request.cookies.get(ownerWorkspaceCookie)?.value;
   const allowedOwner = ownerWorkspacePaths.has(path) && ownerToken;
+  const scope = request.nextUrl.searchParams.get("module");
+  const scopedAsset = ["/workspace.css", "/workspace.js", "/workspace-xlsx.js"].includes(path);
+  if ((path === "/workspace.html" && scope && Object.hasOwn(scopedModules, scope) && await permitsWorkspaceModule(ownerToken, scope))
+      || (scopedAsset && await workspaceMembership(ownerToken))
+      || (path === "/api/admin/tour-prices" && await permitsWorkspaceModule(ownerToken, "operations"))) {
+    return NextResponse.next({ headers });
+  }
   if (!validAdminSession(session, credentials) && !(allowedOwner && await canOpenOwnerWorkspace(ownerToken))) {
     if (path === "/workspace.html" && request.headers.get("sec-fetch-dest") === "iframe") {
       return new NextResponse("Chưa xác thực được phiên quản trị.", { status: 401, headers });

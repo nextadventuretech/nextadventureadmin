@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminCookie } from "../../../admin-session";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
+import { permitsWorkspaceModule } from "../../../scoped-workspace";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 
@@ -24,7 +25,10 @@ export async function POST(request) {
   const cookieOptions = { httpOnly: true, sameSite: "lax", secure: protocol === "https:" || !loopback, path: "/" };
   if (fields?.get("intent") === "workspace") {
     const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
-    if (!(await canOpenOwnerWorkspace(token))) return new NextResponse(null, { status: 403, headers });
+    const scope = fields.get("scope");
+    if (!(scope ? await permitsWorkspaceModule(token, scope) : await canOpenOwnerWorkspace(token))) {
+      return new NextResponse(null, { status: 403, headers });
+    }
     const response = new NextResponse(null, { status: 204, headers });
     response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
     return response;

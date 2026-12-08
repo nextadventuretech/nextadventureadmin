@@ -129,6 +129,8 @@ let staffOrders = [];
 let sharedRoster = [];
 let operationsReady = false;
 let workspaceViewer = null;
+let workspacePermissions = null;
+const workspaceScope = new URLSearchParams(location.search).get("module");
 let legacyCreators = {};
 let page = "Tổng quan", draft = null;
 let workspaceRevision = null;
@@ -144,6 +146,12 @@ function workspaceStatus(message) {
 }
 
 async function workspaceFetch(path, options) {
+  if (workspaceScope && path.startsWith("/api/admin/workspace")) {
+    const url = new URL(path, location.origin);
+    url.pathname = "/api/staff/module-workspace";
+    url.searchParams.set("module", workspaceScope);
+    path = url.toString();
+  }
   const response = await fetch(path, options);
   if (![401, 403].includes(response.status) || window.parent === window) return response;
   const channel = new MessageChannel();
@@ -205,15 +213,19 @@ async function loadWorkspace() {
   try {
     const response = await workspaceFetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
-    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators } = await response.json();
+    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators, permissions } = await response.json();
     db = normalizeWorkspace(state ?? {});
     staffOrders = onlineOrders;
     workspaceViewer = viewer ?? null;
+    workspacePermissions = permissions;
+    const initialPage = allowed().includes(page) ? null : allowed()[0];
+    if (initialPage) page = initialPage;
     legacyCreators = onlineCreators ?? {};
     workspaceRevision = revision;
     remoteHasState = state !== null;
     workspaceStatus("");
     render();
+    if (["Khách hàng", "Kế toán", "Hợp đồng"].includes(initialPage)) void refreshSharedRoster(initialPage);
   } catch (error) {
     workspaceStatus(error.message);
   }
@@ -342,7 +354,7 @@ async function refreshSharedRoster(view) {
 
 async function refreshSharedOrders() {
   try {
-    const response = await fetch("/api/admin/workspace", { cache: "no-store" });
+    const response = await workspaceFetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) return;
     const online = await response.json();
     workspaceViewer = online.viewer ?? workspaceViewer;
@@ -847,7 +859,7 @@ function priceList() {
   const existing = db.prices.find((entry) => entry.name === priceRoute && entry.from === editPriceDate);
   $("main").insertAdjacentHTML("beforeend", `<div class="panel">
     <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${esc(priceRoute)}</h3>
-    ${isOwner() ? '<button type="button" class="alt" data-manage-services>Thêm gói dịch vụ</button>' : ""}
+    ${canManageTourPricing() ? '<button type="button" class="alt" data-manage-services>Thêm gói dịch vụ</button>' : ""}
     <form id="priceForm">
       <div class="grid">
         <div><label for="pf">Áp dụng từ</label><input id="pf" type="date" value="${esc(existing?.from)}" ${existing ? "readonly" : ""} required></div>
@@ -880,8 +892,12 @@ function refreshServicePricing() {
   for (const [id, value] of fields) if ($(id)) $(id).value = value;
 }
 
+function canManageTourPricing() {
+  return allowed().includes("Danh sách Cung");
+}
+
 function openServiceDialog(message = "") {
-  if (!isOwner() || page !== "Danh sách Cung" || !priceRoute) return;
+  if (!canManageTourPricing() || page !== "Danh sách Cung" || !priceRoute) return;
   const tour = priceRoute;
   const extra = customServices(tour);
   const keys = [...servicePrices.map(([key]) => key), ...extra.map((name) => `custom:${name}`)];
@@ -925,7 +941,7 @@ function openServiceDialog(message = "") {
 }
 
 async function removeRouteService(button) {
-  if (!isOwner() || page !== "Danh sách Cung" || button.disabled) return;
+  if (!canManageTourPricing() || page !== "Danh sách Cung" || button.disabled) return;
   const tour = priceRoute;
   const service = button.dataset.removeService;
   if (!servicePrices.some(([id]) => id === service) && !customServices(tour).some((name) => `custom:${name}` === service)) return;
@@ -953,7 +969,7 @@ async function removeRouteService(button) {
 
 async function addPrice(event) {
   event.preventDefault();
-  if (!isOwner() || savingTourPrice) return;
+  if (!canManageTourPricing() || savingTourPrice) return;
   const form = event.currentTarget;
   const name = priceRoute;
   const from = $("pf").value;
@@ -1471,7 +1487,8 @@ function openForm(k, b) {
     saveBookingForm(o, g);
     save();
     render();
-    docView(k, b);
+    if (allowed().includes("Hợp đồng")) docView(k, b);
+    else $("dlg").close();
   };
 }
 function bulk(k) {
@@ -1612,33 +1629,14 @@ function inlinePayment(o) {
   return `<h4>Lịch sử thu tiền và phân bổ</h4>${tx.map((t) => `<p><b>${esc(t.id)} · ${esc(t.payer)} · ${money(t.amount)}</b><br>${t.allocations.map((a) => esc(o.guests.find((g) => g.id === a.booking)?.name || a.booking) + " : " + money(a.amount)).join(" · ")}</p>`).join("") || '<p class="muted">Chưa có giao dịch nhóm được ghi nhận.</p>'}`;
 }
 
-let role = "Chủ/Admin";
 let settingsSection = "Nguồn khách";
-const staffRoles = ["CSKH", "Điều hành", "Kế toán"];
-const isOwner = () => role === "Chủ/Admin";
-const canEditSettings = () => isOwner() || (staffRoles.includes(role) && db.settingsEditors.includes(role));
+const isOwner = () => workspacePermissions?.owner === true;
+const canEditSettings = () => allowed().includes("Cài đặt");
 
 function allowed() {
-  const pages = {
-    "Chủ/Admin": [
-      "Tổng quan", "Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Danh sách Cung",
-      "Điều hành", "Kế toán", "Marketing", "Chi phí & P&L", "Hợp đồng", "Hoàn tiền",
-    ],
-    CSKH: ["Tạo đơn", "Đơn hàng", "Khách hàng", "Bảo lưu", "Hợp đồng"],
-    "Điều hành": ["Điều hành"],
-    "Kế toán": ["Kế toán", "Chi phí & P&L", "Hoàn tiền"],
-  }[role] || [];
-  return canEditSettings() ? [...pages, "Cài đặt"] : pages;
+  return workspacePermissions?.pages ?? [];
 }
 
-function switchRole(v) {
-  if (v !== "Chủ/Admin" && !staffRoles.includes(v)) return;
-  $("dlg").close();
-  role = v;
-  settingsSection = "Nguồn khách";
-
-  go(allowed()[0]);
-}
 function normalize(v) {
   return String(v || "")
     .replace(/[^0-9]/g, "")
@@ -1678,7 +1676,7 @@ function creditAvailable(g) {
   return c && valid(c) ? balance(c) : 0;
 }
 function editGuest(o, b) {
-  if (!["Chủ/Admin", "CSKH"].includes(role)) return;
+
   let g = find(o, b),
     before = JSON.stringify({
       name: g.name,
@@ -1709,7 +1707,7 @@ function editGuest(o, b) {
     db.audit.push({
       booking: b,
       at: new Date().toISOString(),
-      role,
+      role: "Chủ/Admin",
       before,
       after: JSON.stringify(p),
     });
@@ -1911,7 +1909,6 @@ function settings() {
     "Cấu hình form": configPage,
     ...(isOwner() ? {
       "Quản lý tài khoản": accountSettings,
-      "Quyền chỉnh sửa": permissionSettings,
       "Nhật ký": auditSettings,
       "Đồng bộ": cloudPage,
     } : {}),
@@ -1953,43 +1950,6 @@ function auditSettings() {
   </section>`);
 }
 
-function permissionSettings() {
-  $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="editPermissions">
-    <h3>Quyền chỉnh sửa cấu hình</h3>
-    <p>Cho phép vai trò đã chọn chỉnh nguồn khách, mẫu hợp đồng và cấu hình form.</p>
-    <p class="muted">Vai trò dùng để thử giao diện trên trình duyệt này.</p>
-    ${staffRoles.map((staffRole) => `<label class="settings-check"><input type="checkbox" name="editor" value="${staffRole}"
-      ${db.settingsEditors.includes(staffRole) ? "checked" : ""}> ${staffRole}</label>`).join("")}
-    <p><button type="submit">Lưu quyền</button> <span role="status"></span></p>
-  </form>`);
-  $("editPermissions").addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!isOwner()) return;
-    const form = event.currentTarget;
-    db.settingsEditors = new FormData(form).getAll("editor").filter((value) => staffRoles.includes(value));
-    save();
-    form.querySelector('[role="status"]').textContent = "Đã lưu quyền.";
-  });
-}
-
-const oldRender = render;
-render = function () {
-  oldRender();
-  if (page === "Chi phí & P&L") expensePage();
-  if (page === "Hợp đồng") documentsPage();
-  if (page === "Hoàn tiền") refundPage();
-  if (page === "Điều hành") operationsPage();
-  if (page === "Kế toán")
-    $("main").innerHTML +=
-      `<div class="panel">Toàn hệ thống · Hoàn tiền đã ghi nhận: ${money(db.refunds.reduce((s, r) => s + r.amount, 0))} · Dòng tiền thuần: ${money(db.payments.reduce((s, r) => s + r.amount, 0) - db.refunds.reduce((s, r) => s + r.amount, 0))}</div>`;
-};
-const departures = () => [
-  ...new Set([
-    ...db.orders.map((o) => o.tour + " / " + o.date),
-    ...staffOrders.map((o) => o.tour + " / " + o.departure_date),
-  ]),
-];
-const options = (xs) => xs.map((x) => `<option>${esc(x)}</option>`).join("");
 function expensePage() {
   $("main").insertAdjacentHTML("beforeend", profitReport());
 }
@@ -2692,7 +2652,7 @@ $("main").addEventListener("click", (event) => {
   }
   if (event.target.closest("[data-manage-services]")) openServiceDialog();
   const editPrice = event.target.closest("[data-edit-price]");
-  if (editPrice && isOwner() && page === "Danh sách Cung") {
+  if (editPrice && canManageTourPricing() && page === "Danh sách Cung") {
     editPriceDate = editPrice.dataset.editPrice;
     render();
     $("pf")?.focus();

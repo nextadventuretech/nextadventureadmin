@@ -1,0 +1,150 @@
+import { createClient } from "@supabase/supabase-js";
+import { ownerWorkspaceCookie } from "../../../owner-workspace";
+import { permitsWorkspaceModule, scopedModules } from "../../../scoped-workspace";
+import { reply } from "../../../guest-links-db";
+
+async function session(request) {
+  const scope = request.nextUrl.searchParams.get("module");
+  const token = request.cookies.get(ownerWorkspaceCookie)?.value;
+  if (!await permitsWorkspaceModule(token, scope)) return reply({ error: "Bạn chưa được cấp module này." }, 403);
+  const url = process.env.NEXA_SUPABASE_URL;
+  const key = process.env.NEXA_SUPABASE_SERVICE_KEY;
+  if (!url || !key) return reply({ error: "Chưa cấu hình Supabase." }, 503);
+  return {
+    scope, policy: scopedModules[scope],
+    client: createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }),
+  };
+}
+
+const pick = (input, keys) => Object.fromEntries(keys.filter((key) => Object.hasOwn(input ?? {}, key))
+  .map((key) => [key, input[key]]));
+
+export async function GET(request) {
+  const access = await session(request);
+  if (access instanceof Response) return access;
+  const { scope, policy, client } = access;
+  if (request.nextUrl.searchParams.get("roster") === "1" && scope !== "settings") {
+    const bookings = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await client.from("nexa_bookings")
+        .select("id,service,price_vnd,status,nexa_customers(full_name,phone),nexa_orders!inner(id,legacy_code,nexa_departures(tour,departure_date))")
+        .is("nexa_orders.legacy_code", null).order("id").range(offset, offset + 499);
+      if (error) return reply({ error: "Chưa tải được danh sách khách." }, 503);
+      bookings.push(...data);
+      if (data.length < 500) return reply(bookings);
+    }
+  }
+  const { data, error } = await client.rpc("nexa_read_admin_workspace");
+  if (error || !data) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
+  const state = pick(data.state, policy.read);
+  if (state.bookingForms) {
+    state.bookingForms = Object.fromEntries(Object.entries(state.bookingForms).map(([id, form]) =>
+      [id, pick(form, ["name", "phone", "profile"])]));
+  }
+  if (scope !== "settings") {
+    state.orders = (data.state?.orders ?? []).map((order) => ({
+      ...pick(order, scope === "accounting" ? ["id", "tour", "date", "source", "rep", "phone"] : ["id", "tour", "date"]),
+      guests: order.guests.map((guest) => pick(guest, scope === "accounting"
+        ? ["id", "name", "phone", "status", "profile", "service", "price", "paid", "cash"]
+        : ["id", "name", "phone", "status", "profile"])),
+    }));
+  }
+  return reply({
+    revision: data.revision, state,
+    staffOrders: scope === "settings" ? [] : data.staffOrders,
+    permissions: { owner: false, pages: policy.pages },
+  });
+}
+
+export async function PUT(request) {
+  const origin = URL.parse(request.headers.get("origin") ?? "");
+  if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
+    || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
+  const access = await session(request);
+  if (access instanceof Response) return access;
+  const { policy, client, scope } = access;
+  const { revision, state } = await request.json().catch(() => null) ?? {};
+  if (!Number.isSafeInteger(revision) || revision < 0 || !state || typeof state !== "object" || Array.isArray(state)) {
+    return reply({ error: "Dữ liệu module không hợp lệ." }, 400);
+  }
+  const { data, error } = await client.from("nexa_workspace_state").select("state,revision").eq("id", 1).single();
+  if (error) return reply({ error: "Chưa đọc được dữ liệu trước khi lưu." }, 503);
+  if (data.revision !== revision) return reply({ error: "Dữ liệu đã thay đổi trên thiết bị khác." }, 409);
+  const changes = pick(state, policy.write);
+  const current = data.state ?? {};
+  for (const key of ["sources", "fields", "prices", "routes", "credits", "refunds", "expenses"]) {
+    if (Object.hasOwn(changes, key) && !Array.isArray(changes[key])) return reply({ error: "Dữ liệu danh sách không hợp lệ." }, 400);
+  }
+  for (const key of Object.keys(changes).filter((key) => !["sources", "fields", "prices", "routes", "credits", "refunds", "expenses", "vatRate", "seq"].includes(key))) {
+    if (!changes[key] || typeof changes[key] !== "object" || Array.isArray(changes[key])) return reply({ error: "Dữ liệu cấu hình không hợp lệ." }, 400);
+  }
+  // Financial histories and signed documents are retained even if a client sends an incomplete snapshot.
+  if (scope === "accounting" || scope === "customers") {
+    if (changes.seq !== undefined && (!Number.isSafeInteger(changes.seq) ||
+      changes.seq < (current.seq ?? 0) || changes.seq > (current.seq ?? 0) + 1000)) {
+      return reply({ error: "Số thứ tự dữ liệu không hợp lệ." }, 400);
+    }
+    for (const key of ["refunds", "expenses"]) {
+      if (!changes[key]) continue;
+      if (!Array.isArray(changes[key]) || (current[key] ?? []).some((item) =>
+        !changes[key].some((candidate) => candidate.id === item.id && JSON.stringify(candidate) === JSON.stringify(item)))) {
+        return reply({ error: "Không thể ghi đè lịch sử tài chính." }, 409);
+      }
+    }
+    if (changes.documents) changes.documents = { ...changes.documents, ...current.documents };
+    if (changes.credits) {
+      const updates = new Map(changes.credits.map((credit) => [credit.id, credit]));
+      changes.credits = (current.credits ?? []).map((credit) => {
+        const updated = updates.get(credit.id);
+        if (!updated || !Number.isSafeInteger(updated.closed) || updated.closed < credit.closed
+          || updated.closed > credit.amount - credit.used) return credit;
+        return { ...credit, ...pick(updated, ["closed", "resolution"]) };
+      });
+    }
+    if (changes.refunds) {
+      const prior = new Set((current.refunds ?? []).map((item) => item.id));
+      const amounts = new Map();
+      for (const refund of changes.refunds.filter((item) => !prior.has(item.id))) {
+        if (typeof refund.id !== "string" || typeof refund.credit !== "string"
+          || !Number.isSafeInteger(refund.amount) || refund.amount <= 0 || !String(refund.note ?? "").trim()) {
+          return reply({ error: "Khoản hoàn tiền không hợp lệ." }, 400);
+        }
+        amounts.set(refund.credit, (amounts.get(refund.credit) ?? 0) + refund.amount);
+      }
+      for (const [id, amount] of amounts) {
+        const previous = (current.credits ?? []).find((credit) => credit.id === id);
+        const updated = (changes.credits ?? []).find((credit) => credit.id === id);
+        if (!previous || !updated || updated.closed - previous.closed !== amount) {
+          return reply({ error: "Khoản hoàn phải khớp số dư bảo lưu." }, 409);
+        }
+      }
+    }
+  }
+  if (scope === "customers" && Array.isArray(state.orders)) {
+    const workspace = await client.rpc("nexa_read_admin_workspace");
+    if (workspace.error || workspace.data?.revision !== revision) return reply({ error: "Dữ liệu đơn đã thay đổi." }, 409);
+    const orders = new Map(state.orders.map((order) => [order.id, order]));
+    changes.orders = (workspace.data.state?.orders ?? []).map((original) => {
+      const edited = orders.get(original.id);
+      if (!Array.isArray(edited?.guests)) return original;
+      const byId = new Map(edited.guests.map((guest) => [guest.id, guest]));
+      return { ...original, guests: original.guests.map((guest) =>
+        Object.hasOwn(current.documents ?? {}, guest.id) ? guest : {
+          ...guest, ...pick(byId.get(guest.id), ["name", "phone", "profile"]),
+        }) };
+    });
+    if (changes.bookingForms) {
+      changes.bookingForms = Object.fromEntries(Object.entries({ ...current.bookingForms, ...changes.bookingForms })
+        .map(([id, form]) => [id, { ...current.bookingForms?.[id], ...pick(form, ["name", "phone", "profile"]) }]));
+      for (const id of Object.keys(current.documents ?? {})) {
+        if (current.bookingForms?.[id]) changes.bookingForms[id] = current.bookingForms[id];
+        else delete changes.bookingForms[id];
+      }
+    }
+  }
+  const result = await client.from("nexa_workspace_state").update({ state: { ...current, ...changes }, revision: revision + 1 })
+    .eq("id", 1).eq("revision", revision).select("revision").maybeSingle();
+  if (result.error) return reply({ error: "Chưa lưu được dữ liệu module." }, 503);
+  if (!result.data) return reply({ error: "Dữ liệu đã thay đổi trên thiết bị khác." }, 409);
+  return reply(result.data);
+}

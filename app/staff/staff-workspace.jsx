@@ -13,11 +13,11 @@ const priceFormatter = new Intl.NumberFormat("vi-VN", { useGrouping: true });
 const phonePattern = /^\+?[0-9]{8,15}$/;
 const sessionStorageKey = "nexa-auth-session";
 
-function ownerSession(intent, token) {
+function ownerSession(intent, token, scope) {
   return fetch("/api/admin/session", {
     method: "POST",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: new URLSearchParams({ intent }),
+    body: new URLSearchParams({ intent, ...(scope && { scope }) }),
   });
 }
 
@@ -48,6 +48,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [ownerWorkspaceOpen, setOwnerWorkspaceOpen] = useState(false);
   const [orders, setOrders] = useState([]);
   const [orderEdit, setOrderEdit] = useState(null);
+  const [orderActions, setOrderActions] = useState(null);
+  const pendingPayment = useRef(null);
   const [guests, setGuests] = useState([emptyGuest]);
   const [tourPrices, setTourPrices] = useState([]);
   const [catalog, setCatalog] = useState({ labels: {}, sources: [] });
@@ -65,6 +67,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pendingOrder = useRef(null);
   const ownerActive = useRef(false);
+  const workspaceScope = useRef(null);
   const ownerFrame = useRef(null);
   const recoveringFrame = useRef(false);
   const refreshedOwnerToken = useRef(null);
@@ -103,12 +106,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     return response.json();
   }
 
-  async function refreshOrders(viewer, selectedModule) {
+  async function refreshOrders(selectedModule) {
     const data = await readCatalog(() => {
       const query = client.from("nexa_orders")
         .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd,status)")
         .order("created_at", { ascending: false }).order("id");
-      if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
       return query;
     });
     if (selectedModule === "operations") {
@@ -128,6 +130,19 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setError("");
     setNotice("");
     setOrderEdit(null);
+    setOrderActions(null);
+    if (page === "workspace") {
+      setBusy(true);
+      try {
+        await startModuleWorkspace(moduleId);
+      } catch (failure) {
+        setError(failure.message);
+        setSelection(null);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setAssignment(null);
     setGuestProgress(null);
     if (page !== "orders" && page !== "create") return;
@@ -135,10 +150,71 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setBusy(true);
     try {
       if (page === "create") await refreshTourPrices();
-      else await refreshOrders(profile, moduleId);
+      else await refreshOrders(moduleId);
     } catch {
       setError(page === "create" ? "Chưa tải được bảng giá. Hãy mở lại Tạo đơn."
         : "Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startModuleWorkspace(scope, token) {
+    const response = await ownerSession("workspace", token ?? await getToken(), scope);
+    if (!response.ok) throw new Error("Chưa mở được module được cấp.");
+    workspaceScope.current = scope;
+    ownerActive.current = true;
+    refreshedOwnerToken.current = null;
+  }
+
+  async function openOrderActions(id) {
+    const { data, error: failure } = await client.rpc("nexa_read_order_actions", { p_order_id: id });
+    if (failure || !data) setError("Chưa mở được thao tác của đơn.");
+    else setOrderActions({ ...data, id });
+  }
+
+  async function runOrderAction(event, action) {
+    event.preventDefault();
+    if (busy || !orderActions) return;
+    const { id, version, legacy } = orderActions;
+    setError("");
+    setNotice("");
+    if (action === "cancel" && !window.confirm("Hủy đơn này? Lịch sử đơn vẫn được lưu.")) return;
+    const fields = new FormData(event.currentTarget);
+    const booking = fields.get("booking");
+    const amount = Number(String(fields.get("amount") ?? "").replaceAll(".", ""));
+    if (action === "payment" && (!booking || !Number.isSafeInteger(amount) || amount < 1
+      || !/^\d+(?:\.\d{3})*$/.test(String(fields.get("amount"))))) {
+      setError("Chọn khách và nhập số tiền đã thực nhận.");
+      return;
+    }
+    const previous = pendingPayment.current;
+    if (action === "payment" && previous && (previous.booking !== booking || previous.amount !== amount)) {
+      setError("Giao dịch trước chưa được xác nhận. Hãy thử lại với cùng khách và số tiền.");
+      return;
+    }
+    const receipt = previous?.receipt ?? crypto.randomUUID();
+    if (action === "payment") pendingPayment.current = { booking, amount, receipt };
+    setBusy(true);
+    try {
+      const { error: failure } = action === "cancel"
+        ? await client.rpc("nexa_cancel_unpaid_order", { p_order_id: id, p_version: version })
+        : legacy
+          ? await client.rpc("nexa_record_legacy_booking_payment", { p_order: id, p_booking: booking, p_receipt: receipt, p_amount: amount })
+          : await client.rpc("nexa_record_booking_payment", { p_booking: booking, p_receipt: receipt, p_amount: amount, p_note: "" });
+      if (failure) {
+        if (action === "payment" && ["P0010", "42501", "22023"].includes(failure.code)) pendingPayment.current = null;
+        setError(failure.code === "P0010" ? "Đơn cần đối soát hoặc số tiền vượt công nợ."
+          : failure.code === "40001" ? "Đơn đã thay đổi. Hãy mở lại thao tác."
+          : "Chưa xác nhận được thao tác trên Supabase.");
+        return;
+      }
+      if (action === "payment") pendingPayment.current = null;
+      setOrderActions(null);
+      setNotice(action === "payment" ? "Đã ghi nhận thu tiền." : "Đã hủy đơn.");
+      await refreshOrders(activeModule);
+    } catch {
+      setError("Chưa xác nhận được kết quả. Hãy thử lại.");
     } finally {
       setBusy(false);
     }
@@ -214,7 +290,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       }
       setOrderEdit(null);
       setNotice("Đã lưu thông tin đơn trên Supabase.");
-      await refreshOrders(profile, activeModule);
+      await refreshOrders(activeModule);
     } catch {
       setError("Chưa xác nhận được kết quả lưu. Hãy mở lại đơn.");
     } finally {
@@ -294,8 +370,13 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       return;
     }
     setProfile(viewer);
+    if (["customers", "settings"].includes(granted[0])) {
+      await startModuleWorkspace(granted[0], session.access_token);
+      setSelection({ moduleId: granted[0], page: "workspace" });
+      return;
+    }
     setSelection({ moduleId: granted[0], page: "orders" });
-    await refreshOrders(viewer, granted[0]);
+    await refreshOrders(granted[0]);
   }
 
   useEffect(() => {
@@ -307,6 +388,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       }
       if (event === "SIGNED_OUT") {
         ownerActive.current = false;
+        workspaceScope.current = null;
         refreshedOwnerToken.current = null;
         setOwnerWorkspaceOpen(false);
         setProfile(null);
@@ -369,7 +451,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         const token = data.session?.access_token;
         if (!token || !ownerActive.current) return false;
         if (!force && refreshedOwnerToken.current === token) return true;
-        const response = await ownerSession("workspace", token);
+        const response = await ownerSession("workspace", token, workspaceScope.current);
         if (!response.ok) {
           refreshedOwnerToken.current = null;
           return false;
@@ -486,7 +568,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       setNotice(`Đã lưu đơn ${id}.`);
       setSelection({ moduleId: activeModule, page: "orders" });
       setOrders([]);
-      await refreshOrders(profile, activeModule);
+      await refreshOrders(activeModule);
     } catch {
       setError(pendingOrder.current ? "Chưa xác nhận lưu được đơn. Hãy thử lại với cùng thông tin." : "Đơn đã lưu. Chưa tải lại được danh sách.");
     } finally {
@@ -521,7 +603,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   const owner = profile.role === "owner";
   const title = activePage === "accounts" ? "Quản lý tài khoản"
-    : activePage === "create" ? "Tạo đơn" : module?.orderPage;
+    : activePage === "workspace" ? module?.name : activePage === "create" ? "Tạo đơn" : module?.orderPage;
   const navButton = (moduleId, page, label) => (
     <button type="button" disabled={busy} onClick={() => navigate(moduleId, page)}
       aria-current={activeModule === moduleId && activePage === page ? "page" : undefined}>{label}</button>
@@ -550,7 +632,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
               data-active={activeModule === id ? "true" : undefined}>
               {sidebarSummary(id, modules[id].name)}
               {modules[id].canCreate && navButton(id, "create", "Tạo đơn")}
-              {navButton(id, "orders", modules[id].orderPage)}
+              {!["customers", "settings"].includes(id) && navButton(id, "orders", modules[id].orderPage)}
+              {id !== "customer_service" && navButton(id, "workspace", `Mở ${modules[id].name}`)}
             </details>
           ))}
           {owner && (
@@ -622,8 +705,35 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
             </fieldset>
           </form>
         )}
+        {activePage === "workspace" && !busy && workspaceScope.current === activeModule &&
+          <iframe ref={ownerFrame} onLoad={recoverOwnerFrame} title={`Module ${module.name}`}
+            style={{ width: "100%", minHeight: "80vh", border: 0 }}
+            src={`/workspace.html?module=${encodeURIComponent(activeModule)}`} />}
         {activePage === "orders" && (
           <section className="staff-card">
+            {activeModule === "customer_service" && orderActions && <div className="staff-card">
+              <h3>Thao tác đơn hàng</h3>
+              {orderActions.cancelled ? <p>Đơn đã hủy</p> : <>
+                {orderActions.bookings.some((guest) => guest.status === "confirmed" && guest.balance > 0) &&
+                  <form onSubmit={(event) => runOrderAction(event, "payment")}>
+                    <label>Khách<select name="booking" required>{orderActions.bookings
+                      .filter((guest) => guest.status === "confirmed" && guest.balance > 0)
+                      .map((guest) => <option key={guest.id} value={guest.id}>
+                        {guest.name} · còn {currency.format(guest.balance)}
+                      </option>)}</select></label>
+                    <label>Số tiền đã thực nhận<input name="amount" inputMode="numeric" required
+                      onBlur={(event) => {
+                        const value = event.target.value;
+                        if (/^\d+(?:\.\d{3})*$/.test(value)) event.target.value = priceFormatter.format(Number(value.replaceAll(".", "")));
+                      }} /></label>
+                    <button type="submit" disabled={busy}>Ghi nhận thu tiền</button>
+                  </form>}
+                <form onSubmit={(event) => runOrderAction(event, "cancel")}>
+                  <button type="submit" disabled={busy}>Hủy đơn</button>
+                </form>
+              </>}
+              <button type="button" onClick={() => setOrderActions(null)}>Đóng</button>
+            </div>}
             {activeModule === "operations" && assignment && <form key={assignment.tour + assignment.date} className="staff-card" onSubmit={saveAssignment}>
               <fieldset disabled={busy}>
                 <legend>Phân công · {assignment.tour} · {assignment.date}</legend>
@@ -669,7 +779,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                       <button type="button" onClick={() => openAssignment(order.nexa_departures.tour, order.nexa_departures.departure_date)}>
                         Phân công chuyến
                       </button>}
-                    {(activeModule === "operations" || (activeModule === "customer_service" && order.created_by === profile.id)) &&
+                    {activeModule === "customer_service" && <button type="button" onClick={() => openOrderActions(order.id)}>Thao tác đơn hàng</button>}
+                    {(activeModule === "operations" || activeModule === "customer_service") &&
                       <button type="button" onClick={() => openOrderEdit(order.id)}>Sửa thông tin đơn</button>}
                   </li>
                 ))}
