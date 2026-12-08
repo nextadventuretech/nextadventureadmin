@@ -52,6 +52,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [tourPrices, setTourPrices] = useState([]);
   const [catalog, setCatalog] = useState({ labels: {}, sources: [] });
   const [finance, setFinance] = useState(null);
+  const [assignment, setAssignment] = useState(null);
   const [retiredServices, setRetiredServices] = useState([]);
   const [tour, setTour] = useState("");
   const [departureDate, setDepartureDate] = useState("");
@@ -89,23 +90,26 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     return data.session?.access_token;
   }, [client]);
 
-  async function sharedData(section) {
+  async function sharedData(section, options = {}) {
     const token = await getToken();
     const response = await fetch("/api/staff/shared-data?section=" + section, {
-      headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+      ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` }, cache: "no-store",
     });
-    if (!response.ok) throw new Error("Chưa tải được dữ liệu chung.");
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error ?? "Chưa tải được dữ liệu chung.");
+    }
     return response.json();
   }
 
   async function refreshOrders(viewer, selectedModule) {
-    const query = client.from("nexa_orders")
-      .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
-      .order("created_at", { ascending: false })
-      .limit(20);
-    if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
-    const { data, error: failure } = await query;
-    if (failure) throw failure;
+    const data = await readCatalog(() => {
+      const query = client.from("nexa_orders")
+        .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
+        .order("created_at", { ascending: false }).order("id");
+      if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
+      return query;
+    });
     if (selectedModule === "operations") {
       data.sort((first, second) => (first.nexa_departures?.departure_date ?? "")
         .localeCompare(second.nexa_departures?.departure_date ?? ""));
@@ -123,6 +127,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setError("");
     setNotice("");
     setOrderEdit(null);
+    setAssignment(null);
     if (page !== "orders" && page !== "create") return;
     if (page === "orders") setOrders([]);
     setBusy(true);
@@ -132,6 +137,40 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     } catch {
       setError(page === "create" ? "Chưa tải được bảng giá. Hãy mở lại Tạo đơn."
         : "Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openAssignment(tour, date) {
+    setError("");
+    setNotice("");
+    try {
+      const data = await sharedData("operations");
+      const trip = tour + " / " + date;
+      setAssignment({ tour, date, revision: data.revision, guide: data.guides[trip] ?? {}, logistics: data.logistics[trip] ?? "" });
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
+  async function saveAssignment(event) {
+    event.preventDefault();
+    if (busy || !assignment) return;
+    const { tour, date, revision } = assignment;
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await sharedData("operations", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tour, date, revision, ...fields }),
+      });
+      setAssignment(null);
+      setNotice("Đã lưu phân công trên Supabase.");
+    } catch (failure) {
+      setError(failure.message);
     } finally {
       setBusy(false);
     }
@@ -573,6 +612,18 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         )}
         {activePage === "orders" && (
           <section className="staff-card">
+            {activeModule === "operations" && assignment && <form key={assignment.tour + assignment.date} className="staff-card" onSubmit={saveAssignment}>
+              <fieldset disabled={busy}>
+                <legend>Phân công · {assignment.tour} · {assignment.date}</legend>
+                <label>Guide chính<input name="lead" defaultValue={assignment.guide.lead ?? ""} maxLength={120} /></label>
+                <label>Guide hỗ trợ<input name="assistant" defaultValue={assignment.guide.assistant ?? ""} maxLength={120} /></label>
+                <label>SĐT liên hệ<input name="phone" type="tel" defaultValue={assignment.guide.phone ?? ""} maxLength={30} /></label>
+                <label>Ghi chú phân công<textarea name="notes" defaultValue={assignment.guide.notes ?? ""} maxLength={500} /></label>
+                <label>Hậu cần<textarea name="logistics" defaultValue={assignment.logistics} maxLength={2000} /></label>
+                <button type="submit">Lưu phân công</button>
+                <button type="button" onClick={() => setAssignment(null)}>Đóng</button>
+              </fieldset>
+            </form>}
             {activeModule === "accounting" && finance && <dl>
               <dt>Đã thu</dt><dd>{currency.format(finance.collected)}</dd>
               <dt>Đã hoàn</dt><dd>{currency.format(finance.refunded)}</dd>
@@ -596,6 +647,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                     <span>{order.guest_count ?? order.nexa_bookings.length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
                     <small>{order.legacy_code ?? order.id}</small>
                     {order.source && <span>Nguồn khách {order.source}</span>}
+                    {activeModule === "operations" && order.nexa_departures &&
+                      <button type="button" onClick={() => openAssignment(order.nexa_departures.tour, order.nexa_departures.departure_date)}>
+                        Phân công chuyến
+                      </button>}
                     {(activeModule === "operations" || (activeModule === "customer_service" && order.created_by === profile.id)) &&
                       <button type="button" onClick={() => openOrderEdit(order.id)}>Sửa thông tin đơn</button>}
                   </li>

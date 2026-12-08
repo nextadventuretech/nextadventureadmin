@@ -23,6 +23,19 @@ async function storage(request) {
 export async function GET(request) {
   const client = await storage(request);
   if (client instanceof Response) return client;
+  if (request.nextUrl.searchParams.get("roster") === "1") {
+    const bookings = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await client.from("nexa_bookings")
+        .select("id,service,price_vnd,status,nexa_customers(full_name,phone),nexa_orders!inner(id,legacy_code,nexa_departures(tour,departure_date))")
+        .is("nexa_orders.legacy_code", null).order("id").range(offset, offset + pageSize - 1);
+      if (error) return reply({ error: "Chưa tải được danh sách khách từ Supabase." }, 503);
+      bookings.push(...data);
+      if (data.length < pageSize) break;
+    }
+    return reply(bookings);
+  }
   const editOrder = request.nextUrl.searchParams.get("editOrder");
   if (editOrder !== null) return orderContact(request, client, editOrder);
   const orderId = request.nextUrl.searchParams.get("orderId");

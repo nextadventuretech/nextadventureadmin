@@ -124,6 +124,7 @@ function normalizeWorkspace(state) {
 
 let db = normalizeWorkspace({});
 let staffOrders = [];
+let sharedRoster = [];
 let workspaceViewer = null;
 let legacyCreators = {};
 let page = "Tổng quan", draft = null;
@@ -302,7 +303,28 @@ function go(p) {
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
-  if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
+  if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing", "Điều hành"].includes(p)) void refreshSharedOrders();
+  if (["Khách hàng", "Kế toán", "Điều hành"].includes(p)) void refreshSharedRoster(p);
+}
+
+async function refreshSharedRoster(view) {
+  try {
+    const response = await workspaceFetch("/api/admin/workspace?roster=1");
+    if (!response.ok) throw new Error();
+    const status = { confirmed: "Xác nhận", reserved: "Bảo lưu", cancelled: "Đã hủy" };
+    sharedRoster = (await response.json()).map((booking) => {
+      const order = booking.nexa_orders;
+      return {
+        id: booking.id, name: booking.nexa_customers?.full_name, phone: booking.nexa_customers?.phone,
+        status: status[booking.status] ?? booking.status, service: booking.service, price: Number(booking.price_vnd), paid: 0,
+        online: true, order: { id: order.id, tour: order.nexa_departures.tour, date: order.nexa_departures.departure_date },
+      };
+    });
+    if (page === view && view === "Khách hàng") customers();
+    else if (page === view && !$("main").contains(document.activeElement) && !$("dlg").open) render();
+  } catch {
+    if (page === view) workspaceStatus("Chưa tải được danh sách khách chung từ Supabase.");
+  }
 }
 
 async function refreshSharedOrders() {
@@ -320,7 +342,7 @@ async function refreshSharedOrders() {
     }
     const rows = $("order-list-rows");
     if (rows && !rows.contains(document.activeElement)) rows.innerHTML = orderListRows();
-    if (["Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(page) &&
+    if (["Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing", "Điều hành"].includes(page) &&
         !$("main").contains(document.activeElement) && !$("dlg").open) render();
   } catch {
     // Keep the currently displayed creator information if the refresh fails.
@@ -600,7 +622,7 @@ function customers() {
   const query = $("search").value.trim();
   const phoneQuery = /^[+\d().\s-]+$/.test(query) ? normalize(query) : "";
   const directory = new Map();
-  for (const guest of guests()) {
+  for (const guest of [...guests(), ...sharedRoster]) {
     const name = customerName(guest.name);
     const phone = normalize(guest.phone);
     if (query && !name.includes(customerName(query)) && !(phoneQuery && phone.includes(phoneQuery))) continue;
@@ -636,7 +658,9 @@ function customers() {
       ${ordered.map((booking) => `<details class="guest-roster-trip">
         <summary>${esc(booking.order.tour)} · ${esc(booking.order.date)} · ${esc(booking.status)}</summary>
         ${customerDetails(tripFields, booking.profile)}
-        <button class="alt" data-edit-customer-order="${esc(booking.order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>
+        ${booking.online
+          ? `<button type="button" class="alt" data-open-order="${esc(booking.order.id)}">Mở đơn</button>`
+          : `<button class="alt" data-edit-customer-order="${esc(booking.order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>`}
       </details>`).join("")}
     </details>`;
   }).join("") || '<p class="muted">Không tìm thấy khách hàng.</p>';
@@ -1657,7 +1681,8 @@ function profitReport() {
 
 function accounting() {
   const groups = {};
-  active().filter(g => matchesAccountingTrip(g.order.tour, g.order.date)).forEach((g) => {
+  [...active(), ...sharedRoster.filter((guest) => guest.status === "Xác nhận")]
+    .filter(g => matchesAccountingTrip(g.order.tour, g.order.date)).forEach((g) => {
     let k = JSON.stringify([g.order.tour, g.order.date, g.service, g.price]);
     let x = (groups[k] ??= {
       tour: g.order.tour,
@@ -1913,6 +1938,13 @@ function operationsPage() {
     for (const guest of order.guests) {
       if (guest.status === "Xác nhận") trip.guests.push({ ...guest, order });
     }
+  }
+  for (const guest of sharedRoster) {
+    if (guest.status !== "Xác nhận") continue;
+    const { tour, date } = guest.order;
+    const key = tour + " / " + date;
+    if (!trips.has(key)) trips.set(key, { key, tour, date, guests: [] });
+    trips.get(key).guests.push(guest);
   }
   const tripList = [...trips.values()];
   $("main").insertAdjacentHTML("beforeend", tripList.map((trip, index) => {
@@ -2506,6 +2538,7 @@ $("main").addEventListener("click", (event) => {
   if (contact) void openOrderContact(contact.dataset.editOrderContact);
   const openOrder = event.target.closest("[data-open-order]");
   if (openOrder) {
+    if (page !== "Đơn hàng") go("Đơn hàng");
     selectedOrderId = openOrder.dataset.openOrder;
     render();
     $("main").querySelector("[data-back-to-orders]")?.focus();
