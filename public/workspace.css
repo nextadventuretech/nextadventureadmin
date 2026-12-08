@@ -7,6 +7,18 @@ body {
   color: #183047;
   background: #f5f7fa;
 }
+#workspace-save-status {
+  position: fixed;
+  z-index: 5;
+  top: 8px;
+  right: 12px;
+  max-width: min(440px, 80vw);
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #d5dfea;
+  border-radius: 6px;
+  background: #fff;
+}
 aside {
   position: fixed;
   display: flex;

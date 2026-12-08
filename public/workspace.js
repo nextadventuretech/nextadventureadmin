@@ -120,17 +120,77 @@ function normalizeWorkspace(state) {
   return workspace;
 }
 
-let db;
-try {
-  db = normalizeWorkspace(JSON.parse(localStorage.getItem(storageKey) ?? "{}"));
-} catch (error) {
-  $("main").textContent =
-    "Không thể mở dữ liệu đã lưu. Dữ liệu gốc vẫn còn trong bộ nhớ trình duyệt.";
-  throw error;
+let db = normalizeWorkspace({});
+let page = "Tổng quan", draft = null;
+let workspaceRevision = null;
+let remoteHasState = false;
+let pendingWorkspace = null;
+let savingWorkspace = false;
+let workspaceConflict = false;
+
+function workspaceStatus(message) {
+  const status = $("workspace-save-status");
+  status.hidden = !message;
+  status.textContent = message;
 }
-let page = "Tổng quan",
-  draft = null;
-const save = () => localStorage.setItem(storageKey, JSON.stringify(db)),
+
+function save() {
+  pendingWorkspace = JSON.stringify(db);
+  void flushWorkspace();
+}
+
+async function flushWorkspace() {
+  if (savingWorkspace || !pendingWorkspace || workspaceRevision === null || workspaceConflict) return;
+  savingWorkspace = true;
+  workspaceStatus("Đang lưu lên Supabase…");
+  try {
+    while (pendingWorkspace) {
+      const state = pendingWorkspace;
+      const response = await fetch("/api/admin/workspace", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: `{"revision":${workspaceRevision},"state":${state}}`,
+      });
+      if (response.status === 409) {
+        workspaceConflict = true;
+        throw new Error("Thiết bị khác đã lưu trước. Tải bản sao của phiên này trong Cài đặt → Đồng bộ trước khi tải lại.");
+      }
+      if (!response.ok) throw new Error("Chưa lưu lên Supabase. Mở Cài đặt → Đồng bộ để thử lại hoặc tải bản sao.");
+      workspaceRevision = (await response.json()).revision;
+      remoteHasState = true;
+      if (pendingWorkspace === state) pendingWorkspace = null;
+    }
+    workspaceStatus("Đã lưu trên Supabase.");
+  } catch (error) {
+    workspaceStatus(error.message);
+  } finally {
+    savingWorkspace = false;
+    if (page === "Cài đặt" && settingsSection === "Đồng bộ") render();
+  }
+}
+
+async function loadWorkspace() {
+  try {
+    const response = await fetch("/api/admin/workspace", { cache: "no-store" });
+    if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
+    const { revision, state } = await response.json();
+    db = normalizeWorkspace(state ?? {});
+    workspaceRevision = revision;
+    remoteHasState = state !== null;
+    workspaceStatus("");
+    render();
+  } catch (error) {
+    workspaceStatus(error.message);
+  }
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (!pendingWorkspace) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
+
+const
   id = (p) => p + String(++db.seq).padStart(6, "0"),
   num = (v) => Math.max(0, Number(v) || 0),
   guests = () =>
@@ -1153,7 +1213,7 @@ function switchRole(v) {
   $("dlg").close();
   role = v;
   settingsSection = "Nguồn khách";
-  if (!isOwner()) cloud = { token: null, revision: null, url: null, key: null };
+
   go(allowed()[0]);
 }
 function normalize(v) {
@@ -2091,105 +2151,44 @@ async function refundCredit(k) {
   save();
   render();
 }
-let cloud = { token: null, revision: null, url: null, key: null };
+function downloadWorkspaceBackup(workspace) {
+  const exportedAt = new Date().toISOString();
+  const blob = new Blob([JSON.stringify({ version: 1, exportedAt, workspace })], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `nexa-workspace-${exportedAt.replaceAll(":", "-")}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function cloudPage() {
+  let legacy = null;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) legacy = normalizeWorkspace(JSON.parse(raw));
+  } catch {
+    // Leave unreadable local data untouched.
+  }
   $("main").insertAdjacentHTML("beforeend", `<section class="panel">
-    <h3>Sao lưu dữ liệu trên máy này</h3>
-    <p>Tải bản sao trước khi chuyển dữ liệu lên Supabase. Tệp chứa thông tin khách hàng và tài chính.</p>
-    <button type="button" id="downloadWorkspaceBackup">Tải bản sao lưu</button>
+    <h3>Dữ liệu Supabase</h3>
+    <button type="button" id="downloadWorkspaceBackup">Tải bản sao của phiên này</button>
+    ${legacy ? '<button type="button" id="downloadLocalBackup">Tải bản sao dữ liệu cũ trên máy này</button>' : ""}
+    ${legacy && !remoteHasState && !pendingWorkspace
+      ? '<button type="button" id="uploadLegacyWorkspace">Chuyển dữ liệu cũ trên máy này lên Supabase</button>' : ""}
+    ${pendingWorkspace && !workspaceConflict ? '<button type="button" id="retryWorkspaceSave">Thử lưu lại</button>' : ""}
   </section>`);
-  $("downloadWorkspaceBackup").addEventListener("click", () => {
-    const exportedAt = new Date().toISOString();
-    const blob = new Blob([JSON.stringify({ version: 1, exportedAt, workspace: db })], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `nexa-workspace-${exportedAt.replaceAll(":", "-")}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-  $("main").insertAdjacentHTML("beforeend",
-    `<div class="panel"><h3>Supabase – đồng bộ thử nghiệm dành riêng cho chủ</h3><p>Chỉ tài khoản owner được cấp quyền RLS. Không dùng dữ liệu thật. Đồng bộ thủ công, không tự ghi đè phiên bản mới.</p><label>Project URL</label><input id="cloudUrl" value="${esc(cloud.url || "")}"><label>Publishable / anon key (không dùng service role)</label><input id="cloudKey" value="${esc(cloud.key || "")}"><label>Email owner</label><input id="cloudEmail" type="email"><label>Mật khẩu</label><input id="cloudPass" type="password"><p><button onclick="cloudLogin()">Đăng nhập</button> <button onclick="cloudPull()">Tải bản cloud</button> <button onclick="cloudPush()">Lưu bản cloud</button> <button onclick="cloud={token:null,revision:null,url:null,key:null};render()">Đăng xuất</button></p><p id="cloudStatus">${cloud.token ? "Đã xác thực · revision " + cloud.revision : "Chưa xác thực"}</p></div>`);
-}
-async function cloudRequest(path, method = "GET", body) {
-  let r = await fetch(cloud.url + path, {
-    method,
-    headers: {
-      apikey: cloud.key,
-      Authorization: "Bearer " + (cloud.token || cloud.key),
-      "Content-Type": "application/json",
-      Prefer: "return=representation",
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  if (!r.ok) throw Error("HTTP " + r.status);
-  return r.json();
-}
-async function cloudLogin() {
-  if (!isOwner()) return;
-  try {
-    let u = new URL($("cloudUrl").value);
-    if (u.protocol !== "https:" || !u.hostname.endsWith(".supabase.co"))
-      throw Error("URL Supabase không hợp lệ");
-    cloud = {
-      url: u.origin,
-      key: $("cloudKey").value.trim(),
-      token: null,
-      revision: null,
-    };
-    if (cloud.key.startsWith("sb_secret_"))
-      throw Error("Không dùng secret key");
-    let a = await cloudRequest("/auth/v1/token?grant_type=password", "POST", {
-      email: $("cloudEmail").value,
-      password: $("cloudPass").value,
-    });
-    cloud.token = a.access_token;
-    $("cloudPass").value = "";
-    $("cloudStatus").textContent = "Đã đăng nhập. Tải bản cloud trước khi lưu.";
-  } catch (e) {
-    $("cloudStatus").textContent = e.message;
-  }
-}
-async function cloudPull() {
-  if (!isOwner()) return;
-  try {
-    if (!cloud.token) throw Error("Cần đăng nhập");
-    let a = await cloudRequest(
-      "/rest/v1/owner_workspace?id=eq.1&select=revision,state",
-    );
-    if (a.length !== 1)
-      throw Error("Không có quyền hoặc chưa khởi tạo workspace");
-    if (!confirm("Tải dữ liệu cloud thay thế bản local?")) return;
-    if (a[0].state !== null) {
-      let next = normalizeWorkspace(a[0].state);
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      db = next;
-    }
-    cloud.revision = a[0].revision$("cloudStatus").textContent =
-      "Đã tải revision " + cloud.revision;
-  } catch (e) {
-    $("cloudStatus").textContent = e.message;
-  }
-}
-async function cloudPush() {
-  if (!isOwner()) return;
-  try {
-    if (!cloud.token || cloud.revision === null)
-      throw Error("Đăng nhập và tải bản cloud trước");
-    let a = await cloudRequest(
-      "/rest/v1/owner_workspace?id=eq.1&revision=eq." + cloud.revision,
-      "PATCH",
-      { state: db, revision: cloud.revision + 1 },
-    );
-    if (a.length !== 1)
-      throw Error("Xung đột phiên bản hoặc không có quyền; không ghi đè");
-    cloud.revision = a[0].revision;
-    $("cloudStatus").textContent = "Đã lưu revision " + cloud.revision;
-  } catch (e) {
-    $("cloudStatus").textContent = e.message;
-  }
+  $("downloadWorkspaceBackup").onclick = () => downloadWorkspaceBackup(db);
+  if ($("downloadLocalBackup")) $("downloadLocalBackup").onclick = () => downloadWorkspaceBackup(legacy);
+  if ($("retryWorkspaceSave")) $("retryWorkspaceSave").onclick = flushWorkspace;
+  if ($("uploadLegacyWorkspace")) $("uploadLegacyWorkspace").onclick = () => {
+    if (pendingWorkspace || remoteHasState) return;
+    if (!confirm("Chuyển dữ liệu cũ từ trình duyệt này lên Supabase?")) return;
+    db = legacy;
+    save();
+  };
 }
 
 $("main").addEventListener("click", (event) => {
@@ -2222,4 +2221,5 @@ $("main").addEventListener("click", (event) => {
   if (edit) editGuest(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
 });
 
-render();
+workspaceStatus("Đang tải dữ liệu Supabase…");
+void loadWorkspace();
