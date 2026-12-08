@@ -121,6 +121,7 @@ function normalizeWorkspace(state) {
 }
 
 let db = normalizeWorkspace({});
+let staffOrders = [];
 let page = "Tổng quan", draft = null;
 let workspaceRevision = null;
 let remoteHasState = false;
@@ -173,8 +174,9 @@ async function loadWorkspace() {
   try {
     const response = await fetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
-    const { revision, state } = await response.json();
+    const { revision, state, staffOrders: onlineOrders } = await response.json();
     db = normalizeWorkspace(state ?? {});
+    staffOrders = onlineOrders;
     workspaceRevision = revision;
     remoteHasState = state !== null;
     workspaceStatus("");
@@ -307,7 +309,7 @@ function render() {
   m.innerHTML = `<h2>${page}</h2><p class="muted">NEXA / Quản trị nội bộ</p>`;
   if (page === "Tổng quan") {
     m.innerHTML += `<div class="grid">${[
-      ["Đơn hàng", db.orders.length],
+      ["Đơn hàng", db.orders.length + staffOrders.length],
       ["Khách xác nhận", active().length],
       ["Giá trị booking", money(active().reduce((s, g) => s + g.price, 0))],
       ["Số dư bảo lưu", money(db.credits.reduce((s, c) => s + balance(c), 0))],
@@ -333,6 +335,16 @@ function render() {
               <summary><strong>${esc(o.tour)}</strong> <time datetime="${esc(o.date)}">${esc(o.date)}</time></summary>
               <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div></details>`,
         )
+        .concat(staffOrders.map((order) => `<details class="panel order-panel" data-order-id="${esc(order.id)}"
+          ${openOrders.has(order.id) ? "open" : ""}>
+          <summary><strong>${esc(order.tour)}</strong>
+            <time datetime="${esc(order.departure_date)}">${esc(order.departure_date)}</time></summary>
+          <div class="order-details">
+            <h3>${esc(order.id)}</h3>
+            <p>${esc(order.full_name)} · ${esc(order.phone)}</p>
+            <p>${esc(order.guest_count)} khách · ${money(order.total_vnd)}</p>
+            ${order.source ? `<p>Nguồn khách ${esc(order.source)}</p>` : ""}
+          </div></details>`))
         .join("") || '<div class="panel">Chưa có đơn hàng.</div>';
   if (page === "Khách hàng")
     ((m.innerHTML += `<div class="panel"><input id="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"><div id="results"></div></div>`),

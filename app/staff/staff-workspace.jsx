@@ -72,7 +72,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function refreshOrders(viewer, selectedModule) {
     const query = client.from("nexa_orders")
-      .select("id, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
+      .select("id, legacy_code, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
       .order("created_at", { ascending: false })
       .limit(20);
     if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
@@ -398,8 +398,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                 {orders.map((order) => (
                   <li key={order.id}>
                     <strong>{order.nexa_departures?.tour} · {order.nexa_departures?.departure_date}</strong>
-                    <span>{order.nexa_bookings.length} khách · {currency.format(order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
-                    <small>{order.id}</small>
+                    <span>{order.guest_count ?? order.nexa_bookings.length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
+                    <small>{order.legacy_code ?? order.id}</small>
                   </li>
                 ))}
               </ul>

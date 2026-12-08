@@ -13,13 +13,13 @@ async function storage(request) {
   }
   return createClient(endpoint.origin, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-  }).from("nexa_workspace_state");
+  });
 }
 
 export async function GET(request) {
-  const table = await storage(request);
-  if (table instanceof Response) return table;
-  const { data, error } = await table.select("revision,state").eq("id", 1).single();
+  const client = await storage(request);
+  if (client instanceof Response) return client;
+  const { data, error } = await client.rpc("nexa_read_admin_workspace");
   return error ? reply({ error: "Chưa tải được dữ liệu Supabase." }, 503) : reply(data);
 }
 
@@ -30,15 +30,15 @@ export async function PUT(request) {
     || request.headers.get("sec-fetch-site") === "cross-site") {
     return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   }
-  const table = await storage(request);
-  if (table instanceof Response) return table;
+  const client = await storage(request);
+  if (client instanceof Response) return client;
   const { revision, state } = await request.json().catch(() => null) ?? {};
   if (!Number.isSafeInteger(revision) || revision < 0 || !state
     || !Array.isArray(state.orders) || !state.orders.every((order) => Array.isArray(order?.guests))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
     return reply({ error: "Dữ liệu quản trị không hợp lệ." }, 400);
   }
-  const { data, error } = await table.update({ state, revision: revision + 1 })
+  const { data, error } = await client.from("nexa_workspace_state").update({ state, revision: revision + 1 })
     .eq("id", 1).eq("revision", revision).select("revision").maybeSingle();
   if (error) return reply({ error: "Chưa ghi được dữ liệu Supabase." }, 503);
   if (!data) return reply({ error: "Dữ liệu đã thay đổi trên thiết bị khác." }, 409);
