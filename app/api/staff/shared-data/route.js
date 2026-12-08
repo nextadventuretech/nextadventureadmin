@@ -1,0 +1,54 @@
+import { createClient } from "@supabase/supabase-js";
+import { reply } from "../../../guest-links-db";
+import { accountModules } from "../../../staff/roles";
+
+const amount = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+
+export async function GET(request) {
+  const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  if (!token) return reply({ error: "Cần đăng nhập để xem dữ liệu." }, 401);
+  const section = request.nextUrl.searchParams.get("section");
+  if (section !== "catalog" && section !== "finance") return reply({ error: "Mục không hợp lệ." }, 400);
+  const url = process.env.NEXA_SUPABASE_URL;
+  const publishable = process.env.NEXA_SUPABASE_PUBLISHABLE_KEY;
+  const secret = process.env.NEXA_SUPABASE_SERVICE_KEY;
+  if (!url || !publishable || !secret) return reply({ error: "Chưa cấu hình Supabase." }, 503);
+
+  const viewer = createClient(url, publishable, { accessToken: async () => token });
+  const { data: profile, error } = await viewer.from("nexa_staff").select("role,modules").maybeSingle();
+  if (error?.code === "PGRST303" || error?.code === "PGRST301") return reply({ error: "Phiên không hợp lệ." }, 401);
+  if (error) return reply({ error: "Chưa kiểm tra được quyền." }, 503);
+  const modules = profile ? accountModules(profile) : [];
+  if (section === "finance" ? !modules.includes("accounting")
+    : !modules.some((role) => role === "operations" || role === "customer_service")) {
+    return reply({ error: "Bạn chưa được cấp quyền xem mục này." }, 403);
+  }
+
+  const database = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  if (section === "catalog") {
+    const { data, error: readError } = await database.from("nexa_workspace_state").select("state").eq("id", 1).single();
+    if (readError) return reply({ error: "Chưa đọc được cấu hình bảng giá." }, 503);
+    const labels = Object.fromEntries(Object.entries(data.state?.routeServiceLabels ?? {}).flatMap(([tour, values]) => {
+      if (!values || typeof values !== "object" || Array.isArray(values)) return [];
+      const entries = Object.entries(values).filter(([id, label]) =>
+        /^(base|one|round|custom:.{1,80})$/.test(id) && typeof label === "string" && label.length <= 80);
+      return [[tour, Object.fromEntries(entries)]];
+    }));
+    const sources = data.state?.sources;
+    return reply({
+      labels,
+      sources: Array.isArray(sources) ? sources.filter((source) => typeof source === "string") : [],
+    });
+  }
+
+  const { data, error: readError } = await database.rpc("nexa_read_admin_workspace");
+  if (readError || !data) return reply({ error: "Chưa đọc được dữ liệu kế toán." }, 503);
+  const state = data.state ?? {};
+  const confirmed = (state.orders ?? []).flatMap((order) => order.guests.filter((guest) => guest.status === "Xác nhận"));
+  return reply({
+    collected: (state.payments ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
+    refunded: (state.refunds ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
+    outstanding: confirmed.reduce((sum, guest) => sum + Math.max(0, amount(guest.price) - amount(guest.paid)), 0)
+      + data.staffOrders.reduce((sum, order) => sum + amount(order.total_vnd), 0),
+  });
+}

@@ -50,6 +50,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [orderEdit, setOrderEdit] = useState(null);
   const [guests, setGuests] = useState([emptyGuest]);
   const [tourPrices, setTourPrices] = useState([]);
+  const [catalog, setCatalog] = useState({ labels: {}, sources: [] });
+  const [finance, setFinance] = useState(null);
   const [retiredServices, setRetiredServices] = useState([]);
   const [tour, setTour] = useState("");
   const [departureDate, setDepartureDate] = useState("");
@@ -75,7 +77,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     : [...new Set(tourPrices.filter((entry) => entry.tour === tour).flatMap((entry) => Object.keys(entry.extra ?? {})))];
   const retiredForTour = new Set(retiredServices.filter((entry) => entry.tour === tour).map((entry) => entry.service));
   const availableServices = [...tourServices, ...extraServices.map((id) => [id, id.slice(7)])]
-    .filter(([id]) => !retiredForTour.has(id));
+    .filter(([id]) => !retiredForTour.has(id))
+    .map(([id, label]) => [id, catalog.labels[tour]?.[id] ?? label]);
   const serviceAmount = (id) => {
     if (retiredForTour.has(id)) return undefined;
     return id.startsWith("custom:") ? confirmedPrice?.extra?.[id] : confirmedPrice?.[id];
@@ -85,6 +88,15 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     const { data } = await client.auth.getSession();
     return data.session?.access_token;
   }, [client]);
+
+  async function sharedData(section) {
+    const token = await getToken();
+    const response = await fetch("/api/staff/shared-data?section=" + section, {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Chưa tải được dữ liệu chung.");
+    return response.json();
+  }
 
   async function refreshOrders(viewer, selectedModule) {
     const query = client.from("nexa_orders")
@@ -99,6 +111,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         .localeCompare(second.nexa_departures?.departure_date ?? ""));
     }
     setOrders(data);
+    if (selectedModule === "accounting") {
+      setFinance(null);
+      setFinance(await sharedData("finance"));
+    }
   }
 
   async function navigate(moduleId, page) {
@@ -169,13 +185,15 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function refreshTourPrices() {
     setTourPrices([]);
-    const [prices, retired] = await Promise.all([
+    const [prices, retired, sharedCatalog] = await Promise.all([
       readCatalog(() => client.from("nexa_tour_prices").select("tour,effective_from,base,one,round,extra")
         .order("effective_from", { ascending: false }).order("tour")),
       readCatalog(() => client.from("nexa_retired_tour_services").select("tour,service").order("tour").order("service")),
+      sharedData("catalog"),
     ]);
     setRetiredServices(retired);
     setTourPrices(prices);
+    setCatalog(sharedCatalog);
   }
 
   async function login(event) {
@@ -524,7 +542,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                 </select></label>
                 <label>Ngày khởi hành<input name="date" type="date" value={departureDate}
                   onChange={(event) => setDepartureDate(event.target.value)} required /></label>
-                <label>Nguồn khách<input name="source" maxLength={120} /></label>
+                <label>Nguồn khách<input name="source" maxLength={120} list="shared-sources" /></label>
+                <datalist id="shared-sources">{catalog.sources.map((source) => <option key={source} value={source} />)}</datalist>
               </div>
               {guests.map((guest, index) => (
                 <fieldset className="staff-guest" key={index}>
@@ -554,6 +573,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         )}
         {activePage === "orders" && (
           <section className="staff-card">
+            {activeModule === "accounting" && finance && <dl>
+              <dt>Đã thu</dt><dd>{currency.format(finance.collected)}</dd>
+              <dt>Đã hoàn</dt><dd>{currency.format(finance.refunded)}</dd>
+              <dt>Còn phải thu</dt><dd>{currency.format(finance.outstanding)}</dd>
+            </dl>}
             {orderEdit && <form key={orderEdit.id} className="staff-card" onSubmit={saveOrderEdit}>
               <fieldset disabled={busy}>
                 <legend>Sửa thông tin người đại diện</legend>

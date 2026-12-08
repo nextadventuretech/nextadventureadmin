@@ -302,10 +302,10 @@ function go(p) {
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
-  if (p === "Đơn hàng") void refreshOrderCreators();
+  if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
 }
 
-async function refreshOrderCreators() {
+async function refreshSharedOrders() {
   try {
     const response = await fetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) return;
@@ -320,6 +320,8 @@ async function refreshOrderCreators() {
     }
     const rows = $("order-list-rows");
     if (rows && !rows.contains(document.activeElement)) rows.innerHTML = orderListRows();
+    if (["Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(page) &&
+        !$("main").contains(document.activeElement) && !$("dlg").open) render();
   } catch {
     // Keep the currently displayed creator information if the refresh fails.
   }
@@ -400,8 +402,9 @@ function render() {
   if (page === "Tổng quan") {
     m.innerHTML += `<div class="grid">${[
       ["Đơn hàng", db.orders.length + staffOrders.length],
-      ["Khách xác nhận", active().length],
-      ["Giá trị booking", money(active().reduce((s, g) => s + g.price, 0))],
+      ["Khách xác nhận", active().length + staffOrders.reduce((sum, order) => sum + num(order.guest_count), 0)],
+      ["Giá trị booking", money(active().reduce((s, g) => s + g.price, 0)
+        + staffOrders.reduce((sum, order) => sum + num(order.total_vnd), 0))],
       ["Số dư bảo lưu", money(db.credits.reduce((s, c) => s + balance(c), 0))],
     ]
       .map(
@@ -1583,7 +1586,11 @@ function changeAccountingFilter(field, value) {
 
 function profitReport() {
   const trips = new Map();
-  for (const { tour, date } of db.orders) {
+  const orderTrips = [
+    ...db.orders,
+    ...staffOrders.map((order) => ({ ...order, date: order.departure_date })),
+  ];
+  for (const { tour, date } of orderTrips) {
     const key = tour + " / " + date;
     if (matchesAccountingTrip(tour, date) && !trips.has(key))
       trips.set(key, { tour, date, guests: 0, gross: 0, plan: 0, actual: 0 });
@@ -1593,6 +1600,13 @@ function profitReport() {
     if (trip) {
       trip.guests++;
       trip.gross += guest.price;
+    }
+  }
+  for (const order of staffOrders) {
+    const trip = trips.get(order.tour + " / " + order.departure_date);
+    if (trip) {
+      trip.guests += num(order.guest_count);
+      trip.gross += num(order.total_vnd);
     }
   }
   for (const expense of db.expenses) {
@@ -1612,7 +1626,7 @@ function profitReport() {
   const totals = rows.reduce((total, row) => total.map((value, index) =>
     value + [row.guests, row.gross, row.net, row.plan, row.actual, row.profit][index]),
     [0, 0, 0, 0, 0, 0]);
-  const tours = [...new Set(db.orders.map(order => order.tour))].sort((a, b) => a.localeCompare(b, "vi"));
+  const tours = [...new Set(orderTrips.map(order => order.tour))].sort((a, b) => a.localeCompare(b, "vi"));
   const reportTitle = accountingFilters.date ? "P&L theo ngày khởi hành" :
     accountingFilters.month ? "Báo cáo P&L tháng " + accountingFilters.month.split("-").reverse().join("/") :
     "P&L theo chuyến";
@@ -1659,6 +1673,16 @@ function accounting() {
     x.cash += g.cash || 0;
   });
   let a = Object.values(groups);
+  const outstanding = active().reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0)
+    + staffOrders.reduce((sum, order) => sum + num(order.total_vnd), 0);
+  $("main").insertAdjacentHTML("beforeend", `<section class="panel">
+    <h3>Tổng hợp đơn hàng</h3>
+    <div class="grid">
+      <div>Đã thu <strong>${money(db.payments.reduce((sum, item) => sum + num(item.amount), 0))}</strong></div>
+      <div>Đã hoàn <strong>${money(db.refunds.reduce((sum, item) => sum + num(item.amount), 0))}</strong></div>
+      <div>Còn phải thu <strong>${money(outstanding)}</strong></div>
+    </div>
+  </section>`);
   $("main").innerHTML +=
     `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
   window.accountRows = a;
@@ -1710,6 +1734,13 @@ function marketing() {
         x.value += g.price;
       });
   });
+  for (const order of staffOrders) {
+    const source = order.source || "Chưa xác định";
+    const row = (a[source] ??= { orders: 0, pax: 0, value: 0 });
+    row.orders++;
+    row.pax += num(order.guest_count);
+    row.value += num(order.total_vnd);
+  }
   $("main").innerHTML +=
     `<div class="panel"><table><tr><th>Nguồn</th><th>Đơn</th><th>Pax</th><th>Giá trị</th></tr>${Object.entries(
       a,
@@ -1801,7 +1832,10 @@ render = function () {
       `<div class="panel">Toàn hệ thống · Hoàn tiền đã ghi nhận: ${money(db.refunds.reduce((s, r) => s + r.amount, 0))} · Dòng tiền thuần: ${money(db.payments.reduce((s, r) => s + r.amount, 0) - db.refunds.reduce((s, r) => s + r.amount, 0))}</div>`;
 };
 const departures = () => [
-  ...new Set(db.orders.map((o) => o.tour + " / " + o.date)),
+  ...new Set([
+    ...db.orders.map((o) => o.tour + " / " + o.date),
+    ...staffOrders.map((o) => o.tour + " / " + o.departure_date),
+  ]),
 ];
 const options = (xs) => xs.map((x) => `<option>${esc(x)}</option>`).join("");
 function expensePage() {
