@@ -38,15 +38,17 @@ export async function GET(request) {
   if (error || !data) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
   const state = pick(data.state, policy.read);
   if (state.bookingForms) {
+    const bookingFields = scope === "customers" ? ["name", "phone", "profile", "guestLink"] : ["name", "phone", "profile"];
     state.bookingForms = Object.fromEntries(Object.entries(state.bookingForms).map(([id, form]) =>
-      [id, pick(form, ["name", "phone", "profile"])]));
+      [id, pick(form, bookingFields)]));
   }
   if (scope !== "settings") {
     state.orders = (data.state?.orders ?? []).map((order) => ({
       ...pick(order, scope === "accounting" ? ["id", "tour", "date", "source", "rep", "phone"] : ["id", "tour", "date"]),
       guests: order.guests.map((guest) => pick(guest, scope === "accounting"
         ? ["id", "name", "phone", "status", "profile", "service", "price", "paid", "cash"]
-        : ["id", "name", "phone", "status", "profile"])),
+        : scope === "customers" ? ["id", "name", "phone", "status", "profile", "price", "guestLink"]
+          : ["id", "name", "phone", "status", "profile"])),
     }));
   }
   return reply({
@@ -128,16 +130,28 @@ export async function PUT(request) {
       const edited = orders.get(original.id);
       if (!Array.isArray(edited?.guests)) return original;
       const byId = new Map(edited.guests.map((guest) => [guest.id, guest]));
-      return { ...original, guests: original.guests.map((guest) =>
-        Object.hasOwn(current.documents ?? {}, guest.id) ? guest : {
-          ...guest, ...pick(byId.get(guest.id), ["name", "phone", "profile"]),
-        }) };
+      return { ...original, guests: original.guests.map((guest) => {
+        const proposed = byId.get(guest.id);
+        if (!proposed) return guest;
+        if (Object.hasOwn(current.documents ?? {}, guest.id)) {
+          const protectedGuest = { ...guest };
+          if (!Object.hasOwn(proposed, "guestLink")) delete protectedGuest.guestLink;
+          return protectedGuest;
+        }
+        const updated = { ...guest, ...pick(proposed, ["name", "phone", "profile", "guestLink"]) };
+        if (!Object.hasOwn(proposed, "guestLink")) delete updated.guestLink;
+        return updated;
+      }) };
     });
     if (changes.bookingForms) {
       changes.bookingForms = Object.fromEntries(Object.entries({ ...current.bookingForms, ...changes.bookingForms })
-        .map(([id, form]) => [id, { ...current.bookingForms?.[id], ...pick(form, ["name", "phone", "profile"]) }]));
+        .map(([id, form]) => [id, pick(form, ["name", "phone", "profile", "guestLink"])]));
       for (const id of Object.keys(current.documents ?? {})) {
-        if (current.bookingForms?.[id]) changes.bookingForms[id] = current.bookingForms[id];
+        if (current.bookingForms?.[id]) {
+          const proposed = changes.bookingForms[id];
+          changes.bookingForms[id] = { ...current.bookingForms[id] };
+          if (proposed && !Object.hasOwn(proposed, "guestLink")) delete changes.bookingForms[id].guestLink;
+        }
         else delete changes.bookingForms[id];
       }
     }

@@ -29,7 +29,8 @@ export async function middleware(request) {
   const scopedAsset = ["/workspace.css", "/workspace.js", "/workspace-xlsx.js"].includes(path);
   if ((path === "/workspace.html" && scope && Object.hasOwn(scopedModules, scope) && await permitsWorkspaceModule(ownerToken, scope))
       || (scopedAsset && await workspaceMembership(ownerToken))
-      || (path === "/api/admin/tour-prices" && await permitsWorkspaceModule(ownerToken, "operations"))) {
+      || (path === "/api/admin/tour-prices" && await permitsWorkspaceModule(ownerToken, "operations"))
+      || (path === "/api/guest-links" && await permitsWorkspaceModule(ownerToken, "customers"))) {
     return NextResponse.next({ headers });
   }
   if (!validAdminSession(session, credentials) && !(allowedOwner && await canOpenOwnerWorkspace(ownerToken))) {
