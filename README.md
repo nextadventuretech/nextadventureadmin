@@ -21,19 +21,10 @@ Vercel Settings > Domains: add admin.nextadventure.vn and booking.nextadventure.
 ## Scope / outstanding
 V4 booking, payments, credit, marketing, CSV retained. V5 adds local expenses/P&L, assignments, pickup/dropoff lists, extra form questions, draft per-booking documents, signature canvas and print, credit refunds, owner-only cloud snapshot test. Local role switch is not security. Contract text is abbreviated and requires legal review; no OTP, company signature, secure PDF storage, customer link, full template versioning, full CRM merge, cancellation/refund workflow, or normalized transactional database yet. Owner snapshot is deliberately not shared with staff. Production requires normalized tables, transaction RPCs for booking/credits/payment, RLS per role, audit, backup, secure customer tokens and testing. Do not import real records or launch until these are completed.
 
-## Tài khoản quản trị bản thử nghiệm
+## Đăng nhập quản trị và nhân viên
 
-Đặt `NEXA_ADMIN_USER` và `NEXA_ADMIN_PASSWORD` trong `.env.local` hoặc
-trong Environment Variables của project Vercel. Dùng tên đăng nhập ASCII không
-có dấu hai chấm và mật khẩu ASCII ngẫu nhiên tối thiểu 20 ký tự. Trên Vercel,
-đặt biến cho từng môi trường cần truy cập và triển khai lại qua HTTPS.
-
-Mở trang chính để được chuyển tới `/admin/login`. Đăng nhập thành công tạo
-phiên quản trị có thời hạn 8 giờ. Nút **Đăng xuất** nằm ở cuối thanh bên.
-Máy chủ kiểm tra phiên trước khi trả trang quản trị, tệp workspace và API.
-Đây là tài khoản truy cập workspace quản trị thử nghiệm. Vai trò trong workspace
-này là mô phỏng, dữ liệu lưu trong trình duyệt và đồng bộ Supabase cần
-tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng tại `/staff`.
+Chủ/Admin và nhân viên đăng nhập bằng email Supabase Auth tại `/admin`.
+Nút **Đăng xuất** nằm ở cuối thanh bên và đưa người dùng về `/admin`.
 
 ## Cổng nhân viên trên staging
 
@@ -48,8 +39,8 @@ tài khoản owner riêng. Nhân viên đăng nhập bằng tài khoản riêng 
    `.env.example` làm mẫu. Khởi động lại ứng dụng sau khi đổi cấu hình.
 3. Đặt thêm `NEXA_SUPABASE_SERVICE_KEY` phía máy chủ để quản lý tài khoản.
    Đăng nhập trang quản trị và mở **Cài đặt → Quản lý tài khoản**. Nhập email, mật khẩu
-   tối thiểu 12 ký tự và tích các module cần cấp. Dùng tài khoản quản trị cũ
-   để tạo tài khoản email Chủ/Admin đầu tiên nếu cần.
+   tối thiểu 12 ký tự và tích các module cần cấp. Tạo tài khoản Chủ/Admin đầu tiên
+   trong Supabase Auth và cấp vai trò `owner` trong bảng `nexa_staff`.
 4. Mở `http://localhost:3000/admin` để đăng nhập bằng email và mật khẩu.
    Chủ/Admin mở workspace quản trị gốc với menu đã nhóm. Các tài khoản nhân viên
    thấy menu theo module được cấp.

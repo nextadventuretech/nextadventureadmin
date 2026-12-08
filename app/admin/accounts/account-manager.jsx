@@ -96,12 +96,32 @@ export default function AccountManager({ getToken, close, embedded }) {
     }
   }
 
+  async function deleteAccount(account) {
+    if (saving || !window.confirm(`Xóa tài khoản ${account.email}? Các đơn hàng đã tạo vẫn được giữ lại.`)) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await accountsRequest({
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: account.user_id }),
+      }, getToken);
+      setAccounts((previous) => previous.filter((item) => item.user_id !== account.user_id));
+      setNotice(`Đã xóa tài khoản ${account.email}.`);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <section className={close ? undefined : embedded ? "staff staff-embedded" : "staff"}>
       {!embedded && <header className="staff-header">
         <div><span className="staff-brand">NEXA</span><h1>Quản lý tài khoản</h1></div>
         {close ? <button type="button" onClick={close}>Về quản trị đơn hàng</button>
-          : <a href="/">Về trang quản trị</a>}
+          : <a href="/admin">Về trang quản trị</a>}
       </header>}
       {error && <p className="staff-error" role="alert">{error}</p>}
       {notice && <p className="staff-notice" role="status">{notice}</p>}
@@ -118,7 +138,7 @@ export default function AccountManager({ getToken, close, embedded }) {
           </fieldset>
           <div className="staff-module-choices"><label><input type="checkbox" name="owner" />Chủ/Admin · toàn quyền</label></div>
           <p>Mật khẩu tối thiểu 12 ký tự. Đăng nhập tại <a href="/admin">/admin</a>.</p>
-          <button className="staff-primary">{saving ? "Đang tạo…" : "Tạo tài khoản"}</button>
+          <button className="staff-primary">Tạo tài khoản</button>
         </fieldset>
       </form>
       <section className="staff-card">
@@ -135,6 +155,7 @@ export default function AccountManager({ getToken, close, embedded }) {
                       <legend>Module được cấp</legend>
                       <ModuleChoices selected={accountModules(account)} />
                       <button type="submit">Lưu quyền</button>
+                      <button type="button" onClick={() => deleteAccount(account)}>Xóa tài khoản</button>
                     </fieldset>
                   </form>
                 )}

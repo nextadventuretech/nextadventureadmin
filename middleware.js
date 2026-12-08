@@ -29,7 +29,7 @@ export async function middleware(request) {
       const origin = URL.parse(`${request.nextUrl.protocol}//${host}`);
       const base = origin?.host === host && !origin.username && !origin.password
         ? origin.origin : request.nextUrl.origin;
-      return NextResponse.redirect(new URL("/admin/login", base), { headers });
+      return NextResponse.redirect(new URL("/admin", base), { headers });
     }
     return new NextResponse("Authentication required.", { status: credentials ? 401 : 503, headers });
   }

@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  adminCookie, adminCredentials, createAdminSession, matchesAdminCredentials, sessionLifetime,
-} from "../../../admin-session";
+import { adminCookie } from "../../../admin-session";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
@@ -37,21 +35,11 @@ export async function POST(request) {
     return response;
   }
   if (fields?.get("intent") === "logout") {
-    const response = redirectTo(request.cookies.has(ownerWorkspaceCookie) ? "/admin" : "/admin/login");
+    const response = redirectTo("/admin");
     response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
 
-  const credentials = adminCredentials();
-  const username = fields?.get("username");
-  const password = fields?.get("password");
-  if (!credentials) return redirectTo("/admin/login");
-  if (typeof username !== "string" || typeof password !== "string"
-      || !matchesAdminCredentials({ username, password }, credentials)) {
-    return redirectTo("/admin/login?error=credentials");
-  }
-  const response = redirectTo("/");
-  response.cookies.set(adminCookie, createAdminSession(credentials), { ...cookieOptions, maxAge: sessionLifetime });
-  return response;
+  return redirectTo("/admin");
 }

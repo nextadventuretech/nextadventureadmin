@@ -5,6 +5,7 @@ import { moduleIds } from "../../../staff/roles";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 const reply = (data, status = 200) => Response.json(data, { status, headers });
+const userIdPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 function validModules(value) {
   return Array.isArray(value) && value.length <= moduleIds.length
@@ -104,7 +105,7 @@ export async function PATCH(request) {
   if (access.error) return access.error;
   const input = await request.json().catch(() => null);
   if (typeof input?.userId !== "string"
-      || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(input.userId)
+      || !userIdPattern.test(input.userId)
       || !validModules(input.modules)) {
     return reply({ error: "Kiểm tra tài khoản và các module đã chọn." }, 400);
   }
@@ -113,4 +114,28 @@ export async function PATCH(request) {
   if (error) return reply({ error: "Chưa lưu được quyền module." }, 503);
   if (!data) return reply({ error: "Tài khoản không tồn tại hoặc là Chủ/Admin." }, 404);
   return reply(data);
+}
+
+export async function DELETE(request) {
+  if (!sameOrigin(request)) return reply({ error: "Yêu cầu không hợp lệ." }, 403);
+  const access = await authorizedClient(request);
+  if (access.error) return access.error;
+  const input = await request.json().catch(() => null);
+  if (typeof input?.userId !== "string" || !userIdPattern.test(input.userId)) {
+    return reply({ error: "Tài khoản không hợp lệ." }, 400);
+  }
+
+  const { client } = access;
+  const account = await client.from("nexa_staff").select("role")
+    .eq("user_id", input.userId).maybeSingle();
+  if (account.error) return reply({ error: "Chưa kiểm tra được tài khoản." }, 503);
+  if (!account.data) return reply({ user_id: input.userId });
+  if (account.data.role === "owner") {
+    return reply({ error: "Không thể xóa tài khoản Chủ/Admin tại đây." }, 403);
+  }
+  const deletion = await client.auth.admin.deleteUser(input.userId);
+  if (deletion.error && deletion.error.code !== "user_not_found") {
+    return reply({ error: "Chưa xóa được tài khoản. Hãy thử lại." }, 503);
+  }
+  return reply({ user_id: input.userId });
 }
