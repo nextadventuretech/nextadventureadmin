@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient } from "@supabase/supabase-js";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AccountManager from "../admin/accounts/account-manager";
 import { accountModules, modules } from "./roles";
 
@@ -11,6 +11,15 @@ const normalizePhone = (value) => value.trim().replace(/[\s().-]/g, "");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const priceFormatter = new Intl.NumberFormat("vi-VN", { useGrouping: true });
 const phonePattern = /^\+?[0-9]{8,15}$/;
+const sessionStorageKey = "nexa-auth-session";
+
+function ownerSession(intent, token) {
+  return fetch("/api/admin/session", {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: new URLSearchParams({ intent }),
+  });
+}
 
 const sidebarIcons = {
   customer_service: "M3 4h2l2.5 11h11l2-8H6 M9 20h.01 M17 20h.01",
@@ -33,7 +42,7 @@ function SidebarIcon({ name }) {
 
 export default function StaffWorkspace({ url, publishableKey, demo }) {
   const client = useMemo(() => url && createClient(url, publishableKey, {
-    auth: { persistSession: false, detectSessionInUrl: false },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: sessionStorageKey },
   }), [url, publishableKey]);
   const [profile, setProfile] = useState(null);
   const [ownerWorkspaceOpen, setOwnerWorkspaceOpen] = useState(false);
@@ -44,11 +53,13 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [tour, setTour] = useState("");
   const [departureDate, setDepartureDate] = useState("");
   const [busy, setBusy] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(Boolean(client));
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [selection, setSelection] = useState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pendingOrder = useRef(null);
+  const ownerActive = useRef(false);
   const activeModule = selection?.moduleId;
   const activePage = selection?.page;
   const module = modules[activeModule];
@@ -143,38 +154,81 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         return;
       }
       form.reset();
-      const { data: membership, error: membershipError } = await client.from("nexa_staff")
-        .select("role, modules").eq("user_id", data.user.id).maybeSingle();
-      const granted = membership ? accountModules(membership) : [];
-      if (membershipError || !granted.length) {
-        await client.auth.signOut({ scope: "local" });
-        setError(membershipError ? "Không kiểm tra được quyền nhân viên. Hãy thử lại." : "Tài khoản chưa được cấp quyền nhân viên.");
-        return;
-      }
-      const viewer = { id: data.user.id, email: data.user.email, role: membership.role, modules: granted };
-      if (viewer.role === "owner") {
-        const response = await fetch("/api/admin/session", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${data.session.access_token}` },
-          body: new URLSearchParams({ intent: "workspace" }),
-        });
-        if (!response.ok) {
-          await client.auth.signOut({ scope: "local" });
-          setError("Chưa mở được workspace quản trị. Hãy thử đăng nhập lại.");
-          return;
-        }
-        setOwnerWorkspaceOpen(true);
-        return;
-      }
-      setProfile(viewer);
-      setSelection({ moduleId: granted[0], page: "orders" });
-      await refreshOrders(viewer, granted[0]);
+      await openSession(data.session);
     } catch {
       setError("Không tải được dữ liệu. Hãy thử lại.");
     } finally {
       setBusy(false);
     }
   }
+
+  async function openSession(session) {
+    const user = session.user;
+    const { data: membership, error: membershipError } = await client.from("nexa_staff")
+      .select("role, modules").eq("user_id", user.id).maybeSingle();
+    const granted = membership ? accountModules(membership) : [];
+    if (membershipError || !granted.length) {
+      if (!membershipError) await client.auth.signOut({ scope: "local" });
+      setError(membershipError ? "Không kiểm tra được quyền nhân viên. Hãy thử lại." : "Tài khoản chưa được cấp quyền nhân viên.");
+      return;
+    }
+    const viewer = { id: user.id, email: user.email, role: membership.role, modules: granted };
+    if (viewer.role === "owner") {
+      const response = await ownerSession("workspace", session.access_token);
+      if (!response.ok) {
+        setError("Chưa mở được workspace quản trị. Hãy tải lại trang để thử lại.");
+        return;
+      }
+      ownerActive.current = true;
+      setOwnerWorkspaceOpen(true);
+      return;
+    }
+    setProfile(viewer);
+    setSelection({ moduleId: granted[0], page: "orders" });
+    await refreshOrders(viewer, granted[0]);
+  }
+
+  useEffect(() => {
+    if (!client) return;
+    let active = true;
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      if (event === "TOKEN_REFRESHED" && ownerActive.current && session) {
+        void ownerSession("workspace", session.access_token).catch(() => {});
+      }
+      if (event === "SIGNED_OUT") {
+        ownerActive.current = false;
+        setOwnerWorkspaceOpen(false);
+        setProfile(null);
+        void ownerSession("close-workspace").catch(() => {});
+      }
+    });
+
+    async function restore() {
+      try {
+        if (new URLSearchParams(window.location.search).has("signedOut")) {
+          const { error: failure } = await client.auth.signOut({ scope: "local" });
+          if (failure) {
+            window.localStorage.removeItem(sessionStorageKey);
+            window.location.replace("/admin");
+            return;
+          }
+          window.history.replaceState(null, "", "/admin");
+          return;
+        }
+        const { data } = await client.auth.getSession();
+        if (data.session && active) await openSession(data.session);
+      } catch {
+        if (active) setError("Chưa khôi phục được phiên. Hãy tải lại trang để thử lại.");
+      } finally {
+        if (active) setRestoringSession(false);
+      }
+    }
+    void restore();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [client]);
 
   async function logout() {
     setBusy(true);
@@ -279,10 +333,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         {error && <p className="staff-error" role="alert">{error}</p>}
         <form className="staff-card staff-login" onSubmit={login}>
           {!client && <p>Trang nhân viên đang chờ cấu hình Supabase.</p>}
-          <fieldset disabled={busy || !client}>
+          <fieldset disabled={busy || restoringSession || !client}>
             <label>Email<input name="email" type="email" autoComplete="username" required /></label>
             <label>Mật khẩu<input name="password" type="password" autoComplete="current-password" required /></label>
-            <button className="staff-primary">{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
+            <button className="staff-primary">{restoringSession ? "Đang kiểm tra phiên…" : busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
           </fieldset>
         </form>
       </main>

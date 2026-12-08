@@ -35,7 +35,7 @@ export async function POST(request) {
     return response;
   }
   if (fields?.get("intent") === "logout") {
-    const response = redirectTo("/admin");
+    const response = redirectTo("/admin?signedOut=1");
     response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
