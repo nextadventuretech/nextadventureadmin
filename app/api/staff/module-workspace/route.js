@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
 import { permitsWorkspaceModule, scopedModules } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
+import { orderChange, validOrderChange } from "../../../order-change-db";
 
 async function session(request) {
   const scope = request.nextUrl.searchParams.get("module");
@@ -23,6 +24,11 @@ export async function GET(request) {
   const access = await session(request);
   if (access instanceof Response) return access;
   const { scope, policy, client } = access;
+  const orderKey = request.nextUrl.searchParams.get("orderChanges");
+  if (orderKey !== null) {
+    if (!["accounting", "customers"].includes(scope)) return reply({ error: "Module không có quyền xem hoàn tiền." }, 403);
+    return orderChange(request, client, orderKey);
+  }
   if (request.nextUrl.searchParams.get("roster") === "1" && scope !== "settings") {
     const bookings = [];
     for (let offset = 0; ; offset += 500) {
@@ -56,6 +62,20 @@ export async function GET(request) {
     staffOrders: scope === "settings" ? [] : data.staffOrders,
     permissions: { owner: false, pages: policy.pages },
   });
+}
+
+export async function PATCH(request) {
+  const origin = URL.parse(request.headers.get("origin") ?? "");
+  if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
+    || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
+  const access = await session(request);
+  if (access instanceof Response) return access;
+  if (!["accounting", "customers"].includes(access.scope)) return reply({ error: "Module không có quyền hoàn tiền." }, 403);
+  const input = await request.json().catch(() => null);
+  if (input?.action !== "save_change" || input.change !== "refund" || !validOrderChange(input)) {
+    return reply({ error: "Thông tin hoàn tiền không hợp lệ." }, 400);
+  }
+  return orderChange(request, access.client, input.orderId, input);
 }
 
 export async function PUT(request) {

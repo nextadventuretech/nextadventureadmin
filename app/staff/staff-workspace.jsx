@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AccountManager from "../admin/accounts/account-manager";
 import { accountModules, modules } from "./roles";
+import OrderChanges from "./order-changes";
 
 const emptyGuest = { name: "", phone: "", service: "one" };
 const tourServices = [["base", "Chân núi"], ["one", "Một chiều"], ["round", "Hai chiều"]];
@@ -49,6 +50,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [orders, setOrders] = useState([]);
   const [orderEdit, setOrderEdit] = useState(null);
   const [orderActions, setOrderActions] = useState(null);
+  const [orderChanges, setOrderChanges] = useState(null);
   const pendingPayment = useRef(null);
   const [guests, setGuests] = useState([emptyGuest]);
   const [tourPrices, setTourPrices] = useState([]);
@@ -131,6 +133,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setNotice("");
     setOrderEdit(null);
     setOrderActions(null);
+    setOrderChanges(null);
     if (page === "workspace") {
       setBusy(true);
       try {
@@ -171,6 +174,23 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     const { data, error: failure } = await client.rpc("nexa_read_order_actions", { p_order_id: id });
     if (failure || !data) setError("Chưa mở được thao tác của đơn.");
     else setOrderActions({ ...data, id });
+  }
+
+  async function openOrderChanges(id) {
+    const { data, error: failure } = await client.rpc("nexa_order_changes", { p_order: id });
+    if (failure || !data) setError("Chưa tải được lịch sử đơn.");
+    else setOrderChanges(data);
+  }
+
+  async function saveOrderChange(action, fields) {
+    const { data, error: failure } = await client.rpc("nexa_save_order_change", {
+      p_order: orderChanges.id, p_version: orderChanges.version, p_action: action, p_input: fields,
+    });
+    if (failure) throw new Error(failure.code === "42501" ? "Bạn chưa được cấp quyền cho thao tác này."
+      : failure.code === "40001" ? "Đơn vừa thay đổi. Hãy mở lại chi tiết."
+      : "Chưa lưu được. Kiểm tra bảng giá, khoản đã thu hoặc hồ sơ cần đối soát.");
+    setOrderChanges(data);
+    await refreshOrders(activeModule).catch(() => setError("Đã lưu đơn. Chưa tải lại được danh sách."));
   }
 
   async function runOrderAction(event, action) {
@@ -770,6 +790,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                       ? <span>Đơn đã hủy</span>
                       : <span>{order.guest_count ?? order.nexa_bookings.filter((guest) => guest.status === "confirmed").length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + (guest.status === "confirmed" ? Number(guest.price_vnd) : 0), 0))}</span>}
                     <small>{order.legacy_code ?? order.id}</small>
+                    <button type="button" onClick={() => openOrderChanges(order.id)}>Thay đổi và lịch sử</button>
+                    {orderChanges?.id === order.id && <OrderChanges key={orderChanges.id}
+                      context={orderChanges} submit={saveOrderChange} />}
                     {order.source && <span>Nguồn khách {order.source}</span>}
                     {activeModule !== "accounting" && <button type="button" onClick={() => showGuestProgress(order.id)}>Tình trạng hồ sơ</button>}
                     {guestProgress?.id === order.id && <span role="status">

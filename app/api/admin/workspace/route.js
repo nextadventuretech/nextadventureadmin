@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
 import { workspaceModules } from "../../../staff/roles";
+import { orderChange, validOrderChange } from "../../../order-change-db";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -39,6 +40,8 @@ export async function GET(request) {
   }
   const editOrder = request.nextUrl.searchParams.get("editOrder");
   if (editOrder !== null) return orderContact(request, client, editOrder);
+  const orderChanges = request.nextUrl.searchParams.get("orderChanges");
+  if (orderChanges !== null) return orderChange(request, client, orderChanges);
   const orderId = request.nextUrl.searchParams.get("orderId");
   if (orderId !== null) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(orderId)) {
@@ -135,6 +138,12 @@ export async function PATCH(request) {
   const client = await storage(request);
   if (client instanceof Response) return client;
   const input = await request.json().catch(() => null);
+  if (input?.action === "save_change") {
+    if (!validOrderChange(input)) {
+      return reply({ error: "Thông tin thay đổi không hợp lệ." }, 400);
+    }
+    return orderChange(request, client, input.orderId, input);
+  }
   if (input?.action === "payment") {
     const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
     if (![input.orderId, input.booking, input.receipt].every((value) => typeof value === "string" && uuid.test(value))

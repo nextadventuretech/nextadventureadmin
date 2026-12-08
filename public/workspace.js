@@ -472,6 +472,8 @@ function render() {
     m.insertAdjacentHTML("beforeend", renderOrderList());
     const detail = m.querySelector("[data-staff-order]");
     if (detail) void loadStaffOrderDetail(detail);
+    const changePanel = m.querySelector("[data-order-changes]");
+    if (changePanel) void loadOrderHistory(changePanel);
   }
   if (page === "Khách hàng")
     ((m.innerHTML += `<div class="panel"><input id="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"><div id="results"></div></div>`),
@@ -535,7 +537,7 @@ function renderOrderList() {
         ${order.cancelled ? "" : `<button type="button" class="alt" data-guest-form-order="${esc(order.id)}" aria-haspopup="dialog">Form khách hàng</button>`}
         <div data-staff-order-detail aria-live="polite"></div>
       </div>`}
-      </section>`;
+      <section class="order-details" data-order-changes="${esc(selectedOrderId)}"></section></section>`;
   }
   return `<section class="panel order-list">
     <div class="order-list-toolbar">
@@ -549,6 +551,87 @@ function renderOrderList() {
       <tbody id="order-list-rows">${orderListRows()}</tbody>
     </table></div>
   </section>`;
+}
+
+const orderChangeLabels = { itinerary: "Đổi ngày / gói", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+
+async function loadOrderHistory(panel) {
+  panel.textContent = "Đang tải lịch sử đơn…";
+  try {
+    const response = await workspaceFetch("/api/admin/workspace?orderChanges=" + encodeURIComponent(panel.dataset.orderChanges));
+    const context = await response.json();
+    if (!response.ok) throw new Error(context.error);
+    renderOrderHistory(panel, context);
+  } catch (error) {
+    panel.textContent = error.message || "Chưa tải được lịch sử đơn.";
+  }
+}
+
+function renderOrderHistory(panel, context, message = "") {
+  const activeGuests = context.guests.filter((guest) => guest.active);
+  const guestOptions = activeGuests.map((guest) => `<option value="${esc(guest.id)}">${esc(guest.name)} · ${esc(serviceLabel(guest.service))}</option>`).join("");
+  const time = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
+  panel.innerHTML = `<h3>Lịch sử thay đổi</h3>
+    <p data-change-status role="status">${esc(message)}</p>
+    ${context.history.length ? `<ul>${context.history.map((entry) => `<li>
+      <strong>${esc(entry.actor_name || entry.actor_email || "Tài khoản cũ")}</strong> · ${esc(orderChangeLabels[entry.action] ?? entry.action)} · ${time.format(new Date(entry.at))}
+      ${entry.changes.date ? `<div>Ngày ${esc(entry.changes.date.join(" → "))}</div>` : ""}
+      ${entry.changes.guests?.map((item) => `<div>${esc(context.guests.find((g) => g.id === item.booking)?.name ?? item.booking)}:
+        ${esc(item.service.map(serviceLabel).join(" → "))} · ${item.price.map(money).join(" → ")}</div>`).join("") ?? ""}
+      ${entry.changes.amount != null ? `<div>${esc(entry.changes.credit)} · ${money(entry.changes.amount)} · ${esc(entry.changes.note)}</div>` : ""}
+    </li>`).join("")}</ul>` : "<p>Chưa có thay đổi được ghi nhận.</p>"}
+    ${!workspaceScope && context.canChange && activeGuests.length ? `<details><summary>Đổi ngày hoặc gói</summary>
+      <form data-save-order-change="itinerary"><label>Ngày khởi hành<input type="date" name="date" value="${esc(context.date)}" required></label>
+      <label>Khách đổi gói<select name="booking"><option value="">Giữ gói hiện tại</option>${guestOptions}</select></label>
+      <label>Gói mới<select name="service"><option value="">Chọn nếu đổi gói</option>
+        ${context.services.map((service) => `<option value="${esc(service)}">${esc(serviceLabel(service))}</option>`).join("")}</select></label>
+      <button type="submit">Lưu</button></form></details>
+      <details><summary>Bảo lưu</summary><form data-save-order-change="reserve">
+      <label>Khách bảo lưu<select name="booking" required><option value="">Chọn khách</option>${guestOptions}</select></label>
+      <label>Hạn bảo lưu<input type="date" name="expiry"></label>
+      <label>Lý do<input name="note" required maxlength="500"></label><button type="submit">Lưu</button></form></details>` : ""}
+    ${context.canRefund && context.credits.some((credit) => credit.balance > 0) ? `<details><summary>Ghi nhận hoàn tiền</summary>
+      <form data-save-order-change="refund"><label>Khoản bảo lưu<select name="credit" required><option value="">Chọn khoản bảo lưu</option>
+        ${context.credits.filter((credit) => credit.balance > 0).map((credit) => `<option value="${esc(credit.id)}">${esc(credit.id)} · ${esc(credit.name)} · ${money(credit.balance)}</option>`).join("")}</select></label>
+      <label>Số tiền đã hoàn<input name="amount" data-money inputmode="numeric" required></label>
+      <label>Mã giao dịch hoặc lý do<input name="note" required maxlength="500"></label>
+      <button type="submit">Lưu</button></form></details>` : ""}`;
+  for (const form of panel.querySelectorAll("[data-save-order-change]")) form.onsubmit = async (event) => {
+    event.preventDefault();
+    const status = panel.querySelector("[data-change-status]");
+    if (pendingWorkspace || savingWorkspace) {
+      status.textContent = "Chờ thao tác đang lưu hoàn tất.";
+      return;
+    }
+    const fields = Object.fromEntries(new FormData(form));
+    if (fields.amount !== undefined) {
+      const amount = parseMoney(fields.amount);
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        status.textContent = "Nhập số tiền hoàn hợp lệ.";
+        return;
+      }
+      fields.amount = String(amount);
+    }
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const response = await workspaceFetch("/api/admin/workspace", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_change", orderId: context.code, version: context.version,
+          change: form.dataset.saveOrderChange, fields }),
+      });
+      const updated = await response.json();
+      if (!response.ok) throw new Error(updated.error);
+      await loadWorkspace();
+      const current = $("main").querySelector("[data-order-changes]");
+      if (current?.dataset.orderChanges === context.code) renderOrderHistory(current, updated, "Đã lưu trên Supabase.");
+      workspaceStatus("Đã lưu thay đổi trên Supabase.");
+    } catch (error) {
+      status.textContent = error.message || "Chưa lưu được thay đổi.";
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 async function cancelSharedOrder(button) {
@@ -670,7 +753,10 @@ function bookingPaid(orderId, bookingId) {
 }
 
 function staffOutstanding(order) {
-  const paid = db.payments.reduce((sum, payment) => sum + (payment.order === order.id ? num(payment.amount) : 0), 0);
+  const reserved = new Set(db.credits.filter((credit) => credit.order === order.id).map((credit) => credit.booking));
+  const paid = db.payments.filter((payment) => payment.order === order.id).reduce((sum, payment) =>
+    sum + (payment.allocations ?? []).reduce((total, entry) =>
+      total + (reserved.has(entry.booking) ? 0 : num(entry.amount)), 0), 0);
   return Math.max(0, num(order.total_vnd) - paid);
 }
 
@@ -1267,7 +1353,25 @@ function reserve(o, g) {
     `<h3>Bảo lưu · ${esc(x.name)}</h3><p>Đã thanh toán: ${money(x.paid)}</p><label>Nguyên nhân</label><select id="rt"><option value="010">010 · Khách hàng · 3 tháng</option><option value="020">020 · Công ty · Vĩnh viễn</option><option value="030">030 · Bất khả kháng · 12 tháng</option><option value="040">040 · Đặc biệt</option></select><label>Hạn riêng (chỉ loại 040, bỏ trống = vĩnh viễn)</label><input type="date" id="re"><label>Số tiền bảo lưu được duyệt</label><input type="text" inputmode="numeric" data-money id="ra" value="${formatMoney(x.paid)}"><label>Lý do / xác nhận điều kiện</label><textarea id="rn"></textarea><p><button onclick="confirmReserve('${o}','${g}')">Xác nhận</button> <button class="alt" onclick="$('dlg').close()">Đóng</button></p>`;
   $("dlg").showModal();
 }
-function confirmReserve(o, g) {
+async function saveOrderDirect(orderId, change, fields) {
+  if (pendingWorkspace || savingWorkspace) throw new Error("Chờ thao tác đang lưu hoàn tất.");
+  const read = await workspaceFetch("/api/admin/workspace?orderChanges=" + encodeURIComponent(orderId));
+  const context = await read.json();
+  if (!read.ok) throw new Error(context.error);
+  const response = await workspaceFetch("/api/admin/workspace", {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "save_change", orderId, version: context.version, change, fields }),
+  });
+  if (!response.ok) throw new Error((await response.json()).error);
+  await loadWorkspace();
+  workspaceStatus("Đã lưu thay đổi trên Supabase.");
+}
+
+function creditOrder(credit) {
+  return credit.order ?? db.orders.find((order) => order.guests.some((guest) => guest.id === credit.booking))?.id;
+}
+
+async function confirmReserve(o, g) {
   let x = find(o, g),
     order = db.orders.find((z) => z.id === o),
     t = $("rt").value,
@@ -1289,28 +1393,21 @@ function confirmReserve(o, g) {
       ).getUTCDate(),
     ),
   );
-  db.credits.push({
-    id: id("BL" + t),
-    name: x.name,
-    phone: x.phone,
-    booking: g,
-    amount: a,
-    used: 0,
-    closed: 0,
-    expiry:
+  try {
+    await saveOrderDirect(o, "reserve", { booking: g, note,
+      expiry:
       t === "020"
-        ? null
+        ? ""
         : t === "040"
-          ? $("re").value || null
+          ? $("re").value
           : d.toISOString().slice(0, 10),
-    note,
-  });
-  x.status = "Bảo lưu";
-  save();
-  $("dlg").close();
-  render();
+    });
+    $("dlg").close();
+  } catch (error) {
+    alert(error.message);
+  }
 }
-function settle(k) {
+async function settle(k) {
   const credit = db.credits.find((item) => item.id === k);
   if (!credit || balance(credit) <= 0) return;
   const method = prompt("Nhập HOAN hoặc TATTOAN theo thỏa thuận với khách.");
@@ -1319,6 +1416,11 @@ function settle(k) {
   if (!note) return;
 
   const amount = balance(credit);
+  if (method === "HOAN" && creditOrder(credit)) {
+    try { await saveOrderDirect(creditOrder(credit), "refund", { credit: k, amount: String(amount), note }); }
+    catch (error) { alert(error.message); }
+    return;
+  }
   const date = new Date().toISOString();
   credit.resolution = { method, note, amount, date };
   credit.closed += amount;
@@ -2571,6 +2673,11 @@ async function refundCredit(k) {
   if (!Number.isSafeInteger(n) || n <= 0 || n > balance(c)) return;
   const note = prompt("Mã giao dịch và lý do");
   if (!Number.isSafeInteger(n) || n <= 0 || n > balance(c) || !note) return;
+  if (creditOrder(c)) {
+    try { await saveOrderDirect(creditOrder(c), "refund", { credit: k, amount: String(n), note }); }
+    catch (error) { alert(error.message); }
+    return;
+  }
   c.closed += n;
   db.refunds.push({
     id: id("RF-"),
