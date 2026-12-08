@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
 import { workspaceModules } from "../../../staff/roles";
-import { orderChange, validOrderChange } from "../../../order-change-db";
+import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -138,6 +138,10 @@ export async function PATCH(request) {
   const client = await storage(request);
   if (client instanceof Response) return client;
   const input = await request.json().catch(() => null);
+  if (input?.action === "save_detail") {
+    if (!validOrderDetail(input)) return reply({ error: "Thông tin đơn không hợp lệ." }, 400);
+    return orderChange(request, client, input.orderId, input);
+  }
   if (input?.action === "save_change") {
     if (!validOrderChange(input)) {
       return reply({ error: "Thông tin thay đổi không hợp lệ." }, 400);

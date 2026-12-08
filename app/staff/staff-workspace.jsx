@@ -51,6 +51,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [orderEdit, setOrderEdit] = useState(null);
   const [orderActions, setOrderActions] = useState(null);
   const [orderChanges, setOrderChanges] = useState(null);
+  const [detailContacts, setDetailContacts] = useState(null);
   const pendingPayment = useRef(null);
   const [guests, setGuests] = useState([emptyGuest]);
   const [tourPrices, setTourPrices] = useState([]);
@@ -177,9 +178,32 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   }
 
   async function openOrderChanges(id) {
-    const { data, error: failure } = await client.rpc("nexa_order_changes", { p_order: id });
-    if (failure || !data) setError("Chưa tải được lịch sử đơn.");
-    else setOrderChanges(data);
+    setError("");
+    try {
+      const [change, contacts] = await Promise.all([
+        client.rpc("nexa_order_changes", { p_order: id }),
+        activeModule === "customer_service" ? client.rpc("nexa_order_detail_contacts", { p_order: id }) : null,
+        activeModule === "customer_service" ? refreshTourPrices() : null,
+      ]);
+      if (change.error || !change.data) throw new Error();
+      setDetailContacts(contacts?.data ? { id, ...contacts.data } : null);
+      setOrderChanges(change.data);
+    } catch {
+      setError("Chưa tải được chi tiết và lịch sử đơn.");
+    }
+  }
+
+  async function saveOrderDetail(contact, itinerary) {
+    const { data, error: failure } = await client.rpc("nexa_save_order_detail", {
+      p_order: orderChanges.id, p_version: orderChanges.version, p_contact: contact, p_itinerary: itinerary,
+    });
+    if (failure) throw new Error(failure.code === "40001" ? "Đơn vừa thay đổi. Hãy mở lại chi tiết."
+      : "Chưa lưu được. Kiểm tra thông tin khách, bảng giá hoặc khoản đã thu.");
+    const { data: contacts } = await client.rpc("nexa_order_detail_contacts", { p_order: data.id });
+    setDetailContacts(contacts ? { id: data.id, ...contacts } : null);
+    setOrderChanges(data);
+    setNotice("Đã lưu thay đổi trên Supabase.");
+    await refreshOrders(activeModule).catch(() => setError("Đã lưu đơn. Chưa tải lại được danh sách."));
   }
 
   async function saveOrderChange(action, fields) {
@@ -287,7 +311,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   async function openOrderEdit(id) {
     setError("");
     setNotice("");
-    const { data, error: failure } = await client.rpc("nexa_order_edit_details", { p_order_id: id });
+    const [{ data, error: failure }, sharedCatalog] = await Promise.all([
+      client.rpc("nexa_order_edit_details", { p_order_id: id }),
+      sharedData("catalog").catch(() => null),
+    ]);
+    if (sharedCatalog) setCatalog(sharedCatalog);
     if (failure || !data) setError("Chưa mở được thông tin sửa đơn.");
     else setOrderEdit({ ...data, id });
   }
@@ -696,8 +724,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                 </select></label>
                 <label>Ngày khởi hành<input name="date" type="date" value={departureDate}
                   onChange={(event) => setDepartureDate(event.target.value)} required /></label>
-                <label>Nguồn khách<input name="source" maxLength={120} list="shared-sources" /></label>
-                <datalist id="shared-sources">{catalog.sources.map((source) => <option key={source} value={source} />)}</datalist>
+                <label>Nguồn khách<select name="source" defaultValue="">
+                  <option value="">Chọn nguồn khách</option>
+                  {catalog.sources.map((source) => <option key={source}>{source}</option>)}
+                </select></label>
               </div>
               {guests.map((guest, index) => (
                 <fieldset className="staff-guest" key={index}>
@@ -749,7 +779,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                     <button type="submit" disabled={busy}>Ghi nhận thu tiền</button>
                   </form>}
                 <form onSubmit={(event) => runOrderAction(event, "cancel")}>
-                  <button type="submit" disabled={busy}>Hủy đơn</button>
+                  <button type="submit" className="staff-cancel-order" disabled={busy}>Hủy đơn</button>
                 </form>
               </>}
               <button type="button" onClick={() => setOrderActions(null)}>Đóng</button>
@@ -776,7 +806,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                 <legend>Sửa thông tin người đại diện</legend>
                 <label>Tên người đại diện<input name="name" defaultValue={orderEdit.name} required maxLength={120} /></label>
                 <label>Số điện thoại<input type="tel" name="phone" defaultValue={orderEdit.phone} required maxLength={24} /></label>
-                <label>Nguồn khách<input name="source" defaultValue={orderEdit.source ?? ""} maxLength={120} /></label>
+                <label>Nguồn khách<select name="source" defaultValue={orderEdit.source ?? ""}>
+                  <option value="">Chọn nguồn khách</option>
+                  {[...new Set([...catalog.sources, orderEdit.source].filter(Boolean))].map((source) => <option key={source}>{source}</option>)}
+                </select></label>
                 <button type="submit">Lưu thông tin đơn</button>
                 <button type="button" onClick={() => setOrderEdit(null)}>Đóng</button>
               </fieldset>
@@ -792,7 +825,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                     <small>{order.legacy_code ?? order.id}</small>
                     <button type="button" onClick={() => openOrderChanges(order.id)}>Thay đổi và lịch sử</button>
                     {orderChanges?.id === order.id && <OrderChanges key={orderChanges.id}
-                      context={orderChanges} submit={saveOrderChange} />}
+                      context={orderChanges} submit={saveOrderChange}
+                      detail={activeModule === "customer_service" && orderChanges.canChange && detailContacts?.id === order.id
+                        && detailContacts.representative && orderChanges.guests.some((guest) => guest.active)
+                        ? { contacts: detailContacts, prices: tourPrices, retired: retiredServices, sources: catalog.sources, saveDetail: saveOrderDetail } : null} />}
                     {order.source && <span>Nguồn khách {order.source}</span>}
                     {activeModule !== "accounting" && <button type="button" onClick={() => showGuestProgress(order.id)}>Tình trạng hồ sơ</button>}
                     {guestProgress?.id === order.id && <span role="status">
@@ -803,7 +839,8 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                         Phân công chuyến
                       </button>}
                     {activeModule === "customer_service" && <button type="button" onClick={() => openOrderActions(order.id)}>Thao tác đơn hàng</button>}
-                    {(activeModule === "operations" || activeModule === "customer_service") &&
+                    {(activeModule === "operations" || (activeModule === "customer_service" && detailContacts?.id !== order.id
+                      && orderChanges?.id === order.id)) &&
                       <button type="button" onClick={() => openOrderEdit(order.id)}>Sửa thông tin đơn</button>}
                   </li>
                 ))}

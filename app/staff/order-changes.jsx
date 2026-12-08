@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 
-const labels = { itinerary: "Đổi ngày / gói", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+const labels = { itinerary: "Đổi cung / ngày / gói", guest: "Sửa khách tham gia", contact: "Sửa người đại diện", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
 const services = { base: "Chân núi", one: "Một chiều", round: "Hai chiều" };
 const serviceName = (value) => services[value] ?? value?.replace(/^custom:/, "") ?? "—";
 const money = (value) => new Intl.NumberFormat("vi-VN").format(value) + " đ";
 const time = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 
-export default function OrderChanges({ context, submit }) {
-  const [action, setAction] = useState(context.canChange ? "itinerary" : context.canRefund ? "refund" : "");
+export default function OrderChanges({ context, submit, detail }) {
+  const [action, setAction] = useState(context.canChange && !detail ? "itinerary" : context.canRefund ? "refund" : "");
+  const [reservationGuest, setReservationGuest] = useState("");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   async function save(event) {
@@ -26,6 +27,10 @@ export default function OrderChanges({ context, submit }) {
     setSaving(true);
     try {
       await submit(action, fields);
+      if (detail && action === "reserve") {
+        setAction(context.canRefund ? "refund" : "");
+        setReservationGuest("");
+      }
       setStatus("Đã lưu trên Supabase.");
     } catch (error) {
       setStatus(error.message);
@@ -34,11 +39,14 @@ export default function OrderChanges({ context, submit }) {
     }
   }
   return <section className="staff-card">
+    {detail && <OrderDetailEditor key={context.version} context={context} {...detail}
+      reserveGuest={(id) => { setReservationGuest(id); setAction("reserve"); }} />}
     {action && <form onSubmit={save}>
       <fieldset disabled={saving}>
         <legend>Thay đổi đơn</legend>
         <label>Thao tác<select value={action} onChange={(event) => setAction(event.target.value)}>
-          {context.canChange && <><option value="itinerary">{labels.itinerary}</option><option value="reserve">{labels.reserve}</option></>}
+          {context.canChange && <>{!detail && <option value="itinerary">{labels.itinerary}</option>}
+            {(!detail || reservationGuest) && <option value="reserve">{labels.reserve}</option>}</>}
           {context.canRefund && <option value="refund">{labels.refund}</option>}
         </select></label>
         {action === "itinerary" && <>
@@ -51,7 +59,7 @@ export default function OrderChanges({ context, submit }) {
           </select></label>
         </>}
         {action === "reserve" && <>
-          <label>Khách bảo lưu<select name="booking" required><option value="">Chọn khách</option>
+          <label>Khách bảo lưu<select name="booking" key={reservationGuest} defaultValue={reservationGuest} required><option value="">Chọn khách</option>
             {context.guests.filter((g) => g.active).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select></label>
           <label>Hạn bảo lưu<input name="expiry" type="date" /></label>
@@ -74,6 +82,8 @@ export default function OrderChanges({ context, submit }) {
       <strong>{entry.actor_name || entry.actor_email || "Tài khoản cũ"} · {labels[entry.action] ?? entry.action}</strong>
       <time dateTime={entry.at}>{time.format(new Date(entry.at))}</time>
       {entry.changes.date && <span>Ngày {entry.changes.date.join(" → ")}</span>}
+      {entry.changes.tour && <span>Cung {entry.changes.tour.join(" → ")}</span>}
+      {entry.changes.guestContacts?.map((guest) => <span key={guest.booking}>Thông tin khách · {guest.name}</span>)}
       {entry.changes.guests?.map((guest) => <span key={guest.booking}>
         {context.guests.find((item) => item.id === guest.booking)?.name ?? guest.booking}: {guest.service.map(serviceName).join(" → ")} · {guest.price.map(money).join(" → ")}
       </span>)}
@@ -81,4 +91,95 @@ export default function OrderChanges({ context, submit }) {
       {entry.changes.note && <small>{entry.changes.note}</small>}
     </li>)}</ul> : <p>Chưa có thay đổi được ghi nhận.</p>}
   </section>;
+}
+
+function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDetail, reserveGuest }) {
+  const [tour, setTour] = useState(context.tour);
+  const [date, setDate] = useState(context.date);
+  const [guests, setGuests] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState("");
+  const representative = contacts.representative;
+  const rate = prices.find((entry) => entry.tour === tour && entry.effective_from <= date);
+  const available = rate ? [...Object.keys(services), ...Object.keys(rate.extra ?? {})]
+    .filter((key) => !retired.some((item) => item.tour === tour && item.service === key)) : [];
+  const activeGuests = context.guests.filter((guest) => guest.active);
+  const originalGuest = (guest) => ({ name: guest.name, phone: contacts.phones?.[guest.id] ?? "", service: guest.service });
+
+  function confirmGuest(event) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    fields.name = fields.name.trim();
+    if (!fields.name) return;
+    setGuests({ ...guests, [editing.id]: fields });
+    setEditing(null);
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    const contact = ["name", "phone", "source"].some((key) => fields[key] !== (representative[key] ?? "")) ? fields : {};
+    const guestContacts = {};
+    const newServices = {};
+    for (const guest of activeGuests) {
+      const draft = guests[guest.id];
+      if (!draft) continue;
+      const original = originalGuest(guest);
+      if (draft.name !== original.name || draft.phone !== original.phone) guestContacts[guest.id] = { name: draft.name, phone: draft.phone };
+      if (draft.service !== original.service) newServices[guest.id] = draft.service;
+    }
+    if (Object.keys(guestContacts).length) contact.guests = guestContacts;
+    const itinerary = tour !== context.tour || date !== context.date || Object.keys(newServices).length
+      ? { tour, date, services: newServices } : null;
+    if (!itinerary && !Object.keys(contact).length) return;
+    setSaving(true);
+    try {
+      await saveDetail(Object.keys(contact).length ? contact : null, itinerary);
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <>
+    <form onSubmit={save}>
+      <fieldset disabled={saving || Boolean(editing)}>
+        <legend>Chi tiết đơn</legend>
+        <div className="staff-detail-save"><button type="submit">Lưu</button></div>
+        <label>Tên người đại diện<input name="name" defaultValue={representative.name ?? ""} maxLength={120} /></label>
+        <label>Số điện thoại<input name="phone" type="tel" defaultValue={representative.phone ?? ""} maxLength={24} /></label>
+        <label>Nguồn khách<select name="source" defaultValue={representative.source ?? ""}>
+          <option value="">Chọn nguồn khách</option>
+          {[...new Set([...sources, representative.source].filter(Boolean))].map((source) => <option key={source}>{source}</option>)}
+        </select></label>
+        <label>Cung đường<select value={tour} onChange={(event) => setTour(event.target.value)}>
+          {[...new Set([context.tour, ...prices.map((price) => price.tour)])].map((name) => <option key={name}>{name}</option>)}
+        </select></label>
+        <label>Ngày khởi hành<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+        <h3>Khách tham gia</h3>
+        {context.guests.map((guest) => {
+          const row = guests[guest.id] ?? originalGuest(guest);
+          return <p className="staff-guest-row" key={guest.id}>{row.name} · {serviceName(row.service)}
+            {guest.active && <><button type="button" onClick={() => reserveGuest(guest.id)}>Bảo lưu</button>
+              <button type="button" aria-label={`Sửa khách ${guest.name}`} onClick={() => setEditing(guest)}>✎</button></>}
+          </p>;
+        })}
+      </fieldset>
+    </form>
+    {editing && <dialog ref={(node) => { if (node && !node.open) node.showModal(); }}
+      className="staff-guest-dialog" aria-label="Sửa khách tham gia" onClose={() => setEditing(null)}>
+      <form onSubmit={confirmGuest}>
+        <h3>Sửa khách tham gia</h3>
+        <label>Họ tên<input name="name" defaultValue={(guests[editing.id] ?? originalGuest(editing)).name} required maxLength={120} /></label>
+        <label>Số điện thoại<input name="phone" type="tel" defaultValue={(guests[editing.id] ?? originalGuest(editing)).phone} maxLength={24} /></label>
+        <label>Gói dịch vụ<select name="service" defaultValue={(guests[editing.id] ?? originalGuest(editing)).service}>
+          {[...new Set([editing.service, guests[editing.id]?.service, ...available].filter(Boolean))].map((key) => <option key={key} value={key}>{serviceName(key)}</option>)}
+        </select></label>
+        <button type="submit">Xác nhận</button> <button type="button" onClick={() => setEditing(null)}>Đóng</button>
+      </form>
+    </dialog>}
+    {status && <p role="status">{status}</p>}
+  </>;
 }

@@ -83,6 +83,12 @@
   cursor: pointer;
 }
 .staff button.staff-primary { background: var(--accent); color: white; border-color: var(--accent); }
+.staff button.staff-cancel-order { background: #b42328; border-color: #b42328; color: white; }
+.staff-detail-save { display: flex; justify-content: flex-end; }
+.staff-guest-row { display: flex; align-items: center; gap: .5rem; }
+.staff-guest-dialog { width: min(25rem, calc(100% - 2rem)); border: 1px solid #afc2b6; border-radius: .75rem; }
+.staff-guest-dialog form { display: grid; gap: .75rem; }
+.staff-guest-dialog::backdrop { background: #14251e66; }
 .staff button:disabled, .staff fieldset:disabled input { opacity: .65; cursor: default; }
 .staff :focus-visible { outline: 3px solid #267c67; outline-offset: 2px; }
 .staff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; }
