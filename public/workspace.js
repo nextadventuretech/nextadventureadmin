@@ -585,8 +585,9 @@ function renderOrderHistory(panel, context, message = "") {
       <label>Khách đổi gói<select name="booking"><option value="">Giữ gói hiện tại</option>${guestOptions}</select></label>
       <label>Gói mới<select name="service"><option value="">Chọn nếu đổi gói</option>
         ${context.services.map((service) => `<option value="${esc(service)}">${esc(serviceLabel(service))}</option>`).join("")}</select></label>
-      <button type="submit">Lưu</button></form></details>
-      <details><summary>Bảo lưu</summary><form data-save-order-change="reserve">
+      <button type="submit">Lưu</button></form></details>` : ""}
+    ${!workspaceScope && context.canChange && activeGuests.length && !db.orders.some((order) => order.id === context.code)
+      ? `<details><summary>Bảo lưu</summary><form data-save-order-change="reserve">
       <label>Khách bảo lưu<select name="booking" required><option value="">Chọn khách</option>${guestOptions}</select></label>
       <label>Hạn bảo lưu<input type="date" name="expiry"></label>
       <label>Lý do<input name="note" required maxlength="500"></label><button type="submit">Lưu</button></form></details>` : ""}
