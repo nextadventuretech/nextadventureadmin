@@ -83,11 +83,11 @@ export async function GET(request) {
   const receivedByOrder = new Map();
   for (const payment of state.payments ?? []) {
     const activeAmount = (payment.allocations ?? []).reduce((sum, entry) =>
-      sum + (reserved.has(entry.booking) ? 0 : amount(entry.amount)), 0);
+      sum + (reserved.has(entry.booking) ? 0 : (Number(entry.amount) || 0)), 0);
     receivedByOrder.set(payment.order, (receivedByOrder.get(payment.order) ?? 0) + activeAmount);
   }
   return reply({
-    collected: (state.payments ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
+    collected: (state.payments ?? []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
     refunded: (state.refunds ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
     outstanding: confirmed.reduce((sum, guest) => sum + Math.max(0, amount(guest.price) - amount(guest.paid)), 0)
       + data.staffOrders.reduce((sum, order) => sum + Math.max(0, amount(order.total_vnd) - (receivedByOrder.get(order.id) ?? 0)), 0),

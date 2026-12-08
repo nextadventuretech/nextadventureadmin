@@ -575,6 +575,10 @@ dialog:has(.participation-confirmation) {
   color: #15569b;
   padding: 0;
 }
+.daily-revenue-track > span.negative-revenue {
+  background: #b42328;
+}
+
 .nexa-order-head .order-cancel {
   background: #b4232b;
   color: #fff;

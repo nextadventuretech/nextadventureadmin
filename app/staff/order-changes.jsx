@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 
-const labels = { itinerary: "Đổi cung / ngày / gói", guest: "Sửa khách tham gia", contact: "Sửa người đại diện", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+const labels = { itinerary: "Đổi cung / ngày / gói", guest: "Sửa khách tham gia", contact: "Sửa người đại diện", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền", payment_adjustment: "Điều chỉnh số tiền đã trả" };
 const services = { base: "Chân núi", one: "Một chiều", round: "Hai chiều" };
 const serviceName = (value) => services[value] ?? value?.replace(/^custom:/, "") ?? "—";
 const money = (value) => new Intl.NumberFormat("vi-VN").format(value) + " đ";
+const paidNumber = (value) => /^\d+(?:\.\d{3})*$/.test(value) ? Number(value.replaceAll(".", "")) : NaN;
 const time = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 
 export default function OrderChanges({ context, submit, detail }) {
@@ -84,6 +85,7 @@ export default function OrderChanges({ context, submit, detail }) {
       {entry.changes.date && <span>Ngày {entry.changes.date.join(" → ")}</span>}
       {entry.changes.tour && <span>Cung {entry.changes.tour.join(" → ")}</span>}
       {entry.changes.guestContacts?.map((guest) => <span key={guest.booking}>Thông tin khách · {guest.name}</span>)}
+      {entry.changes.payments?.map((guest) => <span key={guest.booking}>{guest.name} · {money(guest.before)} → {money(guest.after)}</span>)}
       {entry.changes.guests?.map((guest) => <span key={guest.booking}>
         {context.guests.find((item) => item.id === guest.booking)?.name ?? guest.booking}: {guest.service.map(serviceName).join(" → ")} · {guest.price.map(money).join(" → ")}
       </span>)}
@@ -105,13 +107,22 @@ function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDe
   const available = rate ? [...Object.keys(services), ...Object.keys(rate.extra ?? {})]
     .filter((key) => !retired.some((item) => item.tour === tour && item.service === key)) : [];
   const activeGuests = context.guests.filter((guest) => guest.active);
-  const originalGuest = (guest) => ({ name: guest.name, phone: contacts.phones?.[guest.id] ?? "", service: guest.service });
+  const originalGuest = (guest) => ({ name: guest.name, phone: contacts.phones?.[guest.id] ?? "", service: guest.service, paid: contacts.paid?.[guest.id] });
 
   function confirmGuest(event) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     fields.name = fields.name.trim();
     if (!fields.name) return;
+    if (fields.paid !== undefined) {
+      fields.paid = paidNumber(fields.paid);
+      if (!Number.isSafeInteger(fields.paid) || fields.paid >= 1e15) {
+        const input = event.currentTarget.elements.paid;
+        input.setCustomValidity("Nhập số tiền đã trả hợp lệ.");
+        input.reportValidity();
+        return;
+      }
+    }
     setGuests({ ...guests, [editing.id]: fields });
     setEditing(null);
   }
@@ -122,20 +133,23 @@ function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDe
     const contact = ["name", "phone", "source"].some((key) => fields[key] !== (representative[key] ?? "")) ? fields : {};
     const guestContacts = {};
     const newServices = {};
+    const paid = {};
     for (const guest of activeGuests) {
       const draft = guests[guest.id];
       if (!draft) continue;
       const original = originalGuest(guest);
       if (draft.name !== original.name || draft.phone !== original.phone) guestContacts[guest.id] = { name: draft.name, phone: draft.phone };
       if (draft.service !== original.service) newServices[guest.id] = draft.service;
+      if (draft.paid !== original.paid) paid[guest.id] = { before: original.paid, amount: draft.paid };
     }
     if (Object.keys(guestContacts).length) contact.guests = guestContacts;
     const itinerary = tour !== context.tour || date !== context.date || Object.keys(newServices).length
       ? { tour, date, services: newServices } : null;
-    if (!itinerary && !Object.keys(contact).length) return;
+    const paidChanges = Object.keys(paid).length ? paid : null;
+    if (!itinerary && !Object.keys(contact).length && !paidChanges) return;
     setSaving(true);
     try {
-      await saveDetail(Object.keys(contact).length ? contact : null, itinerary);
+      await saveDetail(Object.keys(contact).length ? contact : null, itinerary, paidChanges);
     } catch (error) {
       setStatus(error.message);
     } finally {
@@ -162,6 +176,7 @@ function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDe
         {context.guests.map((guest) => {
           const row = guests[guest.id] ?? originalGuest(guest);
           return <p className="staff-guest-row" key={guest.id}>{row.name} · {serviceName(row.service)}
+            {row.paid !== undefined && <span>Đã trả {money(row.paid)}</span>}
             {guest.active && <><button type="button" onClick={() => reserveGuest(guest.id)}>Bảo lưu</button>
               <button type="button" aria-label={`Sửa khách ${guest.name}`} onClick={() => setEditing(guest)}>✎</button></>}
           </p>;
@@ -174,6 +189,13 @@ function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDe
         <h3>Sửa khách tham gia</h3>
         <label>Họ tên<input name="name" defaultValue={(guests[editing.id] ?? originalGuest(editing)).name} required maxLength={120} /></label>
         <label>Số điện thoại<input name="phone" type="tel" defaultValue={(guests[editing.id] ?? originalGuest(editing)).phone} maxLength={24} /></label>
+        {originalGuest(editing).paid !== undefined && <label>Số tiền đã trả<input name="paid" inputMode="numeric" required
+          defaultValue={new Intl.NumberFormat("vi-VN").format((guests[editing.id] ?? originalGuest(editing)).paid)}
+          onChange={(event) => event.target.setCustomValidity("")}
+          onBlur={(event) => {
+            const amount = paidNumber(event.target.value);
+            if (Number.isSafeInteger(amount)) event.target.value = new Intl.NumberFormat("vi-VN").format(amount);
+          }} /></label>}
         <label>Gói dịch vụ<select name="service" defaultValue={(guests[editing.id] ?? originalGuest(editing)).service}>
           {[...new Set([editing.service, guests[editing.id]?.service, ...available].filter(Boolean))].map((key) => <option key={key} value={key}>{serviceName(key)}</option>)}
         </select></label>

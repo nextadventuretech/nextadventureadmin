@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { adminCookie } from "../../../admin-session";
-import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie, workspaceMembership } from "../../../owner-workspace";
 import { permitsWorkspaceModule } from "../../../scoped-workspace";
+import { accountModules } from "../../../staff/roles";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 
@@ -23,6 +24,17 @@ export async function POST(request) {
   const { protocol, hostname } = origin;
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
   const cookieOptions = { httpOnly: true, sameSite: "lax", secure: protocol === "https:" || !loopback, path: "/" };
+  if (fields?.get("intent") === "open-session") {
+    const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+    const membership = await workspaceMembership(token);
+    const modules = membership ? accountModules(membership) : [];
+    if (!modules.length) return new NextResponse(null, { status: 403, headers });
+    const workspace = membership.role === "owner" || ["customers", "settings"].includes(modules[0]);
+    const response = NextResponse.json({ role: membership.role, modules }, { headers });
+    if (workspace) response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
+    else response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
+    return response;
+  }
   if (fields?.get("intent") === "workspace") {
     const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const scope = fields.get("scope");

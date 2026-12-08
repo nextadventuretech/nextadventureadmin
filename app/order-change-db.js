@@ -10,7 +10,10 @@ export function validOrderChange(input) {
 
 export function validOrderDetail(input) {
   return typeof input?.orderId === "string" && Number.isSafeInteger(input.version) && input.version >= 0
-    && (input.contact || input.itinerary)
+    && (input.contact || input.itinerary || input.paid)
+    && (input.paid === undefined || (input.paid && typeof input.paid === "object" && !Array.isArray(input.paid)
+      && Object.values(input.paid).every((entry) => [entry?.before, entry?.amount]
+        .every((value) => Number.isSafeInteger(value) && value >= 0 && value < 1e15))))
     && (input.contact == null || (
       typeof input.contact === "object" && !Array.isArray(input.contact)
       && (input.contact.name === undefined || ["name", "phone", "source"].every((key) => typeof input.contact[key] === "string"))
@@ -24,52 +27,64 @@ export async function orderChange(request, client, orderKey, input) {
   if (!legacy && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(orderKey)) {
     return reply({ error: "Mã đơn không hợp lệ." }, 400);
   }
-  const order = await client.from("nexa_orders").select("id").eq(legacy ? "legacy_code" : "id", orderKey).maybeSingle();
-  if (order.error) return reply({ error: "Chưa kiểm tra được đơn." }, 503);
-  if (!order.data) return reply({ error: "Không tìm thấy đơn." }, 404);
+  let orderId = orderKey;
+  // Saves already check the order under the same lock that protects the write.
+  if (legacy || input?.action !== "save_detail") {
+    const order = await client.from("nexa_orders").select("id").eq(legacy ? "legacy_code" : "id", orderKey).maybeSingle();
+    if (order.error) return reply({ error: "Chưa kiểm tra được đơn." }, 503);
+    if (!order.data) return reply({ error: "Không tìm thấy đơn." }, 404);
+    orderId = order.data.id;
+  }
   const token = request.cookies.get(ownerWorkspaceCookie)?.value;
   const viewer = createClient(process.env.NEXA_SUPABASE_URL, process.env.NEXA_SUPABASE_PUBLISHABLE_KEY, {
     accessToken: async () => token,
   });
   const { data, error } = input?.action === "save_detail"
-    ? await viewer.rpc("nexa_save_order_detail", {
-      p_order: order.data.id, p_version: input.version, p_contact: input.contact ?? null, p_itinerary: input.itinerary ?? null,
+    ? await viewer.rpc(input.paid ? "nexa_save_order_detail_with_payments" : "nexa_save_order_detail", {
+      p_order: orderId, p_version: input.version, p_contact: input.contact ?? null, p_itinerary: input.itinerary ?? null,
+      ...(input.paid && { p_paid: input.paid }),
     })
     : input
     ? await viewer.rpc("nexa_save_order_change", {
-      p_order: order.data.id, p_version: input.version, p_action: input.change, p_input: input.fields,
+      p_order: orderId, p_version: input.version, p_action: input.change, p_input: input.fields,
     })
-    : await viewer.rpc("nexa_order_changes", { p_order: order.data.id });
+    : await viewer.rpc("nexa_order_changes", { p_order: orderId });
   if (error?.code === "40001") return reply({ error: "Đơn vừa thay đổi. Hãy mở lại chi tiết." }, 409);
   if (error?.code === "42501" || (!error && !data)) return reply({ error: "Bạn chưa được cấp quyền cho đơn hoặc thao tác này." }, 403);
   if (error?.code === "P0010") return reply({ error: "Kiểm tra bảng giá, số đã thu, số dư bảo lưu hoặc hồ sơ cần đối soát." }, 409);
   if (error?.code?.startsWith("22")) return reply({ error: "Thông tin thay đổi không hợp lệ." }, 400);
   if (error) return reply({ error: "Chưa xử lý được thay đổi trên Supabase." }, 503);
   if (!input && data.canChange) {
+    const [retiredRows, priceRows] = await Promise.all([
+      catalogRows((from, to) => client.from("nexa_retired_tour_services").select("tour,service")
+        .order("tour").order("service").range(from, to)),
+      catalogRows((from, to) => client.from("nexa_tour_prices").select("tour,effective_from,extra")
+        .order("tour").order("effective_from").range(from, to)),
+    ]);
+    if (!retiredRows || !priceRows) return reply({ error: "Chưa tải được bảng giá và danh sách gói theo cung." }, 503);
     const retired = new Map();
-    for (let offset = 0; ; offset += 500) {
-      const result = await client.from("nexa_retired_tour_services").select("tour,service")
-        .order("tour").order("service").range(offset, offset + 499);
-      if (result.error) return reply({ error: "Chưa tải được danh sách gói đang sử dụng." }, 503);
-      for (const row of result.data) {
-        if (!retired.has(row.tour)) retired.set(row.tour, new Set());
-        retired.get(row.tour).add(row.service);
-      }
-      if (result.data.length < 500) break;
+    for (const row of retiredRows) {
+      if (!retired.has(row.tour)) retired.set(row.tour, new Set());
+      retired.get(row.tour).add(row.service);
     }
     const tours = Object.create(null);
-    for (let offset = 0; ; offset += 500) {
-      const prices = await client.from("nexa_tour_prices").select("tour,effective_from,extra")
-        .order("tour").order("effective_from").range(offset, offset + 499);
-      if (prices.error) return reply({ error: "Chưa tải được bảng giá theo cung." }, 503);
-      for (const row of prices.data) {
-        const keys = ["base", "one", "round", ...Object.keys(row.extra ?? {})]
-          .filter((key) => !retired.get(row.tour)?.has(key));
-        (tours[row.tour] ??= []).push({ from: row.effective_from, services: keys });
-      }
-      if (prices.data.length < 500) break;
+    for (const row of priceRows) {
+      const keys = ["base", "one", "round", ...Object.keys(row.extra ?? {})]
+        .filter((key) => !retired.get(row.tour)?.has(key));
+      (tours[row.tour] ??= []).push({ from: row.effective_from, services: keys });
     }
     return reply({ ...data, tours });
   }
   return reply(data);
+}
+
+async function catalogRows(fetchPage) {
+  const rows = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await fetchPage(offset, offset + pageSize - 1);
+    if (error) return null;
+    rows.push(...data);
+    if (data.length < pageSize) return rows;
+  }
 }

@@ -3,7 +3,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AccountManager from "../admin/accounts/account-manager";
-import { accountModules, modules } from "./roles";
+import { modules } from "./roles";
 import OrderChanges from "./order-changes";
 
 const emptyGuest = { name: "", phone: "", service: "one" };
@@ -13,6 +13,7 @@ const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "
 const priceFormatter = new Intl.NumberFormat("vi-VN", { useGrouping: true });
 const phonePattern = /^\+?[0-9]{8,15}$/;
 const sessionStorageKey = "nexa-auth-session";
+const orderListColumns = "id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd,status)";
 
 function ownerSession(intent, token, scope) {
   return fetch("/api/admin/session", {
@@ -112,7 +113,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   async function refreshOrders(selectedModule) {
     const data = await readCatalog(() => {
       const query = client.from("nexa_orders")
-        .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd,status)")
+        .select(orderListColumns)
         .order("created_at", { ascending: false }).order("id");
       return query;
     });
@@ -125,6 +126,15 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       setFinance(null);
       setFinance(await sharedData("finance"));
     }
+  }
+
+  async function refreshEditedOrder(orderId) {
+    const { data, error: failure } = await client.from("nexa_orders").select(orderListColumns).eq("id", orderId).maybeSingle();
+    if (failure || !data) {
+      setError("Đã lưu đơn. Chưa tải lại được thông tin trong danh sách.");
+      return;
+    }
+    setOrders((current) => current.map((order) => order.id === orderId ? data : order));
   }
 
   async function navigate(moduleId, page) {
@@ -193,17 +203,20 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     }
   }
 
-  async function saveOrderDetail(contact, itinerary) {
-    const { data, error: failure } = await client.rpc("nexa_save_order_detail", {
+  async function saveOrderDetail(contact, itinerary, paid) {
+    const { data, error: failure } = await client.rpc(paid ? "nexa_save_order_detail_with_payments" : "nexa_save_order_detail", {
       p_order: orderChanges.id, p_version: orderChanges.version, p_contact: contact, p_itinerary: itinerary,
+      ...(paid && { p_paid: paid }),
     });
     if (failure) throw new Error(failure.code === "40001" ? "Đơn vừa thay đổi. Hãy mở lại chi tiết."
       : "Chưa lưu được. Kiểm tra thông tin khách, bảng giá hoặc khoản đã thu.");
-    const { data: contacts } = await client.rpc("nexa_order_detail_contacts", { p_order: data.id });
+    setNotice("Đã lưu thay đổi trên Supabase.");
+    const [{ data: contacts }] = await Promise.all([
+      client.rpc("nexa_order_detail_contacts", { p_order: data.id }),
+      refreshEditedOrder(data.id),
+    ]);
     setDetailContacts(contacts ? { id: data.id, ...contacts } : null);
     setOrderChanges(data);
-    setNotice("Đã lưu thay đổi trên Supabase.");
-    await refreshOrders(activeModule).catch(() => setError("Đã lưu đơn. Chưa tải lại được danh sách."));
   }
 
   async function saveOrderChange(action, fields) {
@@ -397,21 +410,14 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function openSession(session) {
     const user = session.user;
-    const { data: membership, error: membershipError } = await client.from("nexa_staff")
-      .select("role, modules").eq("user_id", user.id).maybeSingle();
-    const granted = membership ? accountModules(membership) : [];
-    if (membershipError || !granted.length) {
-      if (!membershipError) await client.auth.signOut({ scope: "local" });
-      setError(membershipError ? "Không kiểm tra được quyền nhân viên. Hãy thử lại." : "Tài khoản chưa được cấp quyền nhân viên.");
+    const response = await ownerSession("open-session", session.access_token);
+    if (!response.ok) {
+      setError(response.status === 403 ? "Tài khoản chưa được cấp quyền nhân viên." : "Không kiểm tra được quyền nhân viên. Hãy thử lại.");
       return;
     }
-    const viewer = { id: user.id, email: user.email, role: membership.role, modules: granted };
+    const { role, modules: granted } = await response.json();
+    const viewer = { id: user.id, email: user.email, role, modules: granted };
     if (viewer.role === "owner") {
-      const response = await ownerSession("workspace", session.access_token);
-      if (!response.ok) {
-        setError("Chưa mở được workspace quản trị. Hãy tải lại trang để thử lại.");
-        return;
-      }
       ownerActive.current = true;
       refreshedOwnerToken.current = session.access_token;
       setOwnerWorkspaceOpen(true);
@@ -419,7 +425,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     }
     setProfile(viewer);
     if (["customers", "settings"].includes(granted[0])) {
-      await startModuleWorkspace(granted[0], session.access_token);
+      workspaceScope.current = granted[0];
+      ownerActive.current = true;
+      refreshedOwnerToken.current = session.access_token;
       setSelection({ moduleId: granted[0], page: "workspace" });
       return;
     }
