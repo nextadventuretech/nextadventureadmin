@@ -19,6 +19,18 @@ async function storage(request) {
 export async function GET(request) {
   const client = await storage(request);
   if (client instanceof Response) return client;
+  const orderId = request.nextUrl.searchParams.get("orderId");
+  if (orderId !== null) {
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(orderId)) {
+      return reply({ error: "Mã đơn không hợp lệ." }, 400);
+    }
+    const { data, error } = await client.from("nexa_orders")
+      .select("id,nexa_bookings(id,service,price_vnd,status,nexa_customers(full_name,phone))")
+      .eq("id", orderId).is("legacy_code", null).maybeSingle();
+    if (error) return reply({ error: "Chưa tải được chi tiết đơn." }, 503);
+    if (!data) return reply({ error: "Không tìm thấy đơn." }, 404);
+    return reply(data);
+  }
   const { data, error } = await client.rpc("nexa_read_admin_workspace");
   return error ? reply({ error: "Chưa tải được dữ liệu Supabase." }, 503) : reply(data);
 }

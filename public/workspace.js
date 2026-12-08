@@ -335,15 +335,17 @@ function render() {
               <summary><strong>${esc(o.tour)}</strong> <time datetime="${esc(o.date)}">${esc(o.date)}</time></summary>
               <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div></details>`,
         )
-        .concat(staffOrders.map((order) => `<details class="panel order-panel" data-order-id="${esc(order.id)}"
+        .concat(staffOrders.map((order) => `<details class="panel order-panel" data-order-id="${esc(order.id)}" data-staff-order
           ${openOrders.has(order.id) ? "open" : ""}>
-          <summary><strong>${esc(order.tour)}</strong>
-            <time datetime="${esc(order.departure_date)}">${esc(order.departure_date)}</time></summary>
+          <summary><strong>${esc(order.full_name)} · ${esc(order.tour)}</strong>
+            <time datetime="${esc(order.departure_date)}">${esc(order.departure_date)}</time>
+            <span>Xem chi tiết</span></summary>
           <div class="order-details">
             <h3>${esc(order.id)}</h3>
             <p>${esc(order.full_name)} · ${esc(order.phone)}</p>
             <p>${esc(order.guest_count)} khách · ${money(order.total_vnd)}</p>
             ${order.source ? `<p>Nguồn khách ${esc(order.source)}</p>` : ""}
+            <div data-staff-order-detail aria-live="polite"></div>
           </div></details>`))
         .join("") || '<div class="panel">Chưa có đơn hàng.</div>';
   if (page === "Khách hàng")
@@ -358,6 +360,40 @@ function render() {
 
 
 }
+async function loadStaffOrderDetail(panel) {
+  const content = panel.querySelector("[data-staff-order-detail]");
+  if (content.dataset.state) return;
+  content.dataset.state = "loading";
+  content.textContent = "Đang tải danh sách khách…";
+  try {
+    const response = await fetch("/api/admin/workspace?orderId=" + encodeURIComponent(panel.dataset.orderId));
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    const statusLabels = { confirmed: "Xác nhận", reserved: "Bảo lưu", cancelled: "Đã hủy" };
+    const guests = data.nexa_bookings;
+    content.innerHTML = guests.length ? `<div class="scroll"><table>
+      <caption>Danh sách khách</caption>
+      <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Trạng thái</th></tr></thead>
+      <tbody>${guests.map((guest) => `<tr>
+        <td>${esc(guest.nexa_customers?.full_name)}</td>
+        <td>${esc(guest.nexa_customers?.phone || "—")}</td>
+        <td>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
+        <td>${money(guest.price_vnd)}</td>
+        <td>${esc(statusLabels[guest.status] ?? guest.status)}</td>
+      </tr>`).join("")}</tbody>
+    </table></div>` : "<p>Đơn chưa có khách.</p>";
+    content.dataset.state = "loaded";
+  } catch {
+    delete content.dataset.state;
+    content.textContent = "Chưa tải được danh sách khách. ";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Thử lại";
+    retry.onclick = () => loadStaffOrderDetail(panel);
+    content.append(retry);
+  }
+}
+
 function customerName(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ").normalize("NFC").toLocaleLowerCase("vi");
 }
@@ -2202,6 +2238,10 @@ function cloudPage() {
     save();
   };
 }
+
+$("main").addEventListener("toggle", ({ target }) => {
+  if (target.matches("details[data-staff-order][open]")) void loadStaffOrderDetail(target);
+}, true);
 
 $("main").addEventListener("click", (event) => {
   const removeService = event.target.closest("[data-remove-service]");
