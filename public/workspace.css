@@ -196,6 +196,30 @@ label {
   font-weight: 700;
   color: #083463;
 }
+.daily-revenue {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(22px, 1fr);
+  gap: 4px;
+  min-width: 740px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.daily-revenue-track {
+  display: flex;
+  height: 150px;
+  align-items: flex-end;
+  border-bottom: 1px solid #d5dfea;
+  margin-bottom: 4px;
+}
+.daily-revenue-track > span {
+  width: 100%;
+  height: var(--bar-height);
+  border-radius: 3px 3px 0 0;
+  background: #2866a5;
+}
 .muted {
   color: #63778a;
 }

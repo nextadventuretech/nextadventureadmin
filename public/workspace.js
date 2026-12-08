@@ -300,6 +300,48 @@ function renderNavigation() {
   ].join("");
 }
 
+function monthlyOverview() {
+  const vietnamDate = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  const month = vietnamDate.format(new Date()).slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const days = Array(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()).fill(0);
+  for (const payment of db.payments) {
+    const date = new Date(payment.at);
+    if (!payment.at || Number.isNaN(date.getTime())) continue;
+    const day = vietnamDate.format(date);
+    if (day.startsWith(month + "-")) days[Number(day.slice(-2)) - 1] += num(payment.amount);
+  }
+  const collected = days.reduce((sum, amount) => sum + amount, 0);
+  const receivable = active().reduce((sum, guest) =>
+    sum + (guest.order.date?.startsWith(month + "-") ? Math.max(0, num(guest.price) - num(guest.paid)) : 0), 0)
+    + staffOrders.reduce((sum, order) =>
+      sum + (order.departure_date?.startsWith(month + "-") ? num(order.total_vnd) : 0), 0);
+  const max = Math.max(1, ...days);
+  const monthLabel = month.split("-").reverse().join("/");
+  return `<section aria-labelledby="overview-month">
+    <h3 id="overview-month">Tổng quan tài chính tháng ${monthLabel}</h3>
+    <div class="grid">
+      <div class="panel"><small>Doanh thu đã thu</small><div class="metric">${money(collected)}</div>
+        <small>Theo ngày ghi nhận thanh toán, chưa trừ hoàn tiền.</small></div>
+      <div class="panel"><small>Còn phải thu</small><div class="metric">${money(receivable)}</div>
+        <small>Theo ngày khởi hành. Đơn nhân viên chưa hỗ trợ ghi nhận thanh toán.</small></div>
+    </div>
+    <div class="panel">
+      <h3>Doanh thu theo ngày</h3>
+      ${collected ? `<div class="scroll"><ol class="daily-revenue" aria-label="Doanh thu từng ngày tháng ${monthLabel}">
+        ${days.map((amount, index) => {
+          const label = `Ngày ${index + 1} · ${money(amount)}`;
+          return `<li aria-label="${label}" title="${label}">
+            <span class="daily-revenue-track"><span style="--bar-height:${100 * amount / max}%"></span></span>
+            <span aria-hidden="true">${index + 1}</span></li>`;
+        }).join("")}
+      </ol></div>` : "<p>Chưa ghi nhận khoản thu nào trong tháng này.</p>"}
+    </div>
+  </section>`;
+}
+
 function render() {
   renderNavigation();
   let m = $("main");
@@ -320,7 +362,8 @@ function render() {
       )
       .join(
         "",
-      )}</div><button class="gold" onclick="go('Tạo đơn')">+ Tạo đơn hàng</button>`;
+      )}</div><button class="gold" onclick="go('Tạo đơn')">+ Tạo đơn hàng</button>
+      ${monthlyOverview()}`;
   }
   if (page === "Tạo đơn") form();
   if (page === "Kế toán") accounting();
