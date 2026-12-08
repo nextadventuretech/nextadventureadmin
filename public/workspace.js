@@ -406,7 +406,7 @@ function monthlyOverview() {
   const receivable = active().reduce((sum, guest) =>
     sum + (guest.order.date?.startsWith(month + "-") ? Math.max(0, num(guest.price) - num(guest.paid)) : 0), 0)
     + staffOrders.reduce((sum, order) =>
-      sum + (order.departure_date?.startsWith(month + "-") ? num(order.total_vnd) : 0), 0);
+      sum + (order.departure_date?.startsWith(month + "-") ? staffOutstanding(order) : 0), 0);
   const max = Math.max(1, ...days);
   const monthLabel = month.split("-").reverse().join("/");
   return `<section aria-labelledby="overview-month">
@@ -415,7 +415,7 @@ function monthlyOverview() {
       <div class="panel"><small>Doanh thu đã thu</small><div class="metric">${money(collected)}</div>
         <small>Theo ngày ghi nhận thanh toán, chưa trừ hoàn tiền.</small></div>
       <div class="panel"><small>Còn phải thu</small><div class="metric">${money(receivable)}</div>
-        <small>Theo ngày khởi hành. Đơn nhân viên chưa hỗ trợ ghi nhận thanh toán.</small></div>
+        <small>Theo ngày khởi hành và các khoản đã ghi nhận.</small></div>
     </div>
     <div class="panel">
       <h3>Doanh thu theo ngày</h3>
@@ -628,13 +628,16 @@ async function loadStaffOrderDetail(panel) {
     const guests = data.nexa_bookings;
     content.innerHTML = guests.length ? `<div class="scroll"><table>
       <caption>Danh sách khách</caption>
-      <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Trạng thái</th></tr></thead>
+      <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>${guests.map((guest) => `<tr>
         <td>${esc(guest.nexa_customers?.full_name)}</td>
         <td>${esc(guest.nexa_customers?.phone || "—")}</td>
         <td>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
         <td>${money(guest.price_vnd)}</td>
+        <td>${money(bookingPaid(data.id, guest.id))}</td>
         <td>${esc(statusLabels[guest.status] ?? guest.status)}</td>
+        <td>${isOwner() && guest.status === "confirmed" && Number(guest.price_vnd) > bookingPaid(data.id, guest.id)
+          ? `<button type="button" class="alt" data-record-payment="${esc(guest.id)}">Ghi nhận thu tiền</button>` : ""}</td>
       </tr>`).join("")}</tbody>
     </table></div>` : "<p>Đơn chưa có khách.</p>";
     content.dataset.state = "loaded";
@@ -646,6 +649,50 @@ async function loadStaffOrderDetail(panel) {
     retry.textContent = "Thử lại";
     retry.onclick = () => loadStaffOrderDetail(panel);
     content.append(retry);
+  }
+}
+
+function bookingPaid(orderId, bookingId) {
+  return db.payments.filter((payment) => payment.order === orderId).reduce((sum, payment) =>
+    sum + (payment.allocations ?? []).reduce((total, entry) => total + (entry.booking === bookingId ? num(entry.amount) : 0), 0), 0);
+}
+
+function staffOutstanding(order) {
+  const paid = db.payments.reduce((sum, payment) => sum + (payment.order === order.id ? num(payment.amount) : 0), 0);
+  return Math.max(0, num(order.total_vnd) - paid);
+}
+
+const pendingReceipts = new Map();
+async function recordSharedPayment(button) {
+  if (button.disabled || pendingWorkspace || savingWorkspace) return;
+  button.disabled = true;
+  const orderId = button.closest("[data-order-id]").dataset.orderId;
+  const booking = button.dataset.recordPayment;
+  try {
+    const amount = await askMoney("Nhập số tiền đã thực nhận (VNĐ)", 0);
+    if (amount === null) return;
+    if (!Number.isSafeInteger(amount) || amount < 1) throw new Error("Nhập số tiền hợp lệ.");
+    const previous = pendingReceipts.get(booking);
+    if (previous && previous.amount !== amount) {
+      throw new Error("Giao dịch trước đang chờ xác nhận. Hãy thử lại với cùng số tiền.");
+    }
+    const receipt = previous?.id ?? crypto.randomUUID();
+    pendingReceipts.set(booking, { id: receipt, amount });
+    const response = await workspaceFetch("/api/admin/workspace", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "payment", orderId, booking, receipt, amount, note: "" }),
+    });
+    if (!response.ok) {
+      if (response.status < 500) pendingReceipts.delete(booking);
+      throw new Error((await response.json()).error);
+    }
+    pendingReceipts.delete(booking);
+    await loadWorkspace();
+    workspaceStatus("Đã ghi nhận thanh toán trên Supabase.");
+  } catch (error) {
+    workspaceStatus(error.message || "Chưa xác nhận được giao dịch.");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1760,7 +1807,8 @@ function profitReport() {
 
 function accounting() {
   const groups = {};
-  [...active(), ...sharedRoster.filter((guest) => guest.status === "Xác nhận")]
+  [...active(), ...sharedRoster.filter((guest) => guest.status === "Xác nhận")
+    .map((guest) => ({ ...guest, paid: bookingPaid(guest.order.id, guest.id) }))]
     .filter(g => matchesAccountingTrip(g.order.tour, g.order.date)).forEach((g) => {
     let k = JSON.stringify([g.order.tour, g.order.date, g.service, g.price]);
     let x = (groups[k] ??= {
@@ -1778,7 +1826,7 @@ function accounting() {
   });
   let a = Object.values(groups);
   const outstanding = active().reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0)
-    + staffOrders.reduce((sum, order) => sum + num(order.total_vnd), 0);
+    + staffOrders.reduce((sum, order) => sum + staffOutstanding(order), 0);
   $("main").insertAdjacentHTML("beforeend", `<section class="panel">
     <h3>Tổng hợp đơn hàng</h3>
     <div class="grid">
@@ -2621,6 +2669,8 @@ $("main").addEventListener("input", (event) => {
 });
 
 $("main").addEventListener("click", (event) => {
+  const payment = event.target.closest("[data-record-payment]");
+  if (payment) void recordSharedPayment(payment);
   const cancel = event.target.closest("[data-cancel-order]");
   if (cancel) void cancelSharedOrder(cancel);
   const contact = event.target.closest("[data-edit-order-contact]");

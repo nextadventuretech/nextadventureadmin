@@ -97,6 +97,18 @@ async function orderContact(request, client, orderKey, input) {
   const viewer = createClient(endpoint, process.env.NEXA_SUPABASE_PUBLISHABLE_KEY, {
     accessToken: async () => token,
   });
+  if (input?.action === "payment") {
+    const booking = await client.from("nexa_bookings").select("id").eq("order_id", order.id).eq("id", input.booking).maybeSingle();
+    if (booking.error) return reply({ error: "Chưa kiểm tra được suất khách." }, 503);
+    if (!booking.data) return reply({ error: "Không tìm thấy suất khách trong đơn." }, 404);
+    const { data, error } = await viewer.rpc("nexa_record_booking_payment", {
+      p_booking: input.booking, p_receipt: input.receipt, p_amount: input.amount, p_note: input.note,
+    });
+    if (error?.code === "P0010") return reply({ error: "Suất khách không còn hiệu lực hoặc số tiền vượt công nợ." }, 409);
+    if (error?.code === "42501") return reply({ error: "Bạn không có quyền ghi nhận thanh toán." }, 403);
+    if (error?.code === "22023") return reply({ error: "Giao dịch không hợp lệ." }, 400);
+    return error ? reply({ error: "Chưa xác nhận được giao dịch trên Supabase." }, 503) : reply({ revision: data });
+  }
   const { data, error } = input?.action === "cancel"
     ? await viewer.rpc("nexa_cancel_unpaid_order", { p_order_id: order.id, p_version: input.version })
     : input
@@ -119,6 +131,14 @@ export async function PATCH(request) {
   const client = await storage(request);
   if (client instanceof Response) return client;
   const input = await request.json().catch(() => null);
+  if (input?.action === "payment") {
+    const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+    if (![input.orderId, input.booking, input.receipt].every((value) => typeof value === "string" && uuid.test(value))
+      || !Number.isSafeInteger(input.amount) || input.amount < 1 || typeof input.note !== "string" || input.note.length > 500) {
+      return reply({ error: "Giao dịch không hợp lệ." }, 400);
+    }
+    return orderContact(request, client, input.orderId, input);
+  }
   if (typeof input?.orderId !== "string" || !Number.isSafeInteger(input.version) || input.version < 0
     || (input.action !== "cancel" && !["name", "phone", "source"].every((key) => typeof input[key] === "string"))) {
     return reply({ error: "Thông tin đơn không hợp lệ." }, 400);

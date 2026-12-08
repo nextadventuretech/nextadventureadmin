@@ -79,11 +79,15 @@ export async function GET(request) {
   if (readError || !data) return reply({ error: "Chưa đọc được dữ liệu kế toán." }, 503);
   const state = data.state ?? {};
   const confirmed = (state.orders ?? []).flatMap((order) => order.guests.filter((guest) => guest.status === "Xác nhận"));
+  const receivedByOrder = new Map();
+  for (const payment of state.payments ?? []) {
+    receivedByOrder.set(payment.order, (receivedByOrder.get(payment.order) ?? 0) + amount(payment.amount));
+  }
   return reply({
     collected: (state.payments ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
     refunded: (state.refunds ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
     outstanding: confirmed.reduce((sum, guest) => sum + Math.max(0, amount(guest.price) - amount(guest.paid)), 0)
-      + data.staffOrders.reduce((sum, order) => sum + amount(order.total_vnd), 0),
+      + data.staffOrders.reduce((sum, order) => sum + Math.max(0, amount(order.total_vnd) - (receivedByOrder.get(order.id) ?? 0)), 0),
   });
 }
 
