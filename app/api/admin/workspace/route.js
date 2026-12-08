@@ -23,6 +23,8 @@ async function storage(request) {
 export async function GET(request) {
   const client = await storage(request);
   if (client instanceof Response) return client;
+  const editOrder = request.nextUrl.searchParams.get("editOrder");
+  if (editOrder !== null) return orderContact(request, client, editOrder);
   const orderId = request.nextUrl.searchParams.get("orderId");
   if (orderId !== null) {
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(orderId)) {
@@ -66,6 +68,45 @@ export async function GET(request) {
     order.id, profiles.get(legacyCreatorId(order)) ?? order.creator,
   ]));
   return reply({ ...data, legacyCreators, viewer: identity(auth.user) });
+}
+
+async function orderContact(request, client, orderKey, input) {
+  const legacy = /^NX-ORD-[0-9]{1,20}$/.test(orderKey);
+  if (!legacy && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(orderKey)) {
+    return reply({ error: "Mã đơn không hợp lệ." }, 400);
+  }
+  const { data: order, error: lookupError } = await client.from("nexa_orders").select("id")
+    .eq(legacy ? "legacy_code" : "id", orderKey).maybeSingle();
+  if (lookupError) return reply({ error: "Chưa kiểm tra được đơn." }, 503);
+  if (!order) return reply({ error: "Không tìm thấy đơn." }, 404);
+  const endpoint = process.env.NEXA_SUPABASE_URL;
+  const token = request.cookies.get(ownerWorkspaceCookie)?.value;
+  const viewer = createClient(endpoint, process.env.NEXA_SUPABASE_PUBLISHABLE_KEY, {
+    accessToken: async () => token,
+  });
+  const { data, error } = input
+    ? await viewer.rpc("nexa_update_order_contact", { p_order_id: order.id, p_version: input.version,
+      p_name: input.name, p_phone: input.phone, p_source: input.source })
+    : await viewer.rpc("nexa_order_edit_details", { p_order_id: order.id });
+  if (error?.code === "40001") return reply({ error: "Đơn đã được sửa ở nơi khác. Hãy mở lại chi tiết." }, 409);
+  if (error?.code === "22023") return reply({ error: "Kiểm tra tên, số điện thoại và nguồn khách." }, 400);
+  if (error?.code === "42501") return reply({ error: "Bạn không có quyền sửa đơn này." }, 403);
+  if (error || !data) return reply({ error: "Chưa xử lý được thông tin đơn trên Supabase." }, 503);
+  return reply(data);
+}
+
+export async function PATCH(request) {
+  const origin = URL.parse(request.headers.get("origin") ?? "");
+  if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
+    || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
+  const client = await storage(request);
+  if (client instanceof Response) return client;
+  const input = await request.json().catch(() => null);
+  if (typeof input?.orderId !== "string" || !Number.isSafeInteger(input.version) || input.version < 0
+    || !["name", "phone", "source"].every((key) => typeof input[key] === "string")) {
+    return reply({ error: "Thông tin đơn không hợp lệ." }, 400);
+  }
+  return orderContact(request, client, input.orderId, input);
 }
 
 export async function PUT(request) {

@@ -47,6 +47,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   const [profile, setProfile] = useState(null);
   const [ownerWorkspaceOpen, setOwnerWorkspaceOpen] = useState(false);
   const [orders, setOrders] = useState([]);
+  const [orderEdit, setOrderEdit] = useState(null);
   const [guests, setGuests] = useState([emptyGuest]);
   const [tourPrices, setTourPrices] = useState([]);
   const [retiredServices, setRetiredServices] = useState([]);
@@ -87,7 +88,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
 
   async function refreshOrders(viewer, selectedModule) {
     const query = client.from("nexa_orders")
-      .select("id, legacy_code, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
+      .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
       .order("created_at", { ascending: false })
       .limit(20);
     if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
@@ -105,6 +106,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     setSelection({ moduleId, page });
     setError("");
     setNotice("");
+    setOrderEdit(null);
     if (page !== "orders" && page !== "create") return;
     if (page === "orders") setOrders([]);
     setBusy(true);
@@ -114,6 +116,40 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
     } catch {
       setError(page === "create" ? "Chưa tải được bảng giá. Hãy mở lại Tạo đơn."
         : "Chưa tải được đơn hàng của module này. Hãy thử đăng nhập lại.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openOrderEdit(id) {
+    setError("");
+    setNotice("");
+    const { data, error: failure } = await client.rpc("nexa_order_edit_details", { p_order_id: id });
+    if (failure || !data) setError("Chưa mở được thông tin sửa đơn.");
+    else setOrderEdit({ ...data, id });
+  }
+
+  async function saveOrderEdit(event) {
+    event.preventDefault();
+    if (busy || !orderEdit) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const { error: failure } = await client.rpc("nexa_update_order_contact", {
+        p_order_id: orderEdit.id, p_version: orderEdit.version, p_name: form.get("name"),
+        p_phone: form.get("phone"), p_source: form.get("source"),
+      });
+      if (failure) {
+        setError(failure.code === "40001" ? "Đơn đã được sửa ở nơi khác. Hãy đóng và mở lại."
+          : "Chưa lưu được. Kiểm tra số điện thoại và quyền sửa đơn.");
+        return;
+      }
+      setOrderEdit(null);
+      setNotice("Đã lưu thông tin đơn trên Supabase.");
+      await refreshOrders(profile, activeModule);
+    } catch {
+      setError("Chưa xác nhận được kết quả lưu. Hãy mở lại đơn.");
     } finally {
       setBusy(false);
     }
@@ -518,6 +554,16 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         )}
         {activePage === "orders" && (
           <section className="staff-card">
+            {orderEdit && <form key={orderEdit.id} className="staff-card" onSubmit={saveOrderEdit}>
+              <fieldset disabled={busy}>
+                <legend>Sửa thông tin người đại diện</legend>
+                <label>Tên người đại diện<input name="name" defaultValue={orderEdit.name} required maxLength={120} /></label>
+                <label>Số điện thoại<input type="tel" name="phone" defaultValue={orderEdit.phone} required maxLength={24} /></label>
+                <label>Nguồn khách<input name="source" defaultValue={orderEdit.source ?? ""} maxLength={120} /></label>
+                <button type="submit">Lưu thông tin đơn</button>
+                <button type="button" onClick={() => setOrderEdit(null)}>Đóng</button>
+              </fieldset>
+            </form>}
             {busy ? <p role="status">Đang tải đơn hàng…</p> : orders.length === 0 ? <p>Chưa có đơn hiển thị.</p> : (
               <ul className="staff-orders">
                 {orders.map((order) => (
@@ -525,6 +571,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                     <strong>{order.nexa_departures?.tour} · {order.nexa_departures?.departure_date}</strong>
                     <span>{order.guest_count ?? order.nexa_bookings.length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
                     <small>{order.legacy_code ?? order.id}</small>
+                    {order.source && <span>Nguồn khách {order.source}</span>}
+                    {(activeModule === "operations" || (activeModule === "customer_service" && order.created_by === profile.id)) &&
+                      <button type="button" onClick={() => openOrderEdit(order.id)}>Sửa thông tin đơn</button>}
                   </li>
                 ))}
               </ul>

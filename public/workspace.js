@@ -312,8 +312,12 @@ async function refreshOrderCreators() {
     const online = await response.json();
     workspaceViewer = online.viewer ?? workspaceViewer;
     legacyCreators = online.legacyCreators ?? {};
-    const byId = new Map(online.staffOrders.map((order) => [order.id, order.creator]));
-    staffOrders = staffOrders.map((order) => byId.has(order.id) ? { ...order, creator: byId.get(order.id) } : order);
+    staffOrders = online.staffOrders;
+    if (!pendingWorkspace && !savingWorkspace && online.revision > workspaceRevision) {
+      db = normalizeWorkspace(online.state ?? {});
+      workspaceRevision = online.revision;
+      remoteHasState = online.state !== null;
+    }
     const rows = $("order-list-rows");
     if (rows && !rows.contains(document.activeElement)) rows.innerHTML = orderListRows();
   } catch {
@@ -463,6 +467,7 @@ function renderOrderList() {
   const order = staffOrders.find((item) => item.id === selectedOrderId);
   if (o || order) {
     return `<button type="button" class="alt" data-back-to-orders>← Danh sách đơn hàng</button>
+      <button type="button" class="alt" data-edit-order-contact="${esc(selectedOrderId)}">Sửa thông tin đơn</button>
       <section class="panel order-panel" data-order-id="${esc(selectedOrderId)}" ${order ? "data-staff-order" : ""}>
       ${o ? `
         <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.tour)} · ${esc(o.date)}</p><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div>
@@ -488,6 +493,59 @@ function renderOrderList() {
       <tbody id="order-list-rows">${orderListRows()}</tbody>
     </table></div>
   </section>`;
+}
+
+async function openOrderContact(orderId) {
+  if (pendingWorkspace || savingWorkspace) {
+    alert("Chờ dữ liệu hiện tại lưu xong rồi mở lại đơn.");
+    return;
+  }
+  const button = $("main").querySelector("[data-edit-order-contact]");
+  if (button) button.disabled = true;
+  const dialog = $("dlg");
+  try {
+    const response = await workspaceFetch("/api/admin/workspace?editOrder=" + encodeURIComponent(orderId));
+    const contact = await response.json();
+    if (!response.ok) throw new Error(contact.error);
+    if (selectedOrderId !== orderId || dialog.open) return;
+    dialog.innerHTML = `<form id="orderContactForm">
+      <h3>Sửa thông tin người đại diện</h3>
+      <label>Tên người đại diện<input name="name" value="${esc(contact.name)}" maxlength="120" required></label>
+      <label>Số điện thoại<input name="phone" type="tel" value="${esc(contact.phone)}" maxlength="24" required></label>
+      <label>Nguồn khách<input name="source" value="${esc(contact.source)}" maxlength="120"></label>
+      <p role="status"></p>
+      <button type="submit">Lưu thông tin đơn</button>
+      <button type="button" class="alt" data-close-contact>Đóng</button>
+    </form>`;
+    const form = $("orderContactForm");
+    const status = form.querySelector('[role="status"]');
+    form.querySelector("[data-close-contact]").onclick = () => dialog.close();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const saveButton = form.querySelector('button[type="submit"]');
+      if (saveButton.disabled || pendingWorkspace) return;
+      saveButton.disabled = true;
+      try {
+        const saved = await workspaceFetch("/api/admin/workspace", {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId, version: contact.version, ...Object.fromEntries(new FormData(form)) }),
+        });
+        if (!saved.ok) throw new Error((await saved.json()).error);
+        dialog.close();
+        await loadWorkspace();
+        workspaceStatus("Đã lưu thông tin đơn trên Supabase.");
+      } catch (error) {
+        status.textContent = error.message || "Chưa lưu được thông tin đơn.";
+      } finally {
+        saveButton.disabled = false;
+      }
+    };
+    dialog.showModal();
+  } catch (error) {
+    alert(error.message || "Chưa mở được thông tin đơn.");
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 async function loadStaffOrderDetail(panel) {
@@ -2410,6 +2468,8 @@ $("main").addEventListener("input", (event) => {
 });
 
 $("main").addEventListener("click", (event) => {
+  const contact = event.target.closest("[data-edit-order-contact]");
+  if (contact) void openOrderContact(contact.dataset.editOrderContact);
   const openOrder = event.target.closest("[data-open-order]");
   if (openOrder) {
     selectedOrderId = openOrder.dataset.openOrder;
