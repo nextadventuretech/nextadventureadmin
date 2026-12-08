@@ -479,18 +479,20 @@ function orderListRows() {
   const orders = [
     ...db.orders.map((order) => ({
       id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
-      count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
+      count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0), cancelled: order.cancelled,
       creator: legacyCreators[order.id] ?? order.creator ?? (order.captureCreator ? workspaceViewer : null),
     })),
     ...staffOrders.map((order) => ({
       id: order.id, name: order.full_name, phone: order.phone, tour: order.tour,
       date: order.departure_date, count: order.guest_count, total: order.total_vnd, creator: order.creator,
+      cancelled: order.cancelled,
     })),
   ];
   return orders.filter((order) =>
     customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
     .map((order) => `<tr>
-      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button></th>
+      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button>
+        ${order.cancelled ? "<small>Đã hủy</small>" : ""}</th>
       <td><strong>${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
       <td>${esc(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
@@ -505,6 +507,8 @@ function renderOrderList() {
   if (o || order) {
     return `<button type="button" class="alt" data-back-to-orders>← Danh sách đơn hàng</button>
       <button type="button" class="alt" data-edit-order-contact="${esc(selectedOrderId)}">Sửa thông tin đơn</button>
+      ${isOwner() && !(o ?? order).cancelled ? `<button type="button" class="alt" data-cancel-order="${esc(selectedOrderId)}">Hủy đơn</button>` : ""}
+      ${(o ?? order).cancelled ? '<p>Đơn đã hủy</p>' : ""}
       <section class="panel order-panel" data-order-id="${esc(selectedOrderId)}" ${order ? "data-staff-order" : ""}>
       ${o ? `
         <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.tour)} · ${esc(o.date)}</p><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div>
@@ -530,6 +534,29 @@ function renderOrderList() {
       <tbody id="order-list-rows">${orderListRows()}</tbody>
     </table></div>
   </section>`;
+}
+
+async function cancelSharedOrder(button) {
+  if (button.disabled || pendingWorkspace || savingWorkspace) return;
+  const orderId = button.dataset.cancelOrder;
+  if (!confirm("Hủy đơn " + orderId + "? Lịch sử đơn vẫn được lưu.")) return;
+  button.disabled = true;
+  try {
+    const detail = await workspaceFetch("/api/admin/workspace?editOrder=" + encodeURIComponent(orderId));
+    const current = await detail.json();
+    if (!detail.ok) throw new Error(current.error);
+    const result = await workspaceFetch("/api/admin/workspace", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "cancel", orderId, version: current.version }),
+    });
+    if (!result.ok) throw new Error((await result.json()).error);
+    await loadWorkspace();
+    workspaceStatus("Đã hủy đơn trên Supabase.");
+  } catch (error) {
+    workspaceStatus(error.message || "Chưa hủy được đơn.");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function openOrderContact(orderId) {
@@ -2550,6 +2577,8 @@ $("main").addEventListener("input", (event) => {
 });
 
 $("main").addEventListener("click", (event) => {
+  const cancel = event.target.closest("[data-cancel-order]");
+  if (cancel) void cancelSharedOrder(cancel);
   const contact = event.target.closest("[data-edit-order-contact]");
   if (contact) void openOrderContact(contact.dataset.editOrderContact);
   const openOrder = event.target.closest("[data-open-order]");

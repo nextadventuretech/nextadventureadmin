@@ -105,7 +105,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   async function refreshOrders(viewer, selectedModule) {
     const data = await readCatalog(() => {
       const query = client.from("nexa_orders")
-        .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd)")
+        .select("id, legacy_code, created_by, guest_count, total_vnd, source, nexa_departures(tour, departure_date), nexa_bookings(price_vnd,status)")
         .order("created_at", { ascending: false }).order("id");
       if (selectedModule === "customer_service" && viewer.role !== "owner") query.eq("created_by", viewer.id);
       return query;
@@ -644,7 +644,9 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                 {orders.map((order) => (
                   <li key={order.id}>
                     <strong>{order.nexa_departures?.tour} · {order.nexa_departures?.departure_date}</strong>
-                    <span>{order.guest_count ?? order.nexa_bookings.length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + Number(guest.price_vnd), 0))}</span>
+                    {order.nexa_bookings.length > 0 && order.nexa_bookings.every((guest) => guest.status === "cancelled")
+                      ? <span>Đơn đã hủy</span>
+                      : <span>{order.guest_count ?? order.nexa_bookings.filter((guest) => guest.status === "confirmed").length} khách · {currency.format(order.total_vnd ?? order.nexa_bookings.reduce((sum, guest) => sum + (guest.status === "confirmed" ? Number(guest.price_vnd) : 0), 0))}</span>}
                     <small>{order.legacy_code ?? order.id}</small>
                     {order.source && <span>Nguồn khách {order.source}</span>}
                     {activeModule === "operations" && order.nexa_departures &&

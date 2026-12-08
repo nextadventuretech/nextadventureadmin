@@ -97,13 +97,17 @@ async function orderContact(request, client, orderKey, input) {
   const viewer = createClient(endpoint, process.env.NEXA_SUPABASE_PUBLISHABLE_KEY, {
     accessToken: async () => token,
   });
-  const { data, error } = input
+  const { data, error } = input?.action === "cancel"
+    ? await viewer.rpc("nexa_cancel_unpaid_order", { p_order_id: order.id, p_version: input.version })
+    : input
     ? await viewer.rpc("nexa_update_order_contact", { p_order_id: order.id, p_version: input.version,
       p_name: input.name, p_phone: input.phone, p_source: input.source })
     : await viewer.rpc("nexa_order_edit_details", { p_order_id: order.id });
   if (error?.code === "40001") return reply({ error: "Đơn đã được sửa ở nơi khác. Hãy mở lại chi tiết." }, 409);
   if (error?.code === "22023") return reply({ error: "Kiểm tra tên, số điện thoại và nguồn khách." }, 400);
   if (error?.code === "42501") return reply({ error: "Bạn không có quyền sửa đơn này." }, 403);
+  if (error?.code === "P0010") return reply({ error: "Đơn cần đối soát thanh toán, bảo lưu, form khách hoặc hợp đồng trước khi hủy." }, 409);
+  if (!error && input?.action === "cancel") return reply({ cancelled: true });
   if (error || !data) return reply({ error: "Chưa xử lý được thông tin đơn trên Supabase." }, 503);
   return reply(data);
 }
@@ -116,7 +120,7 @@ export async function PATCH(request) {
   if (client instanceof Response) return client;
   const input = await request.json().catch(() => null);
   if (typeof input?.orderId !== "string" || !Number.isSafeInteger(input.version) || input.version < 0
-    || !["name", "phone", "source"].every((key) => typeof input[key] === "string")) {
+    || (input.action !== "cancel" && !["name", "phone", "source"].every((key) => typeof input[key] === "string"))) {
     return reply({ error: "Thông tin đơn không hợp lệ." }, 400);
   }
   return orderContact(request, client, input.orderId, input);
