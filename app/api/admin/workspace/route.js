@@ -2,6 +2,10 @@ import { createClient } from "@supabase/supabase-js";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
 
+function identity(user) {
+  return user ? { name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
+}
+
 async function storage(request) {
   if (!(await canOpenOwnerWorkspace(request.cookies.get(ownerWorkspaceCookie)?.value))) {
     return reply({ error: "Cần đăng nhập bằng tài khoản Chủ/Admin." }, 403);
@@ -31,8 +35,26 @@ export async function GET(request) {
     if (!data) return reply({ error: "Không tìm thấy đơn." }, 404);
     return reply(data);
   }
-  const { data, error } = await client.rpc("nexa_read_admin_workspace");
-  return error ? reply({ error: "Chưa tải được dữ liệu Supabase." }, 503) : reply(data);
+  const [{ data, error }, { data: auth }] = await Promise.all([
+    client.rpc("nexa_read_admin_workspace"),
+    client.auth.getUser(request.cookies.get(ownerWorkspaceCookie)?.value),
+  ]);
+  if (error || !data || !auth?.user) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
+
+  const creators = new Map();
+  const ids = data.staffOrders.map((order) => order.id);
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const result = await client.from("nexa_orders").select("id,created_by").in("id", ids.slice(offset, offset + 100));
+    if (result.error) return reply({ error: "Chưa tải được người tạo đơn." }, 503);
+    for (const row of result.data) creators.set(row.id, row.created_by);
+  }
+  const profiles = new Map([[auth.user.id, identity(auth.user)]]);
+  await Promise.all([...new Set(creators.values())].filter((id) => id && !profiles.has(id)).map(async (id) => {
+    const { data: account } = await client.auth.admin.getUserById(id);
+    profiles.set(id, identity(account?.user));
+  }));
+  for (const order of data.staffOrders) order.creator = profiles.get(creators.get(order.id)) ?? null;
+  return reply({ ...data, viewer: identity(auth.user) });
 }
 
 export async function PUT(request) {
@@ -49,6 +71,15 @@ export async function PUT(request) {
     || !Array.isArray(state.orders) || !state.orders.every((order) => Array.isArray(order?.guests))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
     return reply({ error: "Dữ liệu quản trị không hợp lệ." }, 400);
+  }
+  if (state.orders.some((order) => order.captureCreator === true)) {
+    const { data: auth } = await client.auth.getUser(request.cookies.get(ownerWorkspaceCookie)?.value);
+    if (!auth?.user) return reply({ error: "Chưa xác nhận được người tạo đơn." }, 403);
+    for (const order of state.orders) {
+      if (order.captureCreator !== true) continue;
+      order.creator = identity(auth.user);
+      delete order.captureCreator;
+    }
   }
   const { data, error } = await client.from("nexa_workspace_state").update({ state, revision: revision + 1 })
     .eq("id", 1).eq("revision", revision).select("revision").maybeSingle();

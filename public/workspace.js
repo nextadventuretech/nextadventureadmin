@@ -122,6 +122,7 @@ function normalizeWorkspace(state) {
 
 let db = normalizeWorkspace({});
 let staffOrders = [];
+let workspaceViewer = null;
 let page = "Tổng quan", draft = null;
 let workspaceRevision = null;
 let remoteHasState = false;
@@ -158,6 +159,13 @@ async function flushWorkspace() {
       }
       if (!response.ok) throw new Error("Chưa lưu lên Supabase. Mở Cài đặt → Đồng bộ để thử lại hoặc tải bản sao.");
       workspaceRevision = (await response.json()).revision;
+      const captured = new Set(JSON.parse(state).orders.filter((order) => order.captureCreator).map((order) => order.id));
+      for (const order of db.orders) {
+        if (order.captureCreator && captured.has(order.id)) {
+          order.creator = workspaceViewer;
+          delete order.captureCreator;
+        }
+      }
       remoteHasState = true;
       if (pendingWorkspace === state) pendingWorkspace = null;
     }
@@ -174,9 +182,10 @@ async function loadWorkspace() {
   try {
     const response = await fetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
-    const { revision, state, staffOrders: onlineOrders } = await response.json();
+    const { revision, state, staffOrders: onlineOrders, viewer } = await response.json();
     db = normalizeWorkspace(state ?? {});
     staffOrders = onlineOrders;
+    workspaceViewer = viewer ?? null;
     workspaceRevision = revision;
     remoteHasState = state !== null;
     workspaceStatus("");
@@ -268,6 +277,7 @@ function toggleSidebar() {
 function go(p) {
   if (!allowed().includes(p)) return;
   if (p === "Danh sách Cung") priceRoute = "";
+  selectedOrderId = null;
   page = p;
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
@@ -345,9 +355,6 @@ function monthlyOverview() {
 function render() {
   renderNavigation();
   let m = $("main");
-  const openOrders = new Set(
-    Array.from(m.querySelectorAll("details[data-order-id][open]"), (item) => item.dataset.orderId),
-  );
   m.innerHTML = `<h2>${page}</h2><p class="muted">NEXA / Quản trị nội bộ</p>`;
   if (page === "Tổng quan") {
     m.innerHTML += `<div class="grid">${[
@@ -369,28 +376,11 @@ function render() {
   if (page === "Kế toán") accounting();
   if (page === "Marketing") marketing();
   if (page === "Cài đặt") settings();
-  if (page === "Đơn hàng")
-    m.innerHTML +=
-      db.orders
-        .map(
-          (o) =>
-            `<details class="panel order-panel" data-order-id="${esc(o.id)}" ${openOrders.has(o.id) ? "open" : ""}>
-              <summary><strong>${esc(o.tour)}</strong> <time datetime="${esc(o.date)}">${esc(o.date)}</time></summary>
-              <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div></details>`,
-        )
-        .concat(staffOrders.map((order) => `<details class="panel order-panel" data-order-id="${esc(order.id)}" data-staff-order
-          ${openOrders.has(order.id) ? "open" : ""}>
-          <summary><strong>${esc(order.full_name)} · ${esc(order.tour)}</strong>
-            <time datetime="${esc(order.departure_date)}">${esc(order.departure_date)}</time>
-            <span>Xem chi tiết</span></summary>
-          <div class="order-details">
-            <h3>${esc(order.id)}</h3>
-            <p>${esc(order.full_name)} · ${esc(order.phone)}</p>
-            <p>${esc(order.guest_count)} khách · ${money(order.total_vnd)}</p>
-            ${order.source ? `<p>Nguồn khách ${esc(order.source)}</p>` : ""}
-            <div data-staff-order-detail aria-live="polite"></div>
-          </div></details>`))
-        .join("") || '<div class="panel">Chưa có đơn hàng.</div>';
+  if (page === "Đơn hàng") {
+    m.insertAdjacentHTML("beforeend", renderOrderList());
+    const detail = m.querySelector("[data-staff-order]");
+    if (detail) void loadStaffOrderDetail(detail);
+  }
   if (page === "Khách hàng")
     ((m.innerHTML += `<div class="panel"><input id="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"><div id="results"></div></div>`),
       customers());
@@ -403,6 +393,66 @@ function render() {
 
 
 }
+let selectedOrderId = null;
+let orderSearch = "";
+
+function orderListRows() {
+  const query = customerName(orderSearch);
+  const orders = [
+    ...db.orders.map((order) => ({
+      id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
+      count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
+      creator: order.creator ?? (order.captureCreator ? workspaceViewer : null),
+    })),
+    ...staffOrders.map((order) => ({
+      id: order.id, name: order.full_name, phone: order.phone, tour: order.tour,
+      date: order.departure_date, count: order.guest_count, total: order.total_vnd, creator: order.creator,
+    })),
+  ];
+  return orders.filter((order) =>
+    customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
+    .map((order) => `<tr>
+      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button></th>
+      <td><strong>${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
+      <td>${esc(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
+      <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
+      <td><strong>${esc(order.creator?.name || (order.creator?.email ? "Chưa đặt tên" : "—"))}</strong>
+        ${order.creator?.email ? `<small>${esc(order.creator.email)}</small>` : ""}</td>
+    </tr>`).join("") || `<tr><td colspan="7">${query ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
+}
+
+function renderOrderList() {
+  const o = db.orders.find((item) => item.id === selectedOrderId);
+  const order = staffOrders.find((item) => item.id === selectedOrderId);
+  if (o || order) {
+    return `<button type="button" class="alt" data-back-to-orders>← Danh sách đơn hàng</button>
+      <section class="panel order-panel" data-order-id="${esc(selectedOrderId)}" ${order ? "data-staff-order" : ""}>
+      ${o ? `
+        <div class="order-details"><h3>${esc(o.id)}</h3><p>${esc(o.tour)} · ${esc(o.date)}</p><p>${esc(o.rep)} · ${esc(o.phone)}</p><p><button class="gold" onclick="bulk('${o.id}')">+ Thu tiền / phân bổ theo khách</button> <button type="button" class="alt" data-guest-form-order="${esc(o.id)}" aria-haspopup="dialog">Form khách hàng (${o.guests.filter((g) => g.profile).length}/${o.guests.length})</button></p><div class="scroll"><table><tr><th>Khách</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td>${esc(g.name)}</td><td>${money(g.price)}</td><td>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td>${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}</td></tr>`).join("")}</table></div>${inlinePayment(o)}</div>
+      ` : `<div class="order-details">
+        <h3>${esc(order.id)}</h3>
+        <p>${esc(order.full_name)} · ${esc(order.phone)}</p>
+        <p>${esc(order.tour)} · ${esc(order.departure_date)}</p>
+        <p>${esc(order.guest_count)} khách · ${money(order.total_vnd)}</p>
+        ${order.source ? `<p>Nguồn khách ${esc(order.source)}</p>` : ""}
+        <div data-staff-order-detail aria-live="polite"></div>
+      </div>`}
+      </section>`;
+  }
+  return `<section class="panel order-list">
+    <div class="order-list-toolbar">
+      <label for="order-search">Tìm đơn hàng</label>
+      <input type="search" id="order-search" placeholder="Mã đơn, khách hàng, số điện thoại hoặc cung" value="${esc(orderSearch)}">
+      <button type="button" class="gold" onclick="go('Tạo đơn')">+ Tạo đơn</button>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Mã đơn</th><th scope="col">Khách hàng</th><th scope="col">Cung</th>
+        <th scope="col">Ngày khởi hành</th><th scope="col">Số khách</th><th scope="col">Giá trị đơn</th><th scope="col">Người tạo đơn</th></tr></thead>
+      <tbody id="order-list-rows">${orderListRows()}</tbody>
+    </table></div>
+  </section>`;
+}
+
 async function loadStaffOrderDetail(panel) {
   const content = panel.querySelector("[data-staff-order-detail]");
   if (content.dataset.state) return;
@@ -855,6 +905,7 @@ function create() {
     } else g.applied = 0;
   }
   let o = {
+    captureCreator: true,
     source: $("source").value,
     campaign: $("campaign").value,
     id: id("NX-ORD-"),
@@ -2282,11 +2333,27 @@ function cloudPage() {
   };
 }
 
-$("main").addEventListener("toggle", ({ target }) => {
-  if (target.matches("details[data-staff-order][open]")) void loadStaffOrderDetail(target);
-}, true);
+$("main").addEventListener("input", (event) => {
+  if (event.target.id !== "order-search") return;
+  orderSearch = event.target.value;
+  $("order-list-rows").innerHTML = orderListRows();
+});
 
 $("main").addEventListener("click", (event) => {
+  const openOrder = event.target.closest("[data-open-order]");
+  if (openOrder) {
+    selectedOrderId = openOrder.dataset.openOrder;
+    render();
+    $("main").querySelector("[data-back-to-orders]")?.focus();
+    return;
+  }
+  if (event.target.closest("[data-back-to-orders]")) {
+    const previousId = selectedOrderId;
+    selectedOrderId = null;
+    render();
+    $("main").querySelector(`[data-open-order="${CSS.escape(previousId)}"]`)?.focus();
+    return;
+  }
   const removeService = event.target.closest("[data-remove-service]");
   if (removeService) removeRouteService(removeService);
   const editPrice = event.target.closest("[data-edit-price]");

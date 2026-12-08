@@ -53,7 +53,11 @@ export async function GET(request) {
   const access = await authorizedClient(request);
   if (access.error) return access.error;
   const { data, error } = await access.client.rpc("nexa_list_staff_module_accounts");
-  return error ? reply({ error: "Chưa tải được danh sách tài khoản." }, 503) : reply(data);
+  if (error) return reply({ error: "Chưa tải được danh sách tài khoản." }, 503);
+  return reply(await Promise.all(data.map(async (account) => {
+    const { data: auth } = await access.client.auth.admin.getUserById(account.user_id);
+    return { ...account, name: auth?.user?.user_metadata?.full_name ?? null };
+  })));
 }
 
 export async function POST(request) {
@@ -64,9 +68,11 @@ export async function POST(request) {
   if (access.error) return access.error;
   const input = await request.json().catch(() => null);
   const email = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
   const password = input?.password;
   const modules = input?.modules;
   const owner = input?.owner === true;
+  if (!name || name.length > 120) return reply({ error: "Nhập tên tài khoản (tối đa 120 ký tự)." }, 400);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
       || typeof password !== "string" || password.length < 12 || Buffer.byteLength(password) > 72
       || !validModules(modules) || (!owner && !modules.length)) {
@@ -74,7 +80,9 @@ export async function POST(request) {
   }
 
   const { client } = access;
-  const created = await client.auth.admin.createUser({ email, password, email_confirm: true });
+  const created = await client.auth.admin.createUser({
+    email, password, email_confirm: true, user_metadata: { full_name: name },
+  });
   if (created.error || !created.data.user) {
     const duplicate = ["email_exists", "user_already_exists"].includes(created.error?.code);
     if (duplicate) return reply({ error: "Email này đã tồn tại." }, 409);
@@ -89,14 +97,14 @@ export async function POST(request) {
     // Resolve an ambiguous write before deleting an account that may have been activated.
     const lookup = await client.from("nexa_staff").select("role, active, modules").eq("user_id", account.user_id).maybeSingle();
     if (!lookup.error && lookup.data?.role === role && lookup.data.active
-        && JSON.stringify(lookup.data.modules) === JSON.stringify(account.modules)) return reply({ ...account, email }, 201);
+        && JSON.stringify(lookup.data.modules) === JSON.stringify(account.modules)) return reply({ ...account, email, name }, 201);
     if (!lookup.error && !lookup.data) {
       const cleanup = await client.auth.admin.deleteUser(account.user_id);
       if (!cleanup.error) return reply({ error: "Chưa lưu được quyền. Bạn có thể thử tạo lại." }, 503);
     }
     return reply({ error: "Chưa xác nhận được quyền tài khoản. Kiểm tra danh sách và Supabase trước khi thử lại." }, 503);
   }
-  return reply({ ...account, email }, 201);
+  return reply({ ...account, email, name }, 201);
 }
 
 export async function PATCH(request) {

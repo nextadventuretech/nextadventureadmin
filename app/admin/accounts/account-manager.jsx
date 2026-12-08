@@ -60,7 +60,7 @@ export default function AccountManager({ getToken, close, embedded }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: fields.get("email"), password: fields.get("password"),
+          name: fields.get("name"), email: fields.get("email"), password: fields.get("password"),
           owner: fields.has("owner"), modules: fields.getAll("modules"),
         }),
       }, getToken);
@@ -129,6 +129,7 @@ export default function AccountManager({ getToken, close, embedded }) {
         <fieldset disabled={saving || accounts === null}>
           <legend>Tạo tài khoản</legend>
           <div className="staff-grid">
+            <label>Tên tài khoản<input name="name" autoComplete="off" maxLength={120} required /></label>
             <label>Email<input name="email" type="email" autoComplete="off" maxLength={254} required /></label>
             <label>Mật khẩu<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
           </div>
@@ -147,7 +148,8 @@ export default function AccountManager({ getToken, close, embedded }) {
           <ul className="staff-orders">
             {accounts.map((account) => (
               <li key={account.user_id}>
-                <strong>{account.email}</strong>
+                <strong>{account.name || "Chưa đặt tên"}</strong>
+                <small>{account.email}</small>
                 <span>{account.active ? "Đang hoạt động" : "Đã vô hiệu hóa"}{account.role === "owner" && " · Chủ/Admin"}</span>
                 {account.role !== "owner" && (
                   <form onSubmit={(event) => updateModules(event, account)}>
