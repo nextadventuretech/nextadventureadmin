@@ -125,6 +125,7 @@ function normalizeWorkspace(state) {
 let db = normalizeWorkspace({});
 let staffOrders = [];
 let sharedRoster = [];
+let operationsReady = false;
 let workspaceViewer = null;
 let legacyCreators = {};
 let page = "Tổng quan", draft = null;
@@ -299,12 +300,21 @@ function go(p) {
   if (!allowed().includes(p)) return;
   if (p === "Danh sách Cung") priceRoute = "";
   selectedOrderId = null;
+  if (p === "Điều hành") operationsReady = false;
   page = p;
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
-  if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing", "Điều hành"].includes(p)) void refreshSharedOrders();
-  if (["Khách hàng", "Kế toán", "Điều hành"].includes(p)) void refreshSharedRoster(p);
+  if (p === "Điều hành") {
+    void Promise.all([refreshSharedOrders(), refreshSharedRoster(p)]).then(([orders, roster]) => {
+      if (page !== p) return;
+      operationsReady = Boolean(orders && roster);
+      if (operationsReady) render();
+      else $("operationsLoading").textContent = "Chưa tải được dữ liệu chuyến. Hãy mở lại Điều hành.";
+    });
+  }
+  if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
+  if (["Khách hàng", "Kế toán"].includes(p)) void refreshSharedRoster(p);
 }
 
 async function refreshSharedRoster(view) {
@@ -322,6 +332,7 @@ async function refreshSharedRoster(view) {
     });
     if (page === view && view === "Khách hàng") customers();
     else if (page === view && !$("main").contains(document.activeElement) && !$("dlg").open) render();
+    return true;
   } catch {
     if (page === view) workspaceStatus("Chưa tải được danh sách khách chung từ Supabase.");
   }
@@ -344,6 +355,7 @@ async function refreshSharedOrders() {
     if (rows && !rows.contains(document.activeElement)) rows.innerHTML = orderListRows();
     if (["Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing", "Điều hành"].includes(page) &&
         !$("main").contains(document.activeElement) && !$("dlg").open) render();
+    return true;
   } catch {
     // Keep the currently displayed creator information if the refresh fails.
   }
@@ -1923,6 +1935,10 @@ function openExpense(selectedTrip) {
   });
 }
 function operationsPage() {
+  if (!operationsReady) {
+    $("main").insertAdjacentHTML("beforeend", '<p id="operationsLoading" role="status">Đang tải dữ liệu chuyến từ Supabase…</p>');
+    return;
+  }
   const manifestFields = [
     ["Mã đơn", (guest) => guest.order.id],
     ...guestFormFields
