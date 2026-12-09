@@ -492,8 +492,19 @@ dialog:has(.participation-confirmation) {
   margin: 0 auto 0 0;
 }
 .order-list table {
-  min-width: 860px;
+  min-width: 1040px;
   margin: 0;
+}
+.order-list .order-customer {
+  width: 144px;
+}
+.order-list .order-customer strong,
+.order-list .order-customer small {
+  display: block;
+  max-width: 136px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .order-list thead {
   background: #edf3fa;

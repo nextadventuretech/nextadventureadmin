@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminCookie } from "../../../admin-session";
-import { canOpenOwnerWorkspace, ownerWorkspaceCookie, workspaceMembership } from "../../../owner-workspace";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie, workspaceMembership, workspaceModeCookie } from "../../../owner-workspace";
 import { permitsWorkspaceModule } from "../../../scoped-workspace";
 import { accountModules } from "../../../staff/roles";
 
@@ -31,6 +31,7 @@ export async function POST(request) {
     if (!modules.length) return new NextResponse(null, { status: 403, headers });
     const response = NextResponse.json({ role: membership.role, modules }, { headers });
     response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
+    response.cookies.set(workspaceModeCookie, membership.role === "owner" ? "owner" : "staff", cookieOptions);
     response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
@@ -42,17 +43,20 @@ export async function POST(request) {
     }
     const response = new NextResponse(null, { status: 204, headers });
     response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
+    response.cookies.set(workspaceModeCookie, scope ? "staff" : "owner", cookieOptions);
     return response;
   }
   if (fields?.get("intent") === "close-workspace") {
     const response = new NextResponse(null, { status: 204, headers });
     response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
+    response.cookies.set(workspaceModeCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
   if (fields?.get("intent") === "logout") {
     const response = redirectTo("/admin?signedOut=1");
     response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
+    response.cookies.set(workspaceModeCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
 

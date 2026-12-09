@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
+import { cookies } from "next/headers";
 import StaffWorkspace from "../staff/staff-workspace";
+import { ownerWorkspaceCookie, workspaceModeCookie } from "../owner-workspace";
 import "../staff/staff.css";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Đăng nhập | NEXA" };
 
-export default function AdminPage() {
+export default async function AdminPage({ searchParams }) {
   const url = process.env.NEXA_SUPABASE_URL;
   const key = process.env.NEXA_SUPABASE_PUBLISHABLE_KEY;
   let configured = false;
@@ -19,5 +22,13 @@ export default function AdminPage() {
   } catch {
     // Keep the sign-in page available before Supabase is configured.
   }
-  return <StaffWorkspace url={configured ? url : null} publishableKey={configured ? key : null} demo={demo} />;
+  const [jar, query] = await Promise.all([cookies(), searchParams]);
+  const mode = jar.get(workspaceModeCookie)?.value;
+  const token = jar.get(ownerWorkspaceCookie)?.value;
+  // This only starts the iframe earlier. Its middleware and API still authorize the session.
+  const initialWorkspace = configured && query?.signedOut === undefined && token && token.length <= 3500
+    && (mode === "staff" || mode === "owner") ? mode : null;
+  return <StaffWorkspace url={configured ? url : null} publishableKey={configured ? key : null}
+    demo={demo} initialWorkspace={initialWorkspace}
+    initialSessionDigest={initialWorkspace ? createHash("sha256").update(token).digest("hex") : null} />;
 }

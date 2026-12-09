@@ -498,31 +498,45 @@ function render() {
 let selectedOrderId = null;
 let orderSearch = "";
 
+function orderListStatus(cancelled, hasReserve, activeCount, total, due) {
+  const order = cancelled ? "Đã hủy" : hasReserve ? (activeCount ? "Có khách bảo lưu" : "Bảo lưu") : "Xác nhận";
+  const payment = cancelled || !activeCount ? "—"
+    : !total ? "Không phải thu" : due <= 0 ? "Đã thanh toán đủ" : due >= total ? "Chưa thanh toán" : "Thanh toán một phần";
+  return { order, payment };
+}
+
 function orderListRows() {
   const query = customerName(orderSearch);
+  const reservedOrders = new Set(db.credits.map((credit) => credit.order).filter(Boolean));
   const orders = [
-    ...db.orders.map((order) => ({
-      id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
-      count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0), cancelled: order.cancelled,
-      creator: legacyCreators[order.id] ?? order.creator ?? (order.captureCreator ? workspaceViewer : null),
-    })),
+    ...db.orders.map((order) => {
+      const active = order.guests.filter((guest) => guest.status === "Xác nhận");
+      const activeTotal = active.reduce((sum, guest) => sum + num(guest.price), 0);
+      const due = active.reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0);
+      return {
+        id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
+        count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
+        status: orderListStatus(order.cancelled, order.guests.some((guest) => guest.status === "Bảo lưu"), active.length, activeTotal, due),
+        creator: legacyCreators[order.id] ?? order.creator ?? (order.captureCreator ? workspaceViewer : null),
+      };
+    }),
     ...staffOrders.map((order) => ({
       id: order.id, name: order.full_name, phone: order.phone, tour: order.tour,
       date: order.departure_date, count: order.guest_count, total: order.total_vnd, creator: order.creator,
-      cancelled: order.cancelled,
+      status: orderListStatus(order.cancelled, reservedOrders.has(order.id), num(order.guest_count), num(order.total_vnd), staffOutstanding(order)),
     })),
   ];
   return orders.filter((order) =>
     customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
     .map((order) => `<tr>
-      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button>
-        ${order.cancelled ? "<small>Đã hủy</small>" : ""}</th>
-      <td><strong>${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
+      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button></th>
+      <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
       <td>${esc(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
+      <td>${esc(order.status.order)}</td><td>${esc(order.status.payment)}</td>
       <td><strong>${esc(order.creator?.name || (order.creator?.email ? "Chưa đặt tên" : "—"))}</strong>
         ${order.creator?.email ? `<small>${esc(order.creator.email)}</small>` : ""}</td>
-    </tr>`).join("") || `<tr><td colspan="7">${query ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="9">${query ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
 }
 
 function renderOrderList() {
@@ -583,8 +597,9 @@ function renderOrderList() {
       <button type="button" class="gold" onclick="go('Tạo đơn')">+ Tạo đơn</button>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th scope="col">Mã đơn</th><th scope="col">Khách hàng</th><th scope="col">Cung</th>
-        <th scope="col">Ngày khởi hành</th><th scope="col">Số khách</th><th scope="col">Giá trị đơn</th><th scope="col">Người tạo đơn</th></tr></thead>
+      <thead><tr><th scope="col">Mã đơn</th><th scope="col" class="order-customer">Khách hàng</th><th scope="col">Cung</th>
+        <th scope="col">Ngày khởi hành</th><th scope="col">Số khách</th><th scope="col">Giá trị đơn</th>
+        <th scope="col">Tình trạng đơn hàng</th><th scope="col">Tình trạng thanh toán</th><th scope="col">Người tạo đơn</th></tr></thead>
       <tbody id="order-list-rows">${orderListRows()}</tbody>
     </table></div>
   </section>`;

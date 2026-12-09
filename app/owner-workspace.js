@@ -1,4 +1,5 @@
 export const ownerWorkspaceCookie = "nexa_owner_workspace";
+export const workspaceModeCookie = "nexa_workspace_mode";
 
 function supabaseHeaders(token) {
   const base = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");

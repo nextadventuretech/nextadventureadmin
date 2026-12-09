@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { adminCookie, adminCredentials, validAdminSession } from "./app/admin-session";
-import { canOpenOwnerWorkspace, ownerWorkspaceCookie, workspaceMembership } from "./app/owner-workspace";
+import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "./app/owner-workspace";
 import { permitsWorkspaceModule, scopedModules } from "./app/scoped-workspace";
 
 const ownerWorkspacePaths = new Set([
-  "/", "/workspace.html", "/workspace.css", "/workspace.js", "/workspace-xlsx.js",
-  "/admin/accounts", "/api/guest-links", "/api/admin/tour-prices",
+  "/", "/workspace.html", "/admin/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
+const workspaceAssets = new Set(["/workspace.css", "/workspace.js", "/workspace-xlsx.js"]);
 
 export async function middleware(request) {
   const headers = {
@@ -17,6 +17,8 @@ export async function middleware(request) {
     return NextResponse.next({ headers: { ...headers, "Referrer-Policy": "no-referrer" } });
   }
   const path = request.nextUrl.pathname;
+  // These static files contain only the interface. The workspace and its data remain protected.
+  if (workspaceAssets.has(path)) return NextResponse.next({ headers: { "X-Robots-Tag": "noindex" } });
   if (["/admin", "/staff", "/admin/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
     "/api/staff/shared-data", "/api/staff/module-workspace"].includes(path)) {
     return NextResponse.next({ headers });
@@ -26,9 +28,7 @@ export async function middleware(request) {
   const ownerToken = request.cookies.get(ownerWorkspaceCookie)?.value;
   const allowedOwner = ownerWorkspacePaths.has(path) && ownerToken;
   const scope = request.nextUrl.searchParams.get("module");
-  const scopedAsset = ["/workspace.css", "/workspace.js", "/workspace-xlsx.js"].includes(path);
   if ((path === "/workspace.html" && scope && (scope === "staff" || Object.hasOwn(scopedModules, scope)) && await permitsWorkspaceModule(ownerToken, scope))
-      || (scopedAsset && await workspaceMembership(ownerToken))
       || (path === "/api/admin/tour-prices" && await permitsWorkspaceModule(ownerToken, "operations"))
       || (path === "/api/guest-links" && await permitsWorkspaceModule(ownerToken, "customers"))) {
     return NextResponse.next({ headers });

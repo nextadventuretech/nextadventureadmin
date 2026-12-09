@@ -13,20 +13,21 @@ function ownerSession(intent, token, scope) {
   });
 }
 
-export default function StaffWorkspace({ url, publishableKey, demo }) {
+export default function StaffWorkspace({ url, publishableKey, demo, initialWorkspace, initialSessionDigest }) {
   const client = useMemo(() => url && createClient(url, publishableKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: sessionStorageKey },
   }), [url, publishableKey]);
-  const [ownerWorkspaceOpen, setOwnerWorkspaceOpen] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState(initialWorkspace);
   const [busy, setBusy] = useState(false);
   const [restoringSession, setRestoringSession] = useState(Boolean(client));
   const [error, setError] = useState("");
   const ownerActive = useRef(false);
-  const workspaceScope = useRef(null);
+  const workspaceScope = useRef(initialWorkspace === "staff" ? "staff" : null);
   const ownerFrame = useRef(null);
   const recoveringFrame = useRef(false);
   const refreshedOwnerToken = useRef(null);
   const ownerRefresh = useRef(null);
+  const sessionGeneration = useRef(0);
 
   async function login(event) {
     event.preventDefault();
@@ -53,16 +54,23 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
   }
 
   async function openSession(session) {
+    const generation = ++sessionGeneration.current;
     const response = await ownerSession("open-session", session.access_token);
+    if (generation !== sessionGeneration.current) return;
     if (!response.ok) {
+      setWorkspaceMode(null);
       setError(response.status === 403 ? "Tài khoản chưa được cấp quyền nhân viên." : "Không kiểm tra được quyền nhân viên. Hãy thử lại.");
       return;
     }
     const { role } = await response.json();
+    if (generation !== sessionGeneration.current) return;
     workspaceScope.current = role === "owner" ? null : "staff";
     ownerActive.current = true;
     refreshedOwnerToken.current = session.access_token;
-    setOwnerWorkspaceOpen(true);
+    setWorkspaceMode(role === "owner" ? "owner" : "staff");
+    const frame = ownerFrame.current?.contentDocument;
+    if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
+      && !frame.getElementById("main")) void recoverOwnerFrame();
   }
 
   useEffect(() => {
@@ -73,10 +81,11 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         window.setTimeout(() => { if (active) void renewOwnerSession(); }, 0);
       }
       if (event === "SIGNED_OUT") {
+        sessionGeneration.current += 1;
         ownerActive.current = false;
         workspaceScope.current = null;
         refreshedOwnerToken.current = null;
-        setOwnerWorkspaceOpen(false);
+        setWorkspaceMode(null);
         void ownerSession("close-workspace").catch(() => {});
       }
     });
@@ -94,9 +103,26 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
           return;
         }
         const { data } = await client.auth.getSession();
-        if (data.session && active) await openSession(data.session);
+        if (!active) return;
+        if (data.session) {
+          const token = data.session.access_token;
+          const digest = initialSessionDigest && globalThis.crypto?.subtle
+            ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)) : null;
+          if (!active) return;
+          if (digest && Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") === initialSessionDigest) {
+            ownerActive.current = true;
+            refreshedOwnerToken.current = token;
+            const frame = ownerFrame.current?.contentDocument;
+            if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
+              && !frame.getElementById("main")) void recoverOwnerFrame();
+          } else await openSession(data.session);
+        }
+        else if (initialWorkspace) {
+          setWorkspaceMode(null);
+          void ownerSession("close-workspace").catch(() => {});
+        }
       } catch {
-        if (active) setError("Chưa khôi phục được phiên. Hãy tải lại trang để thử lại.");
+        if (active && !initialWorkspace) setError("Chưa khôi phục được phiên. Hãy tải lại trang để thử lại.");
       } finally {
         if (active) setRestoringSession(false);
       }
@@ -125,7 +151,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       window.removeEventListener("message", renewFromFrame);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [client]);
+  }, [client, initialWorkspace, initialSessionDigest]);
 
   async function renewOwnerSession(force = false) {
     if (!ownerActive.current) return false;
@@ -166,16 +192,37 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
       recoveringFrame.current = false;
       return;
     }
-    if (recoveringFrame.current) return;
-    if (await renewOwnerSession(true) && ownerFrame.current === frame) {
-      recoveringFrame.current = true;
-      frame.contentWindow.location.replace(frame.src);
+    if (recoveringFrame.current || !ownerActive.current) return;
+    recoveringFrame.current = true;
+    try {
+      if (await renewOwnerSession(true)) {
+        if (ownerFrame.current === frame) frame.contentWindow.location.replace(frame.src);
+        return;
+      }
+      const { data } = await client.auth.getSession();
+      if (!data.session) setWorkspaceMode(null);
+      else await openSession(data.session);
+    } catch {
+      setWorkspaceMode(null);
+      setError("Chưa khôi phục được phiên. Hãy tải lại trang để thử lại.");
+    } finally {
+      recoveringFrame.current = false;
     }
   }
 
-  if (ownerWorkspaceOpen) {
+  if (workspaceMode) {
     return <iframe ref={ownerFrame} onLoad={recoverOwnerFrame} className="staff-original-workspace" title="Workspace quản trị NEXA"
-      src={workspaceScope.current ? "/workspace.html?module=staff" : "/workspace.html?v=nexa-original-workspace"} />;
+      src={workspaceMode === "staff" ? "/workspace.html?module=staff" : "/workspace.html?v=nexa-original-workspace"} />;
+  }
+
+  if (restoringSession) {
+    return (
+      <main className="staff staff-login-page" aria-busy="true">
+        <header className="staff-header">
+          <div><span className="staff-brand">NEXA</span><p role="status">Đang mở workspace…</p></div>
+        </header>
+      </main>
+    );
   }
 
   return (
@@ -187,10 +234,10 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
         {error && <p className="staff-error" role="alert">{error}</p>}
         <form className="staff-card staff-login" onSubmit={login}>
           {!client && <p>Trang nhân viên đang chờ cấu hình Supabase.</p>}
-          <fieldset disabled={busy || restoringSession || !client}>
+          <fieldset disabled={busy || !client}>
             <label>Email<input name="email" type="email" autoComplete="username" required /></label>
             <label>Mật khẩu<input name="password" type="password" autoComplete="current-password" required /></label>
-            <button className="staff-primary">{restoringSession ? "Đang kiểm tra phiên…" : busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
+            <button className="staff-primary">{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
           </fieldset>
         </form>
       </main>
