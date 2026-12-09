@@ -609,11 +609,28 @@ function orderCreatedLabel(value) {
   return Number.isFinite(time) ? orderCreatedFormatter.format(time) : "—";
 }
 
+function newestOrdersFirst(numberedOrders, onlineOrders) {
+  const byCode = new Intl.Collator("vi", { numeric: true });
+  const createdTime = (order) => Date.parse(order.createdAt) || 0;
+  numberedOrders.sort((a, b) => byCode.compare(b.id, a.id));
+  onlineOrders.sort((a, b) => createdTime(b) - createdTime(a) || byCode.compare(b.id, a.id));
+  const ordered = [];
+  let index = 0;
+  for (const order of numberedOrders) {
+    while (index < onlineOrders.length && createdTime(onlineOrders[index]) > createdTime(order)
+      && !order.creatorPending) {
+      ordered.push(onlineOrders[index++]);
+    }
+    ordered.push(order);
+  }
+  return ordered.concat(onlineOrders.slice(index));
+}
+
 function orderListRows() {
   const query = customerName(orderSearch);
   const reservedOrders = new Set(db.credits.map((credit) => credit.order).filter(Boolean));
-  const orders = [
-    ...db.orders.map((order) => {
+  const orders = newestOrdersFirst(
+    db.orders.map((order) => {
       const active = order.guests.filter((guest) => guest.status === "Xác nhận");
       const activeTotal = active.reduce((sum, guest) => sum + num(guest.price), 0);
       const due = active.reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0);
@@ -622,15 +639,16 @@ function orderListRows() {
         count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
         status: orderListStatus(order.cancelled, order.guests.some((guest) => guest.status === "Bảo lưu"), active.length, activeTotal, due),
         createdAt: legacyOrderCreatedAt[order.id],
+        creatorPending: order.captureCreator === true,
         creator: legacyCreators[order.id] ?? order.creator ?? (order.captureCreator ? workspaceViewer : null),
       };
     }),
-    ...staffOrders.map((order) => ({
+    staffOrders.map((order) => ({
       id: order.id, name: order.full_name, phone: order.phone, tour: order.tour,
       date: order.departure_date, count: order.guest_count, total: order.total_vnd, creator: order.creator, createdAt: order.created_at,
       status: orderListStatus(order.cancelled, reservedOrders.has(order.id), num(order.guest_count), num(order.total_vnd), staffOutstanding(order)),
     })),
-  ];
+  );
   return orders.filter((order) =>
     (!orderTourFilter || order.tour === orderTourFilter) && (!orderDateFilter || order.date === orderDateFilter)
     && customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
