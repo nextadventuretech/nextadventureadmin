@@ -370,7 +370,10 @@ async function refreshSharedOrders() {
       remoteHasState = online.state !== null;
     }
     const rows = $("order-list-rows");
-    if (rows && !rows.contains(document.activeElement)) rows.innerHTML = orderListRows();
+    if (rows && !rows.contains(document.activeElement)) {
+      refreshOrderListFilters();
+      rows.innerHTML = orderListRows();
+    }
     if (["Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing", "Điều hành"].includes(page) &&
         !$("main").contains(document.activeElement) && !$("dlg").open) render();
     return true;
@@ -497,6 +500,29 @@ function render() {
 }
 let selectedOrderId = null;
 let orderSearch = "";
+let orderTourFilter = "";
+let orderDateFilter = "";
+
+function orderListFilterOptions() {
+  const tours = [...db.routes].sort((a, b) => a.localeCompare(b, "vi"));
+  if (orderTourFilter && !tours.includes(orderTourFilter)) orderTourFilter = "";
+  const scheduledTours = orderTourFilter ? [orderTourFilter] : tours;
+  const dates = [...new Set(scheduledTours.flatMap((tour) =>
+    Object.hasOwn(db.routeSchedules, tour) ? db.routeSchedules[tour] : []))].sort();
+  if (orderDateFilter && !dates.includes(orderDateFilter)) orderDateFilter = "";
+  return {
+    tours: '<option value="">Tất cả cung</option>' + tours.map((tour) =>
+      `<option value="${esc(tour)}" ${tour === orderTourFilter ? "selected" : ""}>${esc(tour)}</option>`).join(""),
+    dates: '<option value="">Tất cả ngày</option>' + dates.map((date) =>
+      `<option value="${esc(date)}" ${date === orderDateFilter ? "selected" : ""}>${esc(date.split("-").reverse().join("/"))}</option>`).join(""),
+  };
+}
+
+function refreshOrderListFilters() {
+  const filters = orderListFilterOptions();
+  $("order-tour-filter").innerHTML = filters.tours;
+  $("order-date-filter").innerHTML = filters.dates;
+}
 
 function orderListStatus(cancelled, hasReserve, activeCount, total, due) {
   const order = cancelled ? "Đã hủy" : hasReserve ? (activeCount ? "Có khách bảo lưu" : "Bảo lưu") : "Xác nhận";
@@ -527,7 +553,8 @@ function orderListRows() {
     })),
   ];
   return orders.filter((order) =>
-    customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
+    (!orderTourFilter || order.tour === orderTourFilter) && (!orderDateFilter || order.date === orderDateFilter)
+    && customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
     .map((order) => `<tr>
       <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button></th>
       <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
@@ -536,7 +563,7 @@ function orderListRows() {
       <td>${esc(order.status.order)}</td><td>${esc(order.status.payment)}</td>
       <td><strong>${esc(order.creator?.name || (order.creator?.email ? "Chưa đặt tên" : "—"))}</strong>
         ${order.creator?.email ? `<small>${esc(order.creator.email)}</small>` : ""}</td>
-    </tr>`).join("") || `<tr><td colspan="9">${query ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="9">${query || orderTourFilter || orderDateFilter ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
 }
 
 function renderOrderList() {
@@ -590,11 +617,16 @@ function renderOrderList() {
       <section class="panel detail-card detail-history" data-order-changes="${esc(selectedOrderId)}"></section>
     </article>`;
   }
+  const filters = orderListFilterOptions();
   return `<section class="panel order-list">
     <div class="order-list-toolbar">
       <label for="order-search">Tìm đơn hàng</label>
       <input type="search" id="order-search" placeholder="Mã đơn, khách hàng, số điện thoại hoặc cung" value="${esc(orderSearch)}">
       <button type="button" class="gold" onclick="go('Tạo đơn')">+ Tạo đơn</button>
+      <div class="order-list-filters">
+        <label>Cung<select id="order-tour-filter">${filters.tours}</select></label>
+        <label>Ngày khởi hành<select id="order-date-filter">${filters.dates}</select></label>
+      </div>
     </div>
     <div class="scroll"><table>
       <thead><tr><th scope="col">Mã đơn</th><th scope="col" class="order-customer">Khách hàng</th><th scope="col">Cung</th>
@@ -3311,6 +3343,16 @@ function cloudPage() {
     save();
   };
 }
+
+$("main").addEventListener("change", (event) => {
+  if (event.target.id === "order-tour-filter") {
+    orderTourFilter = event.target.value;
+    refreshOrderListFilters();
+  } else if (event.target.id === "order-date-filter") {
+    orderDateFilter = event.target.value;
+  } else return;
+  $("order-list-rows").innerHTML = orderListRows();
+});
 
 $("main").addEventListener("input", (event) => {
   const detailForm = event.target.closest("[data-detail-draft]");
