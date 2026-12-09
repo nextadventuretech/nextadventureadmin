@@ -573,6 +573,8 @@ dialog:has(.participation-confirmation) {
 .customer-list table { min-width: 720px; }
 .customer-detail-row td { background: #f6f9fd; padding: 16px 18px; }
 .customer-detail-row h3:first-child { margin-top: 0; }
+.customer-linked-order + .customer-linked-order { margin-top: 12px; border-top: 1px solid #dce5ef; }
+.customer-linked-order > p { margin: 8px 0; }
 .order-list tbody tr:hover {
   background: #f6f9fd;
 }

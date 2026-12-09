@@ -320,6 +320,7 @@ function go(p) {
   if (!allowed().includes(p)) return;
   if (p === "Danh sách Cung") priceRoute = "";
   selectedOrderId = null;
+  expandedCustomerId = null;
   if (p === "Điều hành") operationsReady = false;
   page = p;
   render();
@@ -518,8 +519,7 @@ function render() {
       <label for="search">Tìm khách hàng</label>
       <input id="search" type="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"></div>
       <div class="scroll"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
-        <th scope="col">Lượt đặt</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th>
-        <th scope="col">Thao tác</th></tr></thead><tbody id="results"></tbody></table></div></section>`),
+        <th scope="col">Số đơn</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th></tr></thead><tbody id="results"></tbody></table></div></section>`),
       customers());
   if (page === "Bảo lưu")
     m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
@@ -1422,15 +1422,22 @@ function saveBookingForm(order, guest) {
   };
 }
 
+let expandedCustomerId = null;
+
 function customers() {
+  const results = $("results");
+  const focusedName = document.activeElement?.dataset.customerDetail;
   const query = $("search").value.trim();
   const phoneQuery = /^[+\d().\s-]+$/.test(query) ? customerPhone(query) || normalize(query) : "";
-  const directory = new Map(sharedCustomerDirectory.map((customer) => [customer.phone, { customer, bookings: [] }]));
+  const directoryByPhone = new Map(sharedCustomerDirectory.map((customer) => [customer.phone, customer.id]));
+  const ordersByCustomer = new Map();
   for (const guest of [...guests(), ...sharedRoster.map(rosterGuest)]) {
-    const phone = customerPhone(guest.phone || guest.profile?.phone);
-    if (!phone) continue;
-    if (!directory.has(phone)) directory.set(phone, { customer: { phone }, bookings: [] });
-    directory.get(phone).bookings.push(guest);
+    const customerId = directoryByPhone.get(customerPhone(guest.online ? guest.phone ?? guest.profile?.phone : guest.phone || guest.profile?.phone));
+    if (!customerId) continue;
+    if (!ordersByCustomer.has(customerId)) ordersByCustomer.set(customerId, new Map());
+    const orders = ordersByCustomer.get(customerId);
+    if (!orders.has(guest.order.id)) orders.set(guest.order.id, { order: guest.order, bookings: [] });
+    orders.get(guest.order.id).bookings.push(guest);
   }
   const fixedFields = guestFormFields.filter(([key]) =>
     reusableGuestFields.has(key) && !["name", "phone"].includes(key),
@@ -1439,37 +1446,47 @@ function customers() {
     ...guestFormFields.filter(([key]) => !reusableGuestFields.has(key) && key !== "identity"),
     ...db.fields.map(({key, label}) => [key, label]),
   ];
-  $("results").innerHTML = [...directory.values()].filter(({ customer, bookings }) => !query
-    || (phoneQuery && customer.phone.includes(phoneQuery))
-    || [customer.full_name, ...bookings.map((booking) => booking.name)].some((name) => customerName(name).includes(customerName(query))))
-    .map(({ customer, bookings }, index) => {
-    const ordered = [...bookings].sort((a, b) => b.order.date.localeCompare(a.order.date));
-    const recent = ordered[0]?.order;
-    const guestName = customer.full_name ?? ordered[0]?.name;
+  const canOpenOrder = allowed().includes("Đơn hàng");
+  results.innerHTML = sharedCustomerDirectory.map((customer) => {
+    const orders = [...(ordersByCustomer.get(customer.id)?.values() ?? [])]
+      .sort((a, b) => (b.order.date ?? "").localeCompare(a.order.date ?? "") || a.order.id.localeCompare(b.order.id));
+    const bookings = orders.flatMap((entry) => entry.bookings);
+    if (query && !(phoneQuery && customer.phone.includes(phoneQuery)) &&
+      ![customer.full_name, ...bookings.map((booking) => booking.name)].some((name) => customerName(name).includes(customerName(query)))) return "";
+    const recent = orders[0]?.order;
+    const guestName = customer.full_name || bookings[0]?.name || "Khách chưa có tên";
+    const detailsId = "customer-detail-" + customer.id;
+    const expanded = expandedCustomerId === customer.id;
     const profile = { ...customer.profile };
     for (const [key] of fixedFields) {
-      profile[key] = ordered.find((booking) => booking.profile?.[key])?.profile[key] ?? profile[key];
+      profile[key] = bookings.find((booking) => booking.profile?.[key])?.profile[key] ?? profile[key];
     }
-    const detailsId = "customer-detail-" + index;
-    return `<tr${customer.id ? ` data-customer-id="${esc(customer.id)}"` : ""}>
-      <th scope="row">${esc(guestName || "Khách chưa có tên")}</th>
-      <td>${esc(customer.phone)}</td><td class="order-count">${ordered.length}</td>
+    return `<tr data-customer-id="${esc(customer.id)}">
+      <th scope="row"><button type="button" class="order-code" data-customer-detail="${esc(customer.id)}"
+        aria-controls="${esc(detailsId)}" aria-expanded="${expanded}">${esc(guestName)}</button></th>
+      <td>${esc(customer.phone)}</td><td class="order-count">${orders.length}</td>
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
-      <td><button type="button" class="alt" data-customer-detail="${detailsId}"
-        aria-controls="${detailsId}" aria-expanded="false">Xem chi tiết</button></td>
-    </tr><tr id="${detailsId}" class="customer-detail-row" hidden><td colspan="6">
-      <h3>Hồ sơ khách</h3>
-      ${customerDetails(fixedFields, profile)}
-      <h3>Lịch sử chuyến</h3>
-      ${ordered.map((booking) => `<details class="guest-roster-trip">
-        <summary>${esc(booking.order.tour)} · ${esc(booking.order.date)} · ${esc(booking.status)}</summary>
-        ${customerDetails(tripFields, booking.profile)}
-        ${booking.online
-          ? `<button type="button" class="alt" data-guest-form-order="${esc(booking.order.id)}">Form khách hàng</button>`
-          : `<button class="alt" data-edit-customer-order="${esc(booking.order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>`}
-      </details>`).join("")}
+    </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="5">
+      ${expanded ? `<h3>Hồ sơ khách</h3>
+      ${customerDetails([["full_name", "Họ và tên"], ["phone", "Số điện thoại"], ...fixedFields],
+        { ...profile, full_name: guestName, phone: customer.phone })}
+      <h3>Đơn hàng đã liên kết (${orders.length})</h3>
+      ${orders.map(({ order, bookings }) => `<article class="customer-linked-order">
+        <p>${canOpenOrder
+          ? `<button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button>`
+          : `<strong>${esc(order.id)}</strong>`}
+          · ${esc(order.tour || "—")} · ${order.date ? esc(calendarDateLabel(order.date)) : "—"}</p>
+        ${bookings.map((booking) => `<details class="guest-roster-trip">
+          <summary>${esc(booking.name || guestName)} · ${esc(booking.status || "—")}</summary>
+          ${customerDetails(tripFields, booking.profile)}
+          ${booking.online
+            ? `<button type="button" class="alt" data-guest-form-order="${esc(order.id)}">Form khách hàng</button>`
+            : `<button type="button" class="alt" data-edit-customer-order="${esc(order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>`}
+        </details>`).join("")}
+      </article>`).join("") || '<p class="muted">Khách này chưa có đơn hàng liên kết.</p>'}` : ""}
     </td></tr>`;
-  }).join("") || '<tr><td colspan="6">Không tìm thấy khách hàng.</td></tr>';
+  }).join("") || '<tr><td colspan="5">Không tìm thấy khách hàng.</td></tr>';
+  if (focusedName) results.querySelector(`[data-customer-detail="${CSS.escape(focusedName)}"]`)?.focus();
 }
 
 let priceRoute = "";
@@ -3505,6 +3522,7 @@ $("main").addEventListener("click", (event) => {
   if (cancel) void cancelSharedOrder(cancel);
   const openOrder = event.target.closest("[data-open-order]");
   if (openOrder) {
+    if (!allowed().includes("Đơn hàng")) return;
     if (page !== "Đơn hàng") go("Đơn hàng");
     selectedOrderId = openOrder.dataset.openOrder;
     render();
@@ -3544,10 +3562,9 @@ $("main").addEventListener("click", (event) => {
   if (edit) editGuest(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
   const customer = event.target.closest("[data-customer-detail]");
   if (customer) {
-    const details = $(customer.dataset.customerDetail);
-    details.hidden = !details.hidden;
-    customer.setAttribute("aria-expanded", String(!details.hidden));
-    customer.textContent = details.hidden ? "Xem chi tiết" : "Thu gọn";
+    const customerId = customer.dataset.customerDetail;
+    expandedCustomerId = expandedCustomerId === customerId ? null : customerId;
+    customers();
   }
 });
 
