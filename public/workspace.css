@@ -985,3 +985,8 @@ dialog:has(.participation-confirmation) {
 @media (max-width: 740px) {
   .route-schedule { grid-template-columns: minmax(0, 1fr); padding: 10px; }
 }
+
+.guest-pending-removal { opacity: .55; }
+.guest-pending-removal [data-guest-name] { text-decoration: line-through; }
+.detail-guest-count { margin: 5px 0 0; color: #566176; font-size: .875rem; }
+.detail-guest-count strong { margin-left: 6px; color: #18304b; }

@@ -52,6 +52,7 @@ export async function applyOrderWorkspace(client, token, current, orders, input,
       || !isText(order.tour, 120) || !isText(order.date, 10) || !Object.hasOwn(current.routeSchedules ?? {}, order.tour)
       || !current.routeSchedules[order.tour].includes(order.date)
       || !isText(order.source ?? "", 120) || !isText(order.campaign ?? "", 250)
+      || !Number.isFinite(order.groupDiscount ?? 0) || (order.groupDiscount ?? 0) < 0 || (order.groupDiscount ?? 0) > 100
       || !Array.isArray(order.guests) || !order.guests.length || order.guests.length > 100) return invalid();
     const [price, retired, auth] = await Promise.all([
       client.from("nexa_tour_prices").select("base,one,round,extra").eq("tour", order.tour)
@@ -69,7 +70,7 @@ export async function applyOrderWorkspace(client, token, current, orders, input,
         || !isText(guest.phone, 30) || typeof guest.service !== "string" || retiredKeys.has(guest.service)) return invalid();
       knownGuests.add(guest.id);
       const listed = ["base", "one", "round"].includes(guest.service) ? price.data[guest.service] : price.data.extra?.[guest.service];
-      if (listed == null || ![guest.price, guest.deposit, guest.cash, guest.paid, guest.applied].every(isAmount)
+      if (listed == null || ![guest.price, guest.deposit, guest.cash, guest.paid, guest.applied, guest.discount ?? 0].every(isAmount)
         || guest.price > Number(listed) || guest.deposit > guest.price || guest.paid > guest.price
         || guest.paid !== guest.cash + guest.applied || (orderTotals.get(guest.id) ?? 0) !== guest.cash) return invalid();
       if (guest.applied) {
@@ -83,13 +84,14 @@ export async function applyOrderWorkspace(client, token, current, orders, input,
       }
       orderTotals.delete(guest.id);
       const { id, name, phone, service, price: actual, deposit, paid, cash, credit, applied } = guest;
-      guests.push({ id, name, phone, service, price: actual, deposit, paid, cash, credit: credit ?? "", applied, status: "Xác nhận" });
+      guests.push({ id, name, phone, service, price: actual, deposit, discount: guest.discount ?? 0,
+        paid, cash, credit: credit ?? "", applied, status: "Xác nhận" });
     }
     if (orderTotals.size) return invalid();
     totals.delete(order.id);
     const user = auth.data.user;
     orderUpdates.set(order.id, { id: order.id, rep: order.rep, phone: order.phone, tour: order.tour, date: order.date,
-      source: order.source ?? "", campaign: order.campaign ?? "", guests,
+      source: order.source ?? "", campaign: order.campaign ?? "", groupDiscount: order.groupDiscount ?? 0, guests,
       creator: { id: user.id, email: user.email, name: user.user_metadata?.full_name ?? null } });
   }
 

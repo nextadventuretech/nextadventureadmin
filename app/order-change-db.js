@@ -10,7 +10,8 @@ export function validOrderChange(input) {
 
 export function validOrderDetail(input) {
   return typeof input?.orderId === "string" && Number.isSafeInteger(input.version) && input.version >= 0
-    && (input.contact || input.itinerary || input.paid)
+    && (input.contact || input.itinerary || input.paid || input.options)
+    && (input.options === undefined || (input.options && typeof input.options === "object" && !Array.isArray(input.options)))
     && (input.paid === undefined || (input.paid && typeof input.paid === "object" && !Array.isArray(input.paid)
       && Object.values(input.paid).every((entry) => [entry?.before, entry?.amount]
         .every((value) => Number.isSafeInteger(value) && value >= 0 && value < 1e15))))
@@ -40,9 +41,10 @@ export async function orderChange(request, client, orderKey, input) {
     accessToken: async () => token,
   });
   const { data, error } = input?.action === "save_detail"
-    ? await viewer.rpc(input.paid ? "nexa_save_order_detail_with_payments" : "nexa_save_order_detail", {
+    ? await viewer.rpc(input.options ? "nexa_save_order_expanded" : input.paid ? "nexa_save_order_detail_with_payments" : "nexa_save_order_detail", {
       p_order: orderId, p_version: input.version, p_contact: input.contact ?? null, p_itinerary: input.itinerary ?? null,
-      ...(input.paid && { p_paid: input.paid }),
+      ...((input.options || input.paid) && { p_paid: input.paid ?? null }),
+      ...(input.options && { p_options: input.options }),
     })
     : input
     ? await viewer.rpc("nexa_save_order_change", {
@@ -55,11 +57,12 @@ export async function orderChange(request, client, orderKey, input) {
   if (error?.code?.startsWith("22")) return reply({ error: "Thông tin thay đổi không hợp lệ." }, 400);
   if (error) return reply({ error: "Chưa xử lý được thay đổi trên Supabase." }, 503);
   if (!input && data.canChange) {
-    const [retiredRows, priceRows] = await Promise.all([
+    const [retiredRows, priceRows, expanded] = await Promise.all([
       catalogRows((from, to) => client.from("nexa_retired_tour_services").select("tour,service")
         .order("tour").order("service").range(from, to)),
       catalogRows((from, to) => client.from("nexa_tour_prices").select("tour,effective_from,extra")
         .order("tour").order("effective_from").range(from, to)),
+      viewer.rpc("nexa_order_expanded_details", { p_order: orderId }),
     ]);
     if (!retiredRows || !priceRows) return reply({ error: "Chưa tải được bảng giá và danh sách gói theo cung." }, 503);
     const retired = new Map();
@@ -73,7 +76,7 @@ export async function orderChange(request, client, orderKey, input) {
         .filter((key) => !retired.get(row.tour)?.has(key));
       (tours[row.tour] ??= []).push({ from: row.effective_from, services: keys });
     }
-    return reply({ ...data, tours });
+    return reply({ ...data, tours, expanded: expanded.data ?? null });
   }
   return reply(data);
 }

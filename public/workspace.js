@@ -533,7 +533,7 @@ function renderOrderList() {
     const total = o ? o.guests.filter((guest) => guest.status === "Xác nhận").reduce((sum, guest) => sum + num(guest.price), 0) : num(order.total_vnd);
     const due = o ? o.guests.filter((guest) => guest.status === "Xác nhận").reduce((sum, guest) =>
       sum + Math.max(0, num(guest.price) - num(guest.paid)), 0) : staffOutstanding(order);
-    const count = o ? o.guests.length : order.guest_count;
+    const count = o ? o.guests.filter((guest) => guest.status === "Xác nhận").length : order.guest_count;
     return `<article class="nexa-order-detail" data-order-id="${esc(selectedOrderId)}" ${order ? "data-staff-order" : ""}>
       <header class="nexa-order-head">
         <div>
@@ -551,10 +551,14 @@ function renderOrderList() {
         <div class="nexa-order-content">
           <section class="panel detail-card" data-order-itinerary><h3>Lịch khởi hành và gói</h3><p>Đang tải…</p></section>
           <section class="panel detail-card">
-            <div class="detail-card-head"><h3>Khách tham gia</h3><div class="nexa-order-actions">
+            <div class="detail-card-head"><div><h3>Khách tham gia</h3>
+              <p class="detail-guest-count">Số lượng khách <strong data-order-guest-count data-saved-count="${esc(count)}" aria-live="polite">${esc(count)} khách</strong>
+                ${!current.cancelled ? '<button type="button" class="alt" data-edit-guest-count hidden>Sửa số lượng</button>' : ""}</p>
+            </div><div class="nexa-order-actions">
               ${o && !o.cancelled ? `<button type="button" class="alt" onclick="bulk('${esc(o.id)}')">Thu tiền nhóm</button>` : ""}
               ${!current.cancelled ? `<button type="button" class="alt" data-guest-form-order="${esc(current.id)}" aria-haspopup="dialog">Form khách hàng</button>` : ""}
             </div></div>
+            <div data-expanded-guests></div>
             ${o ? `<div class="scroll"><table><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span></td><td data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td>${money(g.price)}</td><td data-guest-paid>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
           </section>
         </div>
@@ -562,6 +566,7 @@ function renderOrderList() {
           <section class="panel detail-card" data-order-contact="${esc(current.id)}"><h3>Người đại diện</h3><p>Đang tải…</p></section>
           <section class="panel detail-card detail-finance">
             <h3>Thanh toán</h3>
+            <div data-expanded-payments></div>
             <dl><div><dt>Giá trị đơn</dt><dd>${money(total)}</dd></div>
               <div><dt>Đã thanh toán</dt><dd>${money(Math.max(0, total - due))}</dd></div>
               <div><dt>Còn phải thu</dt><dd>${money(due)}</dd></div></dl>
@@ -585,7 +590,7 @@ function renderOrderList() {
   </section>`;
 }
 
-const orderChangeLabels = { itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+const orderChangeLabels = { order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
 
 async function loadOrderHistory(panel) {
   panel.textContent = "Đang tải lịch sử đơn…";
@@ -613,6 +618,7 @@ function renderOrderHistory(panel, context, message = "") {
   const itinerary = $("main").querySelector("[data-order-itinerary]");
   if (itinerary && panel.isConnected) {
     orderDetailCatalog.set(context.code, context);
+    renderExpandedOrder(context);
     itinerary.innerHTML = `<h3>Cung, lịch khởi hành và gói</h3>
       ${context.canChange && activeGuests.length ? `<form data-detail-draft="itinerary" data-version="${esc(context.version)}">
         <div class="detail-itinerary-fields">
@@ -640,6 +646,12 @@ function renderOrderHistory(panel, context, message = "") {
       ${entry.changes.tour ? `<div>Cung ${esc(entry.changes.tour.join(" → "))}</div>` : ""}
       ${entry.changes.fields?.length ? `<div>${esc(entry.changes.fields.map((field) => ({ name: "Tên người đại diện", phone: "Số điện thoại", source: "Nguồn khách" }[field] ?? field)).join(", "))}</div>` : ""}
       ${entry.changes.payments?.map((guest) => `<div>${esc(guest.name)} · ${money(guest.before)} → ${money(guest.after)}</div>`).join("") ?? ""}
+      ${entry.changes.campaign?.[0] !== entry.changes.campaign?.[1] ? `<div>Chiến dịch · ${esc(entry.changes.campaign.join(" → "))}</div>` : ""}
+      ${entry.changes.groupDiscount?.[0] !== entry.changes.groupDiscount?.[1] ? `<div>Giảm giá nhóm · ${esc(entry.changes.groupDiscount.join("% → "))}%</div>` : ""}
+      ${entry.changes.guestDetails?.map((guest) => `<div>${esc(guest.name)} · ${guest.removed ? "Bỏ khách" : guest.added ? "Thêm khách" :
+        `Giá ${guest.price.map(money).join(" → ")} · Cọc ${guest.deposit.map(money).join(" → ")} · Giảm cá nhân ${guest.discount.map(money).join(" → ")}
+          ${guest.credit[0] !== guest.credit[1] ? ` · Mã bảo lưu ${esc(guest.credit.map((value) => value || "—").join(" → "))}` : ""}`}</div>`).join("") ?? ""}
+      ${entry.changes.receiptIds?.length ? `<div>Sửa người thanh toán / ghi chú · ${esc(entry.changes.receiptIds.join(", "))}</div>` : ""}
       ${entry.changes.guestContacts?.map((guest) => `<div>Thông tin khách · ${esc(guest.name)}</div>`).join("") ?? ""}
       ${entry.changes.guests?.map((item) => `<div>${esc(context.guests.find((g) => g.id === item.booking)?.name ?? item.booking)}:
         ${esc(item.service.map(serviceLabel).join(" → "))} · ${item.price.map(money).join(" → ")}</div>`).join("") ?? ""}
@@ -722,13 +734,21 @@ async function cancelSharedOrder(button) {
 const orderDetailDrafts = new Map();
 const orderGuestDrafts = new Map();
 const orderDetailCatalog = new Map();
+const orderReceiptDrafts = new Map();
 let savingOrderDetail = false;
 
 function updateDetailSave() {
+  const guests = orderGuestDrafts.get(selectedOrderId);
+  const count = $("main").querySelector("[data-order-guest-count]");
+  if (count) {
+    const change = [...(guests?.values() ?? [])].reduce((total, guest) =>
+      total + (guest.removed ? -1 : guest.added ? 1 : 0), 0);
+    count.textContent = `${Number(count.dataset.savedCount) + change} khách${change ? " (chưa lưu)" : ""}`;
+  }
   const button = $("main").querySelector("[data-save-detail]");
   if (button) button.disabled = savingOrderDetail ||
-    !orderGuestDrafts.get(selectedOrderId)?.size &&
-    !["contact", "itinerary"].some((kind) => orderDetailDrafts.has(selectedOrderId + ":" + kind));
+    !guests?.size && !orderReceiptDrafts.get(selectedOrderId)?.size &&
+    !["contact", "itinerary", "options"].some((kind) => orderDetailDrafts.has(selectedOrderId + ":" + kind));
 }
 
 function guestPencil(id, name, phone, service, paid) {
@@ -739,63 +759,226 @@ function guestPencil(id, name, phone, service, paid) {
     </svg></button>`;
 }
 
-function openDetailGuest(button) {
+function renderExpandedOrder(context) {
+  if (!context.expanded || !context.canChange || $("main").querySelector("[data-save-detail]") === null) return;
+  const { campaign, groupDiscount, receipts } = context.expanded;
+  const info = $("main").querySelector("[data-expanded-guests]");
+  if (!info) return;
+  const drafts = orderGuestDrafts.get(context.code) ?? new Map();
+  const editCount = $("main").querySelector("[data-edit-guest-count]");
+  if (editCount) editCount.hidden = false;
+  info.innerHTML = `<form data-detail-draft="options" data-version="${esc(context.version)}" class="detail-itinerary-fields">
+    <label>Chiến dịch<input name="campaign" maxlength="250" value="${esc(campaign)}"></label>
+    <label>Giảm giá nhóm (%)<input type="number" name="groupDiscount" min="0" max="100" step="any" value="${esc(groupDiscount)}" required></label>
+  </form><p><button type="button" class="alt" data-add-detail-guest>+ Thêm khách</button></p>
+  ${[...drafts].filter(([, guest]) => guest.added || guest.removed).map(([id, guest]) => guest.added
+    ? `<p>${esc(guest.name)} · Chờ thêm ${guestPencil(id, guest.name, guest.phone, guest.service, guest.paid)}</p>`
+    : `<p>${esc(guest.original.name)} · Chờ bỏ <button type="button" class="alt" data-undo-detail-guest="${esc(id)}">Hoàn tác</button></p>`).join("")}`;
+  const form = info.querySelector("form");
+  form.onsubmit = (event) => { event.preventDefault(); void saveOrderDetail(); };
+  restoreDetailDraft(form, context.code, "options");
+  const payments = $("main").querySelector("[data-expanded-payments]");
+  payments.innerHTML = receipts.length ? `<details><summary>Người thanh toán và ghi chú</summary>
+    ${receipts.map((receipt) => `<p>${esc(receipt.payer || "Người thanh toán")} · ${money(receipt.amount)}
+      <button type="button" class="alt" data-edit-detail-receipt="${esc(receipt.id)}">Sửa giao dịch</button></p>`).join("")}</details>` : "";
+}
+
+function openGuestCount() {
+  const orderId = selectedOrderId;
+  const context = orderDetailCatalog.get(orderId);
+  if (savingOrderDetail || !context?.expanded || !context.canChange) return;
+  const drafts = orderGuestDrafts.get(orderId) ?? new Map();
+  const existing = context.guests.filter((guest) => guest.active && !drafts.get(guest.id)?.removed);
+  const added = [...drafts].filter(([, guest]) => guest.added);
+  const count = existing.length + added.length;
+  const itinerary = $("main").querySelector('[data-detail-draft="itinerary"]');
+  const tour = itinerary?.elements.tour.value ?? context.tour;
+  const date = itinerary?.elements.date.value ?? context.date;
+  const rates = context.tours?.[tour];
+  const services = rates?.filter((rate) => rate.from <= date).at(-1)?.services ?? (rates ? [] : context.services);
+  const dialog = $("dlg");
+  dialog.innerHTML = `<h3>Sửa số lượng khách</h3><form id="guestCountForm">
+    <label>Số lượng khách<input type="number" name="quantity" value="${count}" min="1" max="100" step="1" required></label>
+    <div data-quantity-fields></div>
+    <p class="muted" data-quantity-status role="status">Bấm Lưu trên chi tiết đơn để cập nhật Supabase.</p>
+    <button type="submit">Xác nhận</button> <button type="button" class="alt" data-close-guest-edit>Đóng</button>
+  </form>`;
+  const form = $("guestCountForm");
+  const fields = form.querySelector("[data-quantity-fields]");
+  const status = form.querySelector("[data-quantity-status]");
+  const quantity = form.elements.quantity;
+  const updateFields = () => {
+    if (!quantity.validity.valid) { fields.replaceChildren(); return; }
+    const difference = Number(quantity.value) - count;
+    if (difference > 0) {
+      fields.innerHTML = services.length ? Array.from({ length: difference }, (_, index) => `<fieldset data-new-quantity-guest>
+        <legend>Khách thêm ${index + 1}</legend>
+        <label>Họ tên<input name="name" maxlength="120" required></label>
+        <label>Số điện thoại<input name="phone" type="tel" maxlength="24"></label>
+        <label>Gói dịch vụ<select name="service" required>${services.map((service) =>
+          `<option value="${esc(service)}">${esc(serviceLabel(service))}</option>`).join("")}</select></label></fieldset>`).join("")
+        : '<p>Chọn cung và ngày có bảng giá để thêm khách.</p>';
+    } else if (difference < 0) {
+      const removable = [...existing.map((guest) => [guest.id, drafts.get(guest.id)?.name ?? guest.name]), ...added.map(([id, guest]) => [id, guest.name])];
+      fields.innerHTML = `<p>Chọn ${-difference} khách cần bỏ khỏi đơn.</p>${removable.map(([id, name]) =>
+        `<label><input type="checkbox" name="remove" value="${esc(id)}"> ${esc(name)}</label>`).join("")}`;
+    } else fields.replaceChildren();
+  };
+  quantity.oninput = updateFields;
+  form.querySelector("[data-close-guest-edit]").onclick = () => dialog.close();
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const difference = Number(quantity.value) - count;
+    if (difference > 0) {
+      const guests = [...form.querySelectorAll("[data-new-quantity-guest]")];
+      if (guests.length !== difference) { status.textContent = "Chọn cung và ngày có bảng giá để thêm khách."; return; }
+      if (guests.some((guest) => !guest.querySelector('[name="name"]').value.trim())) {
+        status.textContent = "Nhập họ tên của từng khách thêm.";
+        return;
+      }
+      for (const guest of guests) drafts.set(crypto.randomUUID(), {
+        name: guest.querySelector('[name="name"]').value.trim(),
+        phone: guest.querySelector('[name="phone"]').value.trim(),
+        service: guest.querySelector('[name="service"]').value,
+        paid: 0, deposit: 0, discount: 0, credit: "", added: true, version: context.version,
+      });
+    } else if (difference < 0) {
+      const removal = new FormData(form).getAll("remove");
+      if (removal.length !== -difference) { status.textContent = `Chọn đúng ${-difference} khách cần bỏ.`; return; }
+      for (const id of removal) {
+        if (drafts.get(id)?.added) drafts.delete(id);
+        else drafts.set(id, { removed: true, original: existing.find((guest) => guest.id === id), version: context.version });
+      }
+    }
+    if (drafts.size) orderGuestDrafts.set(orderId, drafts);
+    else orderGuestDrafts.delete(orderId);
+    renderExpandedOrder(context);
+    for (const pencil of $("main").querySelectorAll("[data-edit-detail-guest]")) renderDetailGuestDraft(pencil);
+    updateDetailSave();
+    dialog.close();
+  };
+  dialog.showModal();
+}
+
+function openDetailReceipt(id) {
+  const orderId = selectedOrderId;
+  const context = orderDetailCatalog.get(orderId);
+  const original = context?.expanded?.receipts.find((receipt) => receipt.id === id);
+  if (!original || savingOrderDetail) return;
+  const drafts = orderReceiptDrafts.get(orderId) ?? new Map();
+  const receipt = drafts.get(id) ?? original;
+  const dialog = $("dlg");
+  dialog.innerHTML = `<h3>Sửa thông tin giao dịch</h3><form id="detailReceiptForm">
+    <label>Người thanh toán<input name="payer" value="${esc(receipt.payer)}" required maxlength="250"></label>
+    <label>Mã giao dịch / ghi chú<input name="ref" value="${esc(receipt.ref)}" maxlength="500"></label>
+    <button type="submit">Xác nhận</button> <button type="button" class="alt" data-close-guest-edit>Đóng</button>
+  </form>`;
+  dialog.querySelector("[data-close-guest-edit]").onclick = () => dialog.close();
+  $("detailReceiptForm").onsubmit = (event) => {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    if (!fields.payer.trim()) return;
+    drafts.set(id, { ...fields, version: context.version });
+    orderReceiptDrafts.set(orderId, drafts);
+    updateDetailSave();
+    dialog.close();
+  };
+  dialog.showModal();
+}
+
+function openDetailGuest(button, adding = false) {
   if (savingOrderDetail) return;
   const orderId = selectedOrderId;
   const context = orderDetailCatalog.get(orderId);
   if (!context) return workspaceStatus("Chờ tải xong chi tiết đơn.");
   const itinerary = $("main").querySelector('[data-detail-draft="itinerary"]');
-  const id = button.dataset.editDetailGuest;
-  const original = { name: button.dataset.name, phone: button.dataset.phone, service: button.dataset.service, paid: Number(button.dataset.paid) };
-  const draft = orderGuestDrafts.get(orderId)?.get(id) ?? original;
-  const tour = { value: itinerary?.elements.tour.value ?? context.tour };
-  const date = { value: itinerary?.elements.date.value ?? context.date };
-  const rates = context.tours?.[tour.value];
-  const eligible = rates?.filter((rate) => rate.from <= date.value).at(-1)?.services ?? (rates ? [] : context.services);
-  const available = tour.value === context.tour ? eligible.filter((key) => context.services.includes(key)) : eligible;
+  const id = adding ? crypto.randomUUID() : button.dataset.editDetailGuest;
+  const options = context.expanded?.guests[id] ?? {};
+  const original = { name: button.dataset.name ?? "", phone: button.dataset.phone ?? "",
+    service: button.dataset.service ?? "", paid: Number(button.dataset.paid ?? 0),
+    price: options.price, deposit: options.deposit ?? 0, discount: options.discount ?? 0, credit: options.credit ?? "" };
+  const staged = orderGuestDrafts.get(orderId)?.get(id);
+  const draft = staged && !staged.removed ? staged : original;
+  const isNew = adding || draft.added;
+  const tour = itinerary?.elements.tour.value ?? context.tour;
+  const date = itinerary?.elements.date.value ?? context.date;
+  const rates = context.tours?.[tour];
+  const eligible = rates?.filter((rate) => rate.from <= date).at(-1)?.services ?? (rates ? [] : context.services);
+  const available = tour === context.tour ? eligible.filter((key) => context.services.includes(key)) : eligible;
   const services = [...new Set([draft.service, ...available])].filter(Boolean);
   const dialog = $("dlg");
-  dialog.innerHTML = `<h3>Sửa khách tham gia</h3><form id="detailGuestForm">
+  dialog.innerHTML = `<h3>${isNew ? "Thêm khách tham gia" : "Sửa khách tham gia"}</h3><form id="detailGuestForm">
     <label>Họ tên<input name="name" value="${esc(draft.name)}" required maxlength="120"></label>
     <label>Số điện thoại<input name="phone" type="tel" value="${esc(draft.phone)}" maxlength="24"></label>
-    <label>Số tiền đã trả<input name="paid" inputmode="numeric" data-money value="${esc(formatMoney(draft.paid))}" required></label>
-    <label>Gói dịch vụ<select name="service" ${itinerary ? "" : "disabled"}>${services.map((service) =>
+    <label>Số tiền đã trả<input name="paid" inputmode="numeric" data-money value="${formatMoney(draft.paid)}" required></label>
+    <label>Gói dịch vụ<select name="service" ${itinerary ? "" : "disabled"} required>${services.map((service) =>
       `<option value="${esc(service)}" ${service === draft.service ? "selected" : ""}>${esc(serviceLabel(service))}</option>`).join("")}</select></label>
+    ${context.expanded ? `<div class="detail-itinerary-fields">${[
+      ["price", "Giá khách", draft.price], ["deposit", "Cọc yêu cầu", draft.deposit], ["discount", "Giảm cá nhân", draft.discount],
+    ].map(([key, label, value]) => `<label>${label}<input name="${key}" inputmode="numeric" data-money
+        value="${value == null ? "" : formatMoney(value)}" ${key === "price" ? 'placeholder="Theo bảng giá"' : "required"}></label>`).join("")}
+    <label>Mã bảo lưu<select name="credit"></select></label></div>` : ""}
     <p class="muted">Bấm Lưu trên chi tiết đơn để cập nhật Supabase.</p>
     <button class="gold" type="submit">Xác nhận</button>
     <button type="button" class="alt" data-close-guest-edit>Đóng</button>
+    ${context.expanded ? '<button type="button" class="alt" data-remove-detail-guest>Bỏ khách</button>' : ""}
   </form>`;
   dialog.querySelector("[data-close-guest-edit]").onclick = () => dialog.close();
   const editForm = $("detailGuestForm");
-  editForm.elements.paid.oninput = (event) => event.currentTarget.setCustomValidity("");
-  editForm.onsubmit = (event) => {
-    event.preventDefault();
-    const fields = Object.fromEntries(new FormData(event.currentTarget));
-    fields.service ??= draft.service;
-    fields.name = fields.name.trim();
-    if (!fields.name) {
-      event.currentTarget.elements.name.value = "";
-      event.currentTarget.reportValidity();
-      return;
-    }
-    fields.phone = fields.phone.trim();
-    fields.paid = parseMoney(fields.paid);
-    if (!Number.isSafeInteger(fields.paid) || fields.paid < 0 || fields.paid >= 1e15) {
-      const input = event.currentTarget.elements.paid;
-      input.setCustomValidity("Nhập số tiền đã trả hợp lệ.");
-      input.reportValidity();
-      return;
-    }
-    const changed = fields.name !== original.name || fields.phone !== original.phone ||
-      fields.service !== original.service || fields.paid !== original.paid;
-    const guests = orderGuestDrafts.get(orderId) ?? new Map();
-    if (changed) guests.set(id, { ...fields, original, version: context.version });
-    else guests.delete(id);
+  const creditSelect = editForm.elements.credit;
+  if (creditSelect) {
+    const fillCredits = (current) => {
+      const phone = normalize(editForm.elements.phone.value);
+      creditSelect.innerHTML = '<option value="">Không áp dụng</option>' + db.credits
+        .filter((credit) => credit.id === current || (phone && valid(credit) && normalize(credit.phone) === phone))
+        .map((credit) => `<option value="${esc(credit.id)}">${esc(credit.id)} · ${money(balance(credit))}</option>`).join("");
+      if (current && ![...creditSelect.options].some((option) => option.value === current)) creditSelect.add(new Option(current, current));
+      creditSelect.value = current;
+    };
+    fillCredits(draft.credit);
+    editForm.elements.phone.addEventListener("change", () => fillCredits(creditSelect.value));
+  }
+  const guests = orderGuestDrafts.get(orderId) ?? new Map();
+  function finish() {
     if (guests.size) orderGuestDrafts.set(orderId, guests);
     else orderGuestDrafts.delete(orderId);
-    renderDetailGuestDraft(button);
+    if (!isNew) renderDetailGuestDraft(button);
+    renderExpandedOrder(context);
     updateDetailSave();
     dialog.close();
+  }
+  const remove = editForm.querySelector("[data-remove-detail-guest]");
+  if (remove) remove.onclick = () => {
+    if (isNew) guests.delete(id);
+    else guests.set(id, { removed: true, original, version: context.version });
+    finish();
+  };
+  for (const input of editForm.querySelectorAll("[data-money]")) {
+    input.oninput = () => input.setCustomValidity("");
+  }
+  editForm.onsubmit = (event) => {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(editForm));
+    fields.service ??= draft.service;
+    fields.name = fields.name.trim();
+    fields.phone = fields.phone.trim();
+    if (!fields.name) return;
+    for (const key of ["paid", "price", "deposit", "discount"]) {
+      if (!Object.hasOwn(fields, key)) continue;
+      if (key === "price" && !fields[key].trim()) { delete fields[key]; continue; }
+      fields[key] = parseMoney(fields[key]);
+      if (!Number.isSafeInteger(fields[key]) || fields[key] < 0 || fields[key] >= 1e15) {
+        const input = editForm.elements[key];
+        input.setCustomValidity("Nhập số tiền hợp lệ.");
+        input.reportValidity();
+        return;
+      }
+    }
+    const baseline = draft.original ?? original;
+    if (isNew || Object.entries(fields).some(([key, value]) => value !== baseline[key])) {
+      guests.set(id, { ...fields, added: isNew, original: baseline, version: context.version });
+    } else guests.delete(id);
+    finish();
   };
   dialog.showModal();
 }
@@ -803,6 +986,8 @@ function openDetailGuest(button) {
 function renderDetailGuestDraft(button) {
   const value = orderGuestDrafts.get(selectedOrderId)?.get(button.dataset.editDetailGuest);
   const row = button.closest("tr");
+  if (!row) return;
+  row.classList.toggle("guest-pending-removal", Boolean(value?.removed));
   row.querySelector("[data-guest-name]").textContent = value?.name ?? button.dataset.name;
   const service = row.querySelector("[data-guest-service]");
   if (service) service.textContent = serviceLabel(value?.service ?? button.dataset.service) || "—";
@@ -822,7 +1007,7 @@ async function saveOrderDetail() {
   const orderId = selectedOrderId;
   const body = { action: "save_detail", orderId: orderDetailCatalog.get(orderId)?.id ?? orderId };
   const versions = new Set();
-  for (const kind of ["contact", "itinerary"]) {
+  for (const kind of ["contact", "itinerary", "options"]) {
     if (!orderDetailDrafts.has(orderId + ":" + kind)) continue;
     const form = $("main").querySelector(`form[data-detail-draft="${kind}"]`);
     if (!form) return;
@@ -835,13 +1020,28 @@ async function saveOrderDetail() {
     const contacts = {};
     const services = {};
     const paid = {};
+    const extraGuests = {};
+    const add = [];
+    const remove = [];
     for (const [id, guest] of guests) {
       versions.add(guest.version);
+      if (guest.removed) { remove.push(id); continue; }
+      if (guest.added) {
+        const { original, version, added, ...fields } = guest;
+        add.push(fields);
+        continue;
+      }
+      const extra = Object.fromEntries(["price", "deposit", "discount", "credit"]
+        .filter((key) => guest[key] !== undefined && guest[key] !== guest.original[key]).map((key) => [key, guest[key]]));
+      if (Object.keys(extra).length) extraGuests[id] = extra;
       if (guest.name !== guest.original.name || guest.phone !== guest.original.phone) {
         contacts[id] = { name: guest.name, phone: guest.phone };
       }
       if (guest.service !== guest.original.service) services[id] = guest.service;
       if (guest.paid !== guest.original.paid) paid[id] = { before: guest.original.paid, amount: guest.paid };
+    }
+    if (Object.keys(extraGuests).length || add.length || remove.length) {
+      body.options = { ...body.options, guests: extraGuests, add, remove };
     }
     if (Object.keys(paid).length) body.paid = paid;
     if (Object.keys(contacts).length) body.contact = { ...body.contact, guests: contacts };
@@ -852,6 +1052,14 @@ async function saveOrderDetail() {
       versions.add(Number(form.dataset.version));
     }
   }
+  const receipts = orderReceiptDrafts.get(orderId);
+  if (receipts?.size) {
+    body.options = { ...body.options, receipts: Object.fromEntries([...receipts].map(([id, { version, ...fields }]) => {
+      versions.add(version);
+      return [id, fields];
+    })) };
+  }
+  if (body.itinerary && orderDetailCatalog.get(orderId)?.expanded) body.options ??= {};
   if (versions.size === 0) return;
   if (versions.size !== 1) {
     workspaceStatus("Đơn vừa thay đổi ở thiết bị khác. Mở lại chi tiết trước khi lưu.");
@@ -868,8 +1076,9 @@ async function saveOrderDetail() {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error((await response.json()).error);
-    for (const kind of ["contact", "itinerary"]) orderDetailDrafts.delete(orderId + ":" + kind);
+    for (const kind of ["contact", "itinerary", "options"]) orderDetailDrafts.delete(orderId + ":" + kind);
     orderGuestDrafts.delete(orderId);
+    orderReceiptDrafts.delete(orderId);
     const savedMessage = "Đã lưu thay đổi trên Supabase.";
     workspaceStatus(savedMessage);
     await loadWorkspace({ savedMessage });
@@ -1588,6 +1797,7 @@ function create() {
     captureCreator: true,
     source: $("source").value,
     campaign: $("campaign").value,
+    groupDiscount: num($("disc").value),
     id: id("NX-ORD-"),
     rep: $("rep").value,
     phone: $("phone").value,
@@ -1600,6 +1810,7 @@ function create() {
       service: g.service,
       price: price(g),
       deposit: num(g.deposit),
+      discount: num(g.discount),
       paid: num(g.paid) + g.applied,
       cash: num(g.paid),
       credit: g.credit,
@@ -3068,6 +3279,20 @@ $("main").addEventListener("click", (event) => {
     }
     return;
   }
+  if (event.target.closest("[data-edit-guest-count]")) { openGuestCount(); return; }
+  const addition = event.target.closest("[data-add-detail-guest]");
+  if (addition) { openDetailGuest(addition, true); return; }
+  const undo = event.target.closest("[data-undo-detail-guest]");
+  if (undo) {
+    orderGuestDrafts.get(selectedOrderId)?.delete(undo.dataset.undoDetailGuest);
+    const context = orderDetailCatalog.get(selectedOrderId);
+    if (context) renderExpandedOrder(context);
+    for (const pencil of $("main").querySelectorAll("[data-edit-detail-guest]")) renderDetailGuestDraft(pencil);
+    updateDetailSave();
+    return;
+  }
+  const receipt = event.target.closest("[data-edit-detail-receipt]");
+  if (receipt) { openDetailReceipt(receipt.dataset.editDetailReceipt); return; }
   const guestEdit = event.target.closest("[data-edit-detail-guest]");
   if (guestEdit) {
     openDetailGuest(guestEdit);
