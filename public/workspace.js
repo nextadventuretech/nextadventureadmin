@@ -543,7 +543,7 @@ function renderOrderList() {
         </div>
         <div class="nexa-order-actions">
           ${!current.cancelled ? '<button type="button" class="gold" data-save-detail disabled>Lưu</button>' : ""}
-          <span class="order-indicator">${current.cancelled ? "Đã hủy" : `${esc(count)} khách`}</span>
+          ${current.cancelled ? '<span class="order-indicator">Đã hủy</span>' : ""}
           ${!current.cancelled ? `<button type="button" class="alt order-cancel" data-cancel-order="${esc(selectedOrderId)}">Hủy đơn</button>` : ""}
         </div>
       </header>
@@ -559,7 +559,7 @@ function renderOrderList() {
               ${!current.cancelled ? `<button type="button" class="alt" data-guest-form-order="${esc(current.id)}" aria-haspopup="dialog">Form khách hàng</button>` : ""}
             </div></div>
             <div data-expanded-guests></div>
-            ${o ? `<div class="scroll"><table><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span></td><td data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td>${money(g.price)}</td><td data-guest-paid>${money(g.paid)}</td><td>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
+            ${o ? `<div class="scroll"><table><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span></td><td data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-guest-paid>${money(g.paid)}</td><td data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
           </section>
         </div>
         <div class="nexa-order-side">
@@ -567,9 +567,9 @@ function renderOrderList() {
           <section class="panel detail-card detail-finance">
             <h3>Thanh toán</h3>
             <div data-expanded-payments></div>
-            <dl><div><dt>Giá trị đơn</dt><dd>${money(total)}</dd></div>
-              <div><dt>Đã thanh toán</dt><dd>${money(Math.max(0, total - due))}</dd></div>
-              <div><dt>Còn phải thu</dt><dd>${money(due)}</dd></div></dl>
+            <dl><div><dt>Giá trị đơn</dt><dd data-preview-order-total>${money(total)}</dd></div>
+              <div><dt>Đã thanh toán</dt><dd data-preview-order-paid>${money(Math.max(0, total - due))}</dd></div>
+              <div><dt>Còn phải thu</dt><dd data-preview-order-due>${money(due)}</dd></div></dl>
           </section>
         </div>
       </div>
@@ -618,7 +618,6 @@ function renderOrderHistory(panel, context, message = "") {
   const itinerary = $("main").querySelector("[data-order-itinerary]");
   if (itinerary && panel.isConnected) {
     orderDetailCatalog.set(context.code, context);
-    renderExpandedOrder(context);
     itinerary.innerHTML = `<h3>Cung, lịch khởi hành và gói</h3>
       ${context.canChange && activeGuests.length ? `<form data-detail-draft="itinerary" data-version="${esc(context.version)}">
         <div class="detail-itinerary-fields">
@@ -637,6 +636,8 @@ function renderOrderHistory(panel, context, message = "") {
       restoreDetailDraft(itineraryForm, context.code, "itinerary");
       itineraryForm.onsubmit = (event) => { event.preventDefault(); void saveOrderDetail(); };
     }
+    renderExpandedOrder(context);
+    updateDetailSave();
   }
   panel.innerHTML = `<h3>Lịch sử thay đổi</h3>
     <p data-change-status role="status">${esc(message)}</p>
@@ -745,10 +746,56 @@ function updateDetailSave() {
       total + (guest.removed ? -1 : guest.added ? 1 : 0), 0);
     count.textContent = `${Number(count.dataset.savedCount) + change} khách${change ? " (chưa lưu)" : ""}`;
   }
+  previewOrderPrices(guests);
   const button = $("main").querySelector("[data-save-detail]");
   if (button) button.disabled = savingOrderDetail ||
     !guests?.size && !orderReceiptDrafts.get(selectedOrderId)?.size &&
     !["contact", "itinerary", "options"].some((kind) => orderDetailDrafts.has(selectedOrderId + ":" + kind));
+}
+
+function previewOrderPrices(drafts) {
+  const main = $("main");
+  const group = main.querySelector('[data-detail-draft="options"] [name="groupDiscount"]');
+  const context = orderDetailCatalog.get(selectedOrderId);
+  const itinerary = main.querySelector('[data-detail-draft="itinerary"]');
+  if (!group?.validity.valid || !context?.expanded || !itinerary) return;
+  const percent = Number(group.value);
+  const changed = percent !== Number(context.expanded.groupDiscount);
+  const { tour, date } = itinerary.elements;
+  const rates = Object.hasOwn(context.tours ?? {}, tour.value) ? context.tours[tour.value] : [];
+  const rate = rates.filter((entry) => entry.from <= date.value).at(-1);
+  const pencils = main.querySelectorAll("tr [data-edit-detail-guest]");
+  if (!pencils.length) return;
+  let total = 0, paidTotal = 0, due = 0;
+  for (const pencil of pencils) {
+    const id = pencil.dataset.editDetailGuest;
+    const row = pencil.closest("tr");
+    const priceCell = row.querySelector("[data-guest-price]");
+    if (!priceCell) continue;
+    const draft = drafts?.get(id);
+    const originalPrice = Number(priceCell.dataset.guestPrice);
+    const manualPrice = draft?.price;
+    const savedDiscount = Number(context.expanded.guests[id]?.discount ?? 0);
+    const discount = draft?.discount ?? savedDiscount;
+    const service = draft?.service ?? pencil.dataset.service;
+    const listed = rate?.amounts?.[service];
+    const reprice = changed || discount !== savedDiscount;
+    const price = manualPrice !== undefined && manualPrice !== originalPrice ? manualPrice
+      : reprice && listed != null ? Math.max(0, Math.round(Number(listed) * (100 - percent) / 100 - discount))
+        : originalPrice;
+    const paid = draft?.paid ?? Number(pencil.dataset.paid);
+    const remaining = Math.max(0, price - paid);
+    priceCell.textContent = money(price);
+    const dueCell = row.querySelector("[data-guest-due]");
+    if (dueCell) dueCell.textContent = money(remaining);
+    if (draft?.removed) continue;
+    total += price;
+    paidTotal += paid;
+    due += remaining;
+  }
+  main.querySelector("[data-preview-order-total]").textContent = money(total);
+  main.querySelector("[data-preview-order-paid]").textContent = money(paidTotal);
+  main.querySelector("[data-preview-order-due]").textContent = money(due);
 }
 
 function guestPencil(id, name, phone, service, paid) {
@@ -767,14 +814,16 @@ function renderExpandedOrder(context) {
   const drafts = orderGuestDrafts.get(context.code) ?? new Map();
   const editCount = $("main").querySelector("[data-edit-guest-count]");
   if (editCount) editCount.hidden = false;
-  info.innerHTML = `<form data-detail-draft="options" data-version="${esc(context.version)}" class="detail-itinerary-fields">
+  const itineraryPanel = $("main").querySelector("[data-order-itinerary]");
+  if (!itineraryPanel.querySelector('[data-detail-draft="options"]')) itineraryPanel.insertAdjacentHTML("beforeend", `<form data-detail-draft="options" data-version="${esc(context.version)}" class="detail-itinerary-fields">
     <label>Chiến dịch<input name="campaign" maxlength="250" value="${esc(campaign)}"></label>
     <label>Giảm giá nhóm (%)<input type="number" name="groupDiscount" min="0" max="100" step="any" value="${esc(groupDiscount)}" required></label>
-  </form><p><button type="button" class="alt" data-add-detail-guest>+ Thêm khách</button></p>
+  </form>`);
+  info.innerHTML = `<p><button type="button" class="alt" data-add-detail-guest>+ Thêm khách</button></p>
   ${[...drafts].filter(([, guest]) => guest.added || guest.removed).map(([id, guest]) => guest.added
     ? `<p>${esc(guest.name)} · Chờ thêm ${guestPencil(id, guest.name, guest.phone, guest.service, guest.paid)}</p>`
     : `<p>${esc(guest.original.name)} · Chờ bỏ <button type="button" class="alt" data-undo-detail-guest="${esc(id)}">Hoàn tác</button></p>`).join("")}`;
-  const form = info.querySelector("form");
+  const form = itineraryPanel.querySelector('[data-detail-draft="options"]');
   form.onsubmit = (event) => { event.preventDefault(); void saveOrderDetail(); };
   restoreDetailDraft(form, context.code, "options");
   const payments = $("main").querySelector("[data-expanded-payments]");
@@ -1140,7 +1189,7 @@ async function loadStaffOrderDetail(panel) {
         <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span></td>
         <td data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
         <td data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
-        <td>${money(guest.price_vnd)}</td>
+        <td data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
         <td data-guest-paid>${money(bookingPaid(data.id, guest.id))}</td>
         <td>${esc(statusLabels[guest.status] ?? guest.status)}</td>
         <td><div class="guest-row-actions">${guest.status === "confirmed" && Number(guest.price_vnd) > bookingPaid(data.id, guest.id)
@@ -1152,6 +1201,7 @@ async function loadStaffOrderDetail(panel) {
     </table></div>` : "<p>Đơn chưa có khách.</p>";
     for (const button of content.querySelectorAll("[data-edit-detail-guest]")) renderDetailGuestDraft(button);
     content.dataset.state = "loaded";
+    updateDetailSave();
   } catch {
     delete content.dataset.state;
     content.textContent = "Chưa tải được danh sách khách. ";

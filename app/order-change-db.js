@@ -60,7 +60,7 @@ export async function orderChange(request, client, orderKey, input) {
     const [retiredRows, priceRows, expanded] = await Promise.all([
       catalogRows((from, to) => client.from("nexa_retired_tour_services").select("tour,service")
         .order("tour").order("service").range(from, to)),
-      catalogRows((from, to) => client.from("nexa_tour_prices").select("tour,effective_from,extra")
+      catalogRows((from, to) => client.from("nexa_tour_prices").select("tour,effective_from,base,one,round,extra")
         .order("tour").order("effective_from").range(from, to)),
       viewer.rpc("nexa_order_expanded_details", { p_order: orderId }),
     ]);
@@ -74,7 +74,11 @@ export async function orderChange(request, client, orderKey, input) {
     for (const row of priceRows) {
       const keys = ["base", "one", "round", ...Object.keys(row.extra ?? {})]
         .filter((key) => !retired.get(row.tour)?.has(key));
-      (tours[row.tour] ??= []).push({ from: row.effective_from, services: keys });
+      (tours[row.tour] ??= []).push({
+        from: row.effective_from,
+        services: keys,
+        amounts: Object.fromEntries(keys.map((key) => [key, key.startsWith("custom:") ? row.extra[key] : row[key]])),
+      });
     }
     return reply({ ...data, tours, expanded: expanded.data ?? null });
   }
