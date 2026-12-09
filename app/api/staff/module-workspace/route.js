@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
-import { permitsWorkspaceModule, scopedModules } from "../../../scoped-workspace";
+import { permitsWorkspaceModule, scopedModules, validRouteSchedules } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 
@@ -93,6 +93,9 @@ export async function PUT(request) {
   if (error) return reply({ error: "Chưa đọc được dữ liệu trước khi lưu." }, 503);
   if (data.revision !== revision) return reply({ error: "Dữ liệu đã thay đổi trên thiết bị khác." }, 409);
   const changes = pick(state, policy.write);
+  if (Object.hasOwn(changes, "routeSchedules") && !validRouteSchedules(changes.routeSchedules)) {
+    return reply({ error: "Lịch khởi hành không hợp lệ." }, 400);
+  }
   const current = data.state ?? {};
   for (const key of ["sources", "fields", "prices", "routes", "credits", "refunds", "expenses"]) {
     if (Object.hasOwn(changes, key) && !Array.isArray(changes[key])) return reply({ error: "Dữ liệu danh sách không hợp lệ." }, 400);

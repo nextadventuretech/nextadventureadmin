@@ -725,13 +725,15 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
               <div className="staff-grid">
                 <label>Người đại diện<input name="name" maxLength={120} required /></label>
                 <label>Điện thoại đại diện<input name="phone" type="tel" maxLength={30} required /></label>
-                <label>Cung / tour<select name="tour" value={tour} required onChange={(event) => setTour(event.target.value)}>
+                <label>Cung / tour<select name="tour" value={tour} required onChange={(event) => { setTour(event.target.value); setDepartureDate(""); }}>
                   <option value="">Chọn cung</option>
-                  {[...new Set(tourPrices.map((entry) => entry.tour))].sort((a, b) => a.localeCompare(b, "vi"))
+                  {[...new Set([...(catalog.routes ?? []), ...tourPrices.map((entry) => entry.tour)])].sort((a, b) => a.localeCompare(b, "vi"))
                     .map((name) => <option key={name}>{name}</option>)}
                 </select></label>
-                <label>Ngày khởi hành<input name="date" type="date" value={departureDate}
-                  onChange={(event) => setDepartureDate(event.target.value)} required /></label>
+                <label>Ngày khởi hành<select name="date" value={departureDate} onChange={(event) => setDepartureDate(event.target.value)} required>
+                  <option value="">{catalog.schedules?.[tour]?.length ? "Chọn ngày khởi hành" : "Chưa có lịch khởi hành"}</option>
+                  {catalog.schedules?.[tour]?.map((date) => <option key={date} value={date}>{date.split("-").reverse().join("/")}</option>)}
+                </select></label>
                 <label>Nguồn khách<select name="source" defaultValue="">
                   <option value="">Chọn nguồn khách</option>
                   {catalog.sources.map((source) => <option key={source}>{source}</option>)}
@@ -836,7 +838,7 @@ export default function StaffWorkspace({ url, publishableKey, demo }) {
                       context={orderChanges} submit={saveOrderChange}
                       detail={activeModule === "customer_service" && orderChanges.canChange && detailContacts?.id === order.id
                         && detailContacts.representative && orderChanges.guests.some((guest) => guest.active)
-                        ? { contacts: detailContacts, prices: tourPrices, retired: retiredServices, sources: catalog.sources, saveDetail: saveOrderDetail } : null} />}
+                        ? { contacts: detailContacts, prices: tourPrices, retired: retiredServices, sources: catalog.sources, schedules: catalog.schedules, routes: catalog.routes, saveDetail: saveOrderDetail } : null} />}
                     {order.source && <span>Nguồn khách {order.source}</span>}
                     {activeModule !== "accounting" && <button type="button" onClick={() => showGuestProgress(order.id)}>Tình trạng hồ sơ</button>}
                     {guestProgress?.id === order.id && <span role="status">

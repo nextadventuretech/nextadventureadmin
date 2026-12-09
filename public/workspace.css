@@ -923,3 +923,65 @@ dialog:has(.participation-confirmation) {
     break-inside: avoid;
   }
 }
+
+.route-detail-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  border-bottom: 1px solid #dedbd4;
+}
+.route-detail-tabs button {
+  background: transparent;
+  color: #1b2b49;
+  border-radius: 8px 8px 0 0;
+}
+.route-detail-tabs button[aria-selected="true"],
+.route-calendar header button,
+.route-month button {
+  color: #fff;
+  background: #192a49;
+}
+.route-schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  border-radius: 14px;
+  padding: 16px;
+  background: #fdf7ee;
+}
+.route-schedule .panel { margin: 0; border: 1px solid #e1dbd0; }
+.route-calendar header, .route-month, .route-schedule-dates li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.route-calendar h3, .route-schedule-dates h3 { margin-top: 0; }
+.route-calendar header p { margin: 0 0 14px; }
+.route-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 10px;
+  text-align: center;
+}
+.route-calendar-grid > span { color: #566176; font-size: .8rem; }
+.route-calendar-grid button {
+  padding: 0;
+  min-height: 38px;
+  color: #192a49;
+  background: white;
+  border: 1px solid #e1dbd0;
+}
+.route-calendar-grid button[aria-pressed="true"] {
+  background: #ffdfa3;
+  border-color: #e5b263;
+  font-weight: 700;
+}
+.route-schedule-dates ul { list-style: none; padding: 0; margin: 0; }
+.route-schedule-dates li { padding: 7px 0; border-bottom: 1px solid #eae5dc; }
+.route-schedule-dates li button { padding: 5px 10px; color: #a42f34; }
+@media (max-width: 740px) {
+  .route-schedule { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+}

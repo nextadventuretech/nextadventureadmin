@@ -3,6 +3,7 @@ import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-work
 import { reply } from "../../../guest-links-db";
 import { workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
+import { validRouteSchedules } from "../../../scoped-workspace";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -175,6 +176,7 @@ export async function PUT(request) {
   const { revision, state } = await request.json().catch(() => null) ?? {};
   if (!Number.isSafeInteger(revision) || revision < 0 || !state
     || !Array.isArray(state.orders) || !state.orders.every((order) => Array.isArray(order?.guests))
+    || (Object.hasOwn(state, "routeSchedules") && !validRouteSchedules(state.routeSchedules))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
     return reply({ error: "Dữ liệu quản trị không hợp lệ." }, 400);
   }

@@ -10,8 +10,8 @@ export const scopedModules = {
   },
   operations: {
     pages: workspaceModules.tours,
-    read: ["prices", "routes", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields"],
-    write: ["prices", "routes", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
+    read: ["prices", "routes", "routeSchedules", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields"],
+    write: ["prices", "routes", "routeSchedules", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
   },
   accounting: {
     pages: workspaceModules.finance,
@@ -29,4 +29,15 @@ export async function permitsWorkspaceModule(token, scope) {
   if (!Object.hasOwn(scopedModules, scope)) return false;
   const membership = await workspaceMembership(token);
   return Boolean(membership && accountModules(membership).includes(scope));
+}
+
+export function validRouteSchedules(schedules) {
+  return schedules && typeof schedules === "object" && !Array.isArray(schedules)
+    && Object.entries(schedules).every(([route, dates]) => route.trim() && route.length <= 120
+      && Array.isArray(dates) && new Set(dates).size === dates.length
+      && dates.every((date) => {
+        if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+        const parsed = new Date(date);
+        return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date;
+      }));
 }

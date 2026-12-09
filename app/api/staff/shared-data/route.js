@@ -71,6 +71,8 @@ export async function GET(request) {
     const sources = data.state?.sources;
     return reply({
       labels,
+      routes: Array.isArray(data.state?.routes) ? data.state.routes.filter((route) => typeof route === "string") : [],
+      schedules: data.state?.routeSchedules ?? {},
       sources: Array.isArray(sources) ? sources.filter((source) => typeof source === "string") : [],
     });
   }

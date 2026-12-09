@@ -48,6 +48,7 @@ const mapFields = [
   "guideAssignments",
   "points",
   "routeServices",
+  "routeSchedules",
   "routeServiceLabels",
   "retiredRouteServices",
   "documents",
@@ -92,6 +93,7 @@ function normalizeWorkspace(state) {
     guideAssignments: {},
     points: {},
     routeServices: {},
+    routeSchedules: {},
     routeServiceLabels: {},
     retiredRouteServices: {},
     documents: {},
@@ -485,7 +487,7 @@ function render() {
   if (page === "Bảo lưu")
     m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
   if (page === "Danh sách Cung") {
-    if (db.routes.includes(priceRoute)) priceList();
+    if (db.routes.includes(priceRoute)) renderRouteDetail();
     else routeCatalog();
   }
 
@@ -595,6 +597,13 @@ async function loadOrderHistory(panel) {
   }
 }
 
+function departureOptions(tour, current = "") {
+  const dates = Object.hasOwn(db.routeSchedules, tour) ? db.routeSchedules[tour] : [];
+  return `<option value="">${dates.length ? "Chọn ngày khởi hành" : "Cung này chưa có lịch khởi hành"}</option>`
+    + [...new Set([...dates, ...(current ? [current] : [])])].sort().map((date) =>
+      `<option value="${esc(date)}" ${date === current ? "selected" : ""}>${esc(date.split("-").reverse().join("/"))}</option>`).join("");
+}
+
 function renderOrderHistory(panel, context, message = "") {
   const activeGuests = context.guests.filter((guest) => guest.active);
   const guestOptions = activeGuests.map((guest) => `<option value="${esc(guest.id)}">${esc(guest.name)} · ${esc(serviceLabel(guest.service))}</option>`).join("");
@@ -605,13 +614,18 @@ function renderOrderHistory(panel, context, message = "") {
     itinerary.innerHTML = `<h3>Cung, lịch khởi hành và gói</h3>
       ${context.canChange && activeGuests.length ? `<form data-detail-draft="itinerary" data-version="${esc(context.version)}">
         <div class="detail-itinerary-fields">
-          <label>Cung đường<select name="tour">${[...new Set([context.tour, ...Object.keys(context.tours ?? {})])].filter(Boolean)
+          <label>Cung đường<select name="tour">${[...new Set([context.tour, ...db.routes])].filter(Boolean)
             .map((tour) => `<option value="${esc(tour)}" ${tour === context.tour ? "selected" : ""}>${esc(tour)}</option>`).join("")}</select></label>
-          <label>Ngày khởi hành<input type="date" name="date" value="${esc(context.date)}" required></label>
+          <label>Ngày khởi hành<select name="date" required>${departureOptions(context.tour, context.date)}</select></label>
         </div>
       </form>` : `<p>${esc(context.date)}</p>`}`;
     const itineraryForm = itinerary.querySelector("form");
     if (itineraryForm) {
+      const draft = orderDetailDrafts.get(context.code + ":itinerary");
+      const tour = draft?.get("tour") ?? context.tour;
+      itineraryForm.elements.date.innerHTML = departureOptions(tour, tour === context.tour ? context.date : "");
+      itineraryForm.dataset.originalTour = context.tour;
+      itineraryForm.dataset.originalDate = context.date;
       restoreDetailDraft(itineraryForm, context.code, "itinerary");
       itineraryForm.onsubmit = (event) => { event.preventDefault(); void saveOrderDetail(); };
     }
@@ -1072,6 +1086,9 @@ function customers() {
 }
 
 let priceRoute = "";
+let routeDetailTab = "prices";
+let scheduleMonth = "";
+const scheduleDrafts = new Map();
 let editPriceDate = "";
 let savingTourPrice = false;
 const servicePrices = [["base", "Chân núi", "pb"], ["one", "Một chiều", "po"], ["round", "Hai chiều", "pr"]];
@@ -1115,19 +1132,112 @@ function routeCatalog() {
     }
     db.routes.push(name);
     save();
-    openRoutePricing(name);
+    render();
+    $("routeName")?.focus();
   });
 }
 
 function openRoutePricing(name) {
   if (page !== "Danh sách Cung" || !allowed().includes(page) || !db.routes.includes(name)) return;
   priceRoute = name;
+  routeDetailTab = "prices";
+  scheduleMonth = vietnamDate.format(new Date()).slice(0, 7);
   editPriceDate = "";
   render();
   $("routePricingTitle")?.focus();
   loadRetiredServices(name).then((changed) => {
     if (changed && page === "Danh sách Cung" && priceRoute === name) render();
   }).catch(() => {});
+}
+
+function renderRouteDetail() {
+  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"]];
+  const main = $("main");
+  main.insertAdjacentHTML("beforeend", `<div class="route-detail-tabs" role="tablist" aria-label="Chi tiết cung">
+    ${tabs.map(([key, label]) => `<button type="button" id="route-tab-${key}" role="tab"
+      aria-selected="${key === routeDetailTab}" aria-controls="route-detail-panel"
+      tabindex="${key === routeDetailTab ? 0 : -1}" data-route-tab="${key}">${label}</button>`).join("")}
+  </div>`);
+  const tabList = main.querySelector(".route-detail-tabs");
+  const selectTab = (key) => {
+    if (key === routeDetailTab) return;
+    routeDetailTab = key;
+    render();
+    $("route-tab-" + key).focus();
+  };
+  tabList.onclick = (event) => {
+    const tab = event.target.closest("[data-route-tab]");
+    if (tab) selectTab(tab.dataset.routeTab);
+  };
+  tabList.onkeydown = (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    selectTab(event.key === "Home" ? "prices" : event.key === "End" ? "schedule"
+      : routeDetailTab === "prices" ? "schedule" : "prices");
+  };
+  if (routeDetailTab === "prices") priceList();
+  else renderRouteSchedule();
+  main.lastElementChild.id = "route-detail-panel";
+  main.lastElementChild.setAttribute("role", "tabpanel");
+  main.lastElementChild.setAttribute("aria-labelledby", "route-tab-" + routeDetailTab);
+}
+
+function renderRouteSchedule() {
+  const route = priceRoute;
+  const saved = Object.hasOwn(db.routeSchedules, route) ? db.routeSchedules[route] : [];
+  const dates = scheduleDrafts.get(route) ?? new Set(saved);
+  const [year, month] = scheduleMonth.split("-").map(Number);
+  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const total = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const dateLabel = (iso) => iso.split("-").reverse().join("/");
+  const dirty = dates.size !== saved.length || saved.some((date) => !dates.has(date));
+  const main = $("main");
+  main.insertAdjacentHTML("beforeend", `<div class="route-schedule">
+    <section class="panel route-calendar">
+      <header><div><h3>Chọn ngày khởi hành</h3><p>${esc(route)}</p></div>
+        <button type="button" data-schedule-save ${dirty ? "" : "disabled"}>Lưu lịch</button></header>
+      <div class="route-month"><button type="button" data-schedule-month="-1" aria-label="Tháng trước">‹</button>
+        <strong>Tháng ${month}/${year}</strong>
+        <button type="button" data-schedule-month="1" aria-label="Tháng sau">›</button></div>
+      <div class="route-calendar-grid">
+        ${["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => `<span>${day}</span>`).join("")}
+        ${"<span aria-hidden='true'></span>".repeat(first)}
+        ${Array.from({ length: total }, (_, index) => {
+          const date = scheduleMonth + "-" + String(index + 1).padStart(2, "0");
+          return `<button type="button" data-schedule-date="${date}" aria-label="Ngày ${dateLabel(date)}"
+            aria-pressed="${dates.has(date)}">${index + 1}</button>`;
+        }).join("")}
+      </div>
+      <p class="muted">Đã chọn ${dates.size} ngày</p>
+    </section>
+    <section class="panel route-schedule-dates">
+      <h3>Ngày khởi hành đã thêm</h3>
+      ${dates.size ? `<ul>${[...dates].sort().map((date) => `<li><time datetime="${esc(date)}">${esc(dateLabel(date))}</time>
+        <button type="button" class="alt" data-schedule-date="${esc(date)}" aria-label="Bỏ ngày ${esc(dateLabel(date))}">×</button></li>`).join("")}</ul>`
+        : '<p class="muted">Cung này chưa có ngày khởi hành.</p>'}
+    </section>
+  </div>`);
+  const panel = main.lastElementChild;
+  panel.onclick = (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.hasAttribute("data-schedule-save")) {
+      db.routeSchedules = { ...db.routeSchedules, [route]: [...dates].sort() };
+      scheduleDrafts.delete(route);
+      save();
+    } else if (button.dataset.scheduleMonth) {
+      scheduleMonth = new Date(Date.UTC(year, month - 1 + Number(button.dataset.scheduleMonth), 1)).toISOString().slice(0, 7);
+    } else if (button.dataset.scheduleDate) {
+      const date = button.dataset.scheduleDate;
+      if (dates.has(date)) dates.delete(date);
+      else dates.add(date);
+      scheduleDrafts.set(route, dates);
+    }
+    render();
+    const selector = button.dataset.scheduleMonth ? `[data-schedule-month="${button.dataset.scheduleMonth}"]`
+      : button.dataset.scheduleDate ? `.route-calendar [data-schedule-date="${button.dataset.scheduleDate}"]` : "";
+    if (selector) main.querySelector(selector)?.focus();
+  };
 }
 
 function priceList() {
@@ -1307,7 +1417,7 @@ async function addPrice(event) {
 function form() {
   draft = { rows: [] };
   $("main").innerHTML +=
-    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="reprice()">${db.routes.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><input type="date" id="date" value="2027-01-09" onchange="reprice()"></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
+    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="refreshOrderDates()">${db.routes.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><select id="date" required onchange="reprice()">${departureOptions(db.routes[0])}</select></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
   rows();
 }
 function rows() {
@@ -1356,6 +1466,10 @@ function change(i, k, v) {
   if (k === "credit") draft.rows[i].manualCredit = true;
   if (k === "phone") draft.rows[i].manualCredit = false;
   calc();
+}
+function refreshOrderDates() {
+  $("date").innerHTML = departureOptions($("tour").value);
+  reprice();
 }
 function reprice() {
   const tour = $("tour").value;
@@ -2925,7 +3039,13 @@ $("main").addEventListener("input", (event) => {
   if (detailForm && event.target.name && selectedOrderId) {
     const key = selectedOrderId + ":" + detailForm.dataset.detailDraft;
     if (!orderDetailDrafts.has(key)) orderDetailDrafts.set(key, new Map());
-    orderDetailDrafts.get(key).set(event.target.name, event.target.value);
+    const fields = orderDetailDrafts.get(key);
+    fields.set(event.target.name, event.target.value);
+    if (detailForm.dataset.detailDraft === "itinerary" && event.target.name === "tour") {
+      detailForm.elements.date.innerHTML = departureOptions(event.target.value,
+        event.target.value === detailForm.dataset.originalTour ? detailForm.dataset.originalDate : "");
+      fields.set("date", detailForm.elements.date.value);
+    }
     updateDetailSave();
   }
   if (event.target.id !== "order-search") return;

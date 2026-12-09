@@ -95,7 +95,7 @@ export default function OrderChanges({ context, submit, detail }) {
   </section>;
 }
 
-function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDetail, reserveGuest }) {
+function OrderDetailEditor({ context, contacts, prices, retired, sources, schedules = {}, routes = [], saveDetail, reserveGuest }) {
   const [tour, setTour] = useState(context.tour);
   const [date, setDate] = useState(context.date);
   const [guests, setGuests] = useState({});
@@ -106,6 +106,7 @@ function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDe
   const rate = prices.find((entry) => entry.tour === tour && entry.effective_from <= date);
   const available = rate ? [...Object.keys(services), ...Object.keys(rate.extra ?? {})]
     .filter((key) => !retired.some((item) => item.tour === tour && item.service === key)) : [];
+  const dates = [...new Set([...(schedules[tour] ?? []), ...(tour === context.tour ? [context.date] : [])])].sort();
   const activeGuests = context.guests.filter((guest) => guest.active);
   const originalGuest = (guest) => ({ name: guest.name, phone: contacts.phones?.[guest.id] ?? "", service: guest.service, paid: contacts.paid?.[guest.id] });
 
@@ -168,10 +169,17 @@ function OrderDetailEditor({ context, contacts, prices, retired, sources, saveDe
           <option value="">Chọn nguồn khách</option>
           {[...new Set([...sources, representative.source].filter(Boolean))].map((source) => <option key={source}>{source}</option>)}
         </select></label>
-        <label>Cung đường<select value={tour} onChange={(event) => setTour(event.target.value)}>
-          {[...new Set([context.tour, ...prices.map((price) => price.tour)])].map((name) => <option key={name}>{name}</option>)}
+        <label>Cung đường<select value={tour} onChange={(event) => {
+          const next = event.target.value;
+          setTour(next);
+          setDate(next === context.tour ? context.date : "");
+        }}>
+          {[...new Set([context.tour, ...routes, ...prices.map((price) => price.tour)])].map((name) => <option key={name}>{name}</option>)}
         </select></label>
-        <label>Ngày khởi hành<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+        <label>Ngày khởi hành<select value={date} onChange={(event) => setDate(event.target.value)} required>
+          <option value="">{dates.length ? "Chọn ngày khởi hành" : "Chưa có lịch khởi hành"}</option>
+          {dates.map((day) => <option key={day} value={day}>{day.split("-").reverse().join("/")}</option>)}
+        </select></label>
         <h3>Khách tham gia</h3>
         {context.guests.map((guest) => {
           const row = guests[guest.id] ?? originalGuest(guest);
