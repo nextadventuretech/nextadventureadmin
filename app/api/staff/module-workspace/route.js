@@ -4,6 +4,7 @@ import { workspaceAccess, validRouteSchedules } from "../../../scoped-workspace"
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
+import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory } from "../../../customer-directory";
 
 async function session(request) {
@@ -67,8 +68,10 @@ export async function GET(request) {
       guests: order.guests.map((guest) => pick(guest, guestFields)),
     }));
   }
+  const createdAt = ordersAccess ? await readLegacyOrderTimes(client, state.orders) : {};
+  if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
   return reply({
-    revision: data.revision, state,
+    revision: data.revision, state, legacyOrderCreatedAt: createdAt,
     staffOrders: includeOrders ? data.staffOrders : [],
     permissions: { owner: false, pages: policy.pages },
   });

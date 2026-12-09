@@ -135,6 +135,7 @@ let workspaceViewer = null;
 let workspacePermissions = null;
 const workspaceScope = new URLSearchParams(location.search).get("module");
 let legacyCreators = {};
+let legacyOrderCreatedAt = {};
 let page = "Tổng quan", draft = null;
 let workspaceRevision = null;
 let remoteHasState = false;
@@ -219,7 +220,7 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
   try {
     const response = await workspaceFetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
-    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators, permissions } = await response.json();
+    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators, legacyOrderCreatedAt: onlineCreatedAt, permissions } = await response.json();
     db = normalizeWorkspace(state ?? {});
     staffOrders = onlineOrders;
     workspaceViewer = viewer ?? null;
@@ -227,6 +228,7 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
     const initialPage = allowed().includes(page) ? null : allowed()[0];
     if (initialPage) page = initialPage;
     legacyCreators = onlineCreators ?? {};
+    legacyOrderCreatedAt = onlineCreatedAt ?? {};
     workspaceRevision = revision;
     remoteHasState = state !== null;
     workspaceStatus(savedMessage);
@@ -384,6 +386,7 @@ async function refreshSharedOrders() {
     const online = await response.json();
     workspaceViewer = online.viewer ?? workspaceViewer;
     legacyCreators = online.legacyCreators ?? {};
+    legacyOrderCreatedAt = online.legacyOrderCreatedAt ?? {};
     staffOrders = online.staffOrders;
     if (!pendingWorkspace && !savingWorkspace && online.revision > workspaceRevision) {
       db = normalizeWorkspace(online.state ?? {});
@@ -597,6 +600,15 @@ function orderListStatus(cancelled, hasReserve, activeCount, total, due) {
   return { order, payment, tone };
 }
 
+const orderCreatedFormatter = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short",
+});
+
+function orderCreatedLabel(value) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? orderCreatedFormatter.format(time) : "—";
+}
+
 function orderListRows() {
   const query = customerName(orderSearch);
   const reservedOrders = new Set(db.credits.map((credit) => credit.order).filter(Boolean));
@@ -609,12 +621,13 @@ function orderListRows() {
         id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
         count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
         status: orderListStatus(order.cancelled, order.guests.some((guest) => guest.status === "Bảo lưu"), active.length, activeTotal, due),
+        createdAt: legacyOrderCreatedAt[order.id],
         creator: legacyCreators[order.id] ?? order.creator ?? (order.captureCreator ? workspaceViewer : null),
       };
     }),
     ...staffOrders.map((order) => ({
       id: order.id, name: order.full_name, phone: order.phone, tour: order.tour,
-      date: order.departure_date, count: order.guest_count, total: order.total_vnd, creator: order.creator,
+      date: order.departure_date, count: order.guest_count, total: order.total_vnd, creator: order.creator, createdAt: order.created_at,
       status: orderListStatus(order.cancelled, reservedOrders.has(order.id), num(order.guest_count), num(order.total_vnd), staffOutstanding(order)),
     })),
   ];
@@ -629,9 +642,10 @@ function orderListRows() {
       <td>${esc(order.status.order)}</td><td>${order.status.tone
         ? `<span class="payment-pill payment-pill-${order.status.tone}">${esc(order.status.payment)}</span>`
         : esc(order.status.payment)}</td>
+      <td class="order-created-at">${esc(orderCreatedLabel(order.createdAt))}</td>
       <td><strong>${esc(order.creator?.name || (order.creator?.email ? "Chưa đặt tên" : "—"))}</strong>
         ${order.creator?.email ? `<small>${esc(order.creator.email)}</small>` : ""}</td>
-    </tr>`).join("") || `<tr><td colspan="9">${query || orderTourFilter || orderDateFilter ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="10">${query || orderTourFilter || orderDateFilter ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
 }
 
 function renderOrderList() {
@@ -701,7 +715,7 @@ function renderOrderList() {
     <div class="scroll"><table>
       <thead><tr><th scope="col">Mã đơn</th><th scope="col" class="order-customer">Khách hàng</th><th scope="col">Cung</th>
         <th scope="col">Ngày khởi hành</th><th scope="col">Số khách</th><th scope="col">Giá trị đơn</th>
-        <th scope="col">Tình trạng đơn hàng</th><th scope="col">Tình trạng thanh toán</th><th scope="col">Người tạo đơn</th></tr></thead>
+        <th scope="col">Tình trạng đơn hàng</th><th scope="col">Tình trạng thanh toán</th><th scope="col">Thời gian tạo đơn</th><th scope="col">Người tạo đơn</th></tr></thead>
       <tbody id="order-list-rows">${orderListRows()}</tbody>
     </table></div>
   </section>`;

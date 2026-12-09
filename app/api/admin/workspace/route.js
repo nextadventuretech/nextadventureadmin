@@ -4,6 +4,7 @@ import { reply } from "../../../guest-links-db";
 import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRouteSchedules } from "../../../scoped-workspace";
+import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory } from "../../../customer-directory";
 
 function identity(user) {
@@ -68,6 +69,9 @@ export async function GET(request) {
   ]);
   if (error || !data || !auth?.user) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
 
+  const createdAt = await readLegacyOrderTimes(client, data.state?.orders);
+  if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
+
   const creators = new Map();
   const ids = data.staffOrders.map((order) => order.id);
   for (let offset = 0; offset < ids.length; offset += 100) {
@@ -93,7 +97,7 @@ export async function GET(request) {
     order.id, profiles.get(legacyCreatorId(order)) ?? order.creator,
   ]));
   return reply({
-    ...data, legacyCreators, viewer: identity(auth.user),
+    ...data, legacyCreators, legacyOrderCreatedAt: createdAt, viewer: identity(auth.user),
     permissions: { owner: true, pages: Object.values(workspaceModules).flat() },
   });
 }

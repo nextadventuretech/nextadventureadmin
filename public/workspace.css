@@ -556,6 +556,16 @@ dialog:has(.participation-confirmation) {
   min-width: 1040px;
   margin: 0;
 }
+.order-list:not(.customer-list) :is(th, td, .order-code) {
+  text-align: center;
+}
+.order-list:not(.customer-list) :is(th, td) {
+  vertical-align: middle;
+}
+.order-list:not(.customer-list) .order-customer :is(strong, small) {
+  margin-inline: auto;
+}
+.order-list .order-created-at { white-space: nowrap; }
 .order-list .order-customer {
   width: 144px;
 }
