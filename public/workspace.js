@@ -401,6 +401,7 @@ function renderNavigation() {
       <div class="nav-children">${visible.map(button).join("")}</div>
     </details>`;
   });
+  $("nav-create-order").hidden = !pages.includes("Tạo đơn");
   nav.innerHTML = [
     pages.includes("Tổng quan") ? button("Tổng quan") : "",
     ...groups,
@@ -453,8 +454,14 @@ function monthlyOverview() {
 function render() {
   renderNavigation();
   let m = $("main");
-  m.innerHTML = page === "Đơn hàng" && selectedOrderId ? "" : `<h2>${page}</h2><p class="muted">NEXA / Quản trị nội bộ</p>`;
+  const heading = `<h2>${page}</h2><p class="muted">NEXA / Quản trị nội bộ</p>`;
+  m.innerHTML = page === "Đơn hàng" && selectedOrderId ? "" : heading;
   if (page === "Tổng quan") {
+    if (allowed().includes("Tạo đơn")) {
+      m.innerHTML = `<header class="overview-heading"><div>${heading}</div>
+        <button type="button" class="gold overview-create-order" onclick="go('Tạo đơn')">+ Tạo đơn</button>
+      </header>`;
+    }
     m.innerHTML += `<div class="grid">${[
       ["Đơn hàng", db.orders.length + staffOrders.length],
       ["Khách xác nhận", active().length + staffOrders.reduce((sum, order) => sum + num(order.guest_count), 0)],
@@ -468,7 +475,7 @@ function render() {
       )
       .join(
         "",
-      )}</div><button class="gold" onclick="go('Tạo đơn')">+ Tạo đơn hàng</button>
+      )}</div>
       ${monthlyOverview()}`;
   }
   if (page === "Tạo đơn") form();
@@ -513,22 +520,56 @@ function orderListFilterOptions() {
   return {
     tours: '<option value="">Tất cả cung</option>' + tours.map((tour) =>
       `<option value="${esc(tour)}" ${tour === orderTourFilter ? "selected" : ""}>${esc(tour)}</option>`).join(""),
-    dates: '<option value="">Tất cả ngày</option>' + dates.map((date) =>
-      `<option value="${esc(date)}" ${date === orderDateFilter ? "selected" : ""}>${esc(date.split("-").reverse().join("/"))}</option>`).join(""),
+    dates,
   };
 }
 
 function refreshOrderListFilters() {
   const filters = orderListFilterOptions();
   $("order-tour-filter").innerHTML = filters.tours;
-  $("order-date-filter").innerHTML = filters.dates;
+  $("order-date-filter").textContent = orderDateFilter ? calendarDateLabel(orderDateFilter) : "Tất cả ngày";
+}
+
+function openOrderDateFilter(button) {
+  const dialog = $("dlg");
+  let month = vietnamDate.format(new Date()).slice(0, 7);
+  const draw = () => {
+    const scheduled = new Set(orderListFilterOptions().dates);
+    dialog.innerHTML = `<h3>Chọn ngày khởi hành</h3>
+      ${departureCalendar(month, new Set([orderDateFilter]), scheduled)}
+      <p class="order-calendar-actions"><button type="button" class="alt" data-clear-order-date>Tất cả ngày</button>
+        <button type="button" class="alt" data-close-order-date>Đóng</button></p>`;
+    for (const monthButton of dialog.querySelectorAll("[data-schedule-month]")) {
+      monthButton.onclick = () => {
+        const step = Number(monthButton.dataset.scheduleMonth);
+        month = shiftCalendarMonth(month, step);
+        draw();
+        dialog.querySelector(`[data-schedule-month="${step}"]`)?.focus();
+      };
+    }
+    const select = (date) => {
+      orderDateFilter = date;
+      dialog.close();
+      refreshOrderListFilters();
+      $("order-list-rows").innerHTML = orderListRows();
+      button.focus();
+    };
+    for (const dateButton of dialog.querySelectorAll("[data-schedule-date]:enabled")) {
+      dateButton.onclick = () => select(dateButton.dataset.scheduleDate);
+    }
+    dialog.querySelector("[data-clear-order-date]").onclick = () => select("");
+    dialog.querySelector("[data-close-order-date]").onclick = () => dialog.close();
+  };
+  draw();
+  dialog.showModal();
 }
 
 function orderListStatus(cancelled, hasReserve, activeCount, total, due) {
   const order = cancelled ? "Đã hủy" : hasReserve ? (activeCount ? "Có khách bảo lưu" : "Bảo lưu") : "Xác nhận";
-  const payment = cancelled || !activeCount ? "—"
-    : !total ? "Không phải thu" : due <= 0 ? "Đã thanh toán đủ" : due >= total ? "Chưa thanh toán" : "Thanh toán một phần";
-  return { order, payment };
+  const [payment, tone] = cancelled || !activeCount ? ["—", ""]
+    : !total ? ["Không phải thu", "neutral"] : due <= 0 ? ["Đã thanh toán đủ", "paid"]
+      : due >= total ? ["Chưa thanh toán", "unpaid"] : ["Thanh toán một phần", "partial"];
+  return { order, payment, tone };
 }
 
 function orderListRows() {
@@ -560,7 +601,9 @@ function orderListRows() {
       <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
       <td>${esc(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
-      <td>${esc(order.status.order)}</td><td>${esc(order.status.payment)}</td>
+      <td>${esc(order.status.order)}</td><td>${order.status.tone
+        ? `<span class="payment-pill payment-pill-${order.status.tone}">${esc(order.status.payment)}</span>`
+        : esc(order.status.payment)}</td>
       <td><strong>${esc(order.creator?.name || (order.creator?.email ? "Chưa đặt tên" : "—"))}</strong>
         ${order.creator?.email ? `<small>${esc(order.creator.email)}</small>` : ""}</td>
     </tr>`).join("") || `<tr><td colspan="9">${query || orderTourFilter || orderDateFilter ? "Không tìm thấy đơn phù hợp." : "Chưa có đơn hàng."}</td></tr>`;
@@ -625,7 +668,9 @@ function renderOrderList() {
       <button type="button" class="gold" onclick="go('Tạo đơn')">+ Tạo đơn</button>
       <div class="order-list-filters">
         <label>Cung<select id="order-tour-filter">${filters.tours}</select></label>
-        <label>Ngày khởi hành<select id="order-date-filter">${filters.dates}</select></label>
+        <div class="order-calendar-filter"><span id="order-date-label">Ngày khởi hành</span>
+          <button type="button" class="alt" id="order-date-filter" aria-haspopup="dialog" aria-labelledby="order-date-label order-date-filter"
+            >${orderDateFilter ? esc(calendarDateLabel(orderDateFilter)) : "Tất cả ngày"}</button></div>
       </div>
     </div>
     <div class="scroll"><table>
@@ -1490,38 +1535,49 @@ function renderRouteDetail() {
   main.lastElementChild.setAttribute("aria-labelledby", "route-tab-" + routeDetailTab);
 }
 
+const calendarDateLabel = (iso) => iso.split("-").reverse().join("/");
+
+function shiftCalendarMonth(monthKey, step) {
+  const [year, month] = monthKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + step, 1)).toISOString().slice(0, 7);
+}
+
+function departureCalendar(monthKey, selected, selectable) {
+  const [year, month] = monthKey.split("-").map(Number);
+  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const total = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `<div class="route-month">
+    <button type="button" data-schedule-month="-1" aria-label="Tháng trước">‹</button>
+    <strong role="status">Tháng ${month}/${year}</strong>
+    <button type="button" data-schedule-month="1" aria-label="Tháng sau">›</button>
+  </div><div class="route-calendar-grid">
+    ${["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => `<span>${day}</span>`).join("")}
+    ${"<span aria-hidden='true'></span>".repeat(first)}
+    ${Array.from({ length: total }, (_, index) => {
+      const date = monthKey + "-" + String(index + 1).padStart(2, "0");
+      return `<button type="button" data-schedule-date="${date}" aria-label="Ngày ${calendarDateLabel(date)}"
+        aria-pressed="${selected.has(date)}" ${selectable && !selectable.has(date) ? "disabled" : ""}>${index + 1}</button>`;
+    }).join("")}
+  </div>`;
+}
+
 function renderRouteSchedule() {
   const route = priceRoute;
   const saved = Object.hasOwn(db.routeSchedules, route) ? db.routeSchedules[route] : [];
   const dates = scheduleDrafts.get(route) ?? new Set(saved);
-  const [year, month] = scheduleMonth.split("-").map(Number);
-  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
-  const total = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const dateLabel = (iso) => iso.split("-").reverse().join("/");
   const dirty = dates.size !== saved.length || saved.some((date) => !dates.has(date));
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<div class="route-schedule">
     <section class="panel route-calendar">
       <header><div><h3>Chọn ngày khởi hành</h3><p>${esc(route)}</p></div>
         <button type="button" data-schedule-save ${dirty ? "" : "disabled"}>Lưu lịch</button></header>
-      <div class="route-month"><button type="button" data-schedule-month="-1" aria-label="Tháng trước">‹</button>
-        <strong>Tháng ${month}/${year}</strong>
-        <button type="button" data-schedule-month="1" aria-label="Tháng sau">›</button></div>
-      <div class="route-calendar-grid">
-        ${["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => `<span>${day}</span>`).join("")}
-        ${"<span aria-hidden='true'></span>".repeat(first)}
-        ${Array.from({ length: total }, (_, index) => {
-          const date = scheduleMonth + "-" + String(index + 1).padStart(2, "0");
-          return `<button type="button" data-schedule-date="${date}" aria-label="Ngày ${dateLabel(date)}"
-            aria-pressed="${dates.has(date)}">${index + 1}</button>`;
-        }).join("")}
-      </div>
+      ${departureCalendar(scheduleMonth, dates)}
       <p class="muted">Đã chọn ${dates.size} ngày</p>
     </section>
     <section class="panel route-schedule-dates">
       <h3>Ngày khởi hành đã thêm</h3>
-      ${dates.size ? `<ul>${[...dates].sort().map((date) => `<li><time datetime="${esc(date)}">${esc(dateLabel(date))}</time>
-        <button type="button" class="alt" data-schedule-date="${esc(date)}" aria-label="Bỏ ngày ${esc(dateLabel(date))}">×</button></li>`).join("")}</ul>`
+      ${dates.size ? `<ul>${[...dates].sort().map((date) => `<li><time datetime="${esc(date)}">${esc(calendarDateLabel(date))}</time>
+        <button type="button" class="alt" data-schedule-date="${esc(date)}" aria-label="Bỏ ngày ${esc(calendarDateLabel(date))}">×</button></li>`).join("")}</ul>`
         : '<p class="muted">Cung này chưa có ngày khởi hành.</p>'}
     </section>
   </div>`);
@@ -1534,7 +1590,7 @@ function renderRouteSchedule() {
       scheduleDrafts.delete(route);
       save();
     } else if (button.dataset.scheduleMonth) {
-      scheduleMonth = new Date(Date.UTC(year, month - 1 + Number(button.dataset.scheduleMonth), 1)).toISOString().slice(0, 7);
+      scheduleMonth = shiftCalendarMonth(scheduleMonth, Number(button.dataset.scheduleMonth));
     } else if (button.dataset.scheduleDate) {
       const date = button.dataset.scheduleDate;
       if (dates.has(date)) dates.delete(date);
@@ -3348,8 +3404,6 @@ $("main").addEventListener("change", (event) => {
   if (event.target.id === "order-tour-filter") {
     orderTourFilter = event.target.value;
     refreshOrderListFilters();
-  } else if (event.target.id === "order-date-filter") {
-    orderDateFilter = event.target.value;
   } else return;
   $("order-list-rows").innerHTML = orderListRows();
 });
@@ -3387,6 +3441,8 @@ $("main").addEventListener("click", (event) => {
     return;
   }
   if (event.target.closest("[data-edit-guest-count]")) { openGuestCount(); return; }
+  const departureFilter = event.target.closest("#order-date-filter");
+  if (departureFilter) { openOrderDateFilter(departureFilter); return; }
   const addition = event.target.closest("[data-add-detail-guest]");
   if (addition) { openDetailGuest(addition, true); return; }
   const undo = event.target.closest("[data-undo-detail-guest]");

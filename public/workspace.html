@@ -4,11 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NEXA Management</title>
-    <link rel="stylesheet" href="./workspace.css?v=nexa-order-list-filters" />
+    <link rel="stylesheet" href="./workspace.css?v=nexa-sidebar-shortcut-spacing" />
   </head>
   <body>
     <aside>
       <header class="workspace-brand"><span class="workspace-brand-mark" aria-hidden="true">N</span><h1>NEXA</h1></header>
+      <button type="button" class="gold nav-create-order" id="nav-create-order" aria-label="Tạo đơn nhanh"
+        title="Tạo đơn nhanh" onclick="go('Tạo đơn')" hidden><span class="nav-create-icon" aria-hidden="true">+</span>
+        <span class="nav-label">Tạo đơn</span></button>
       <nav id="nav" aria-label="Quản trị"></nav>
       <p>Bản thử nghiệm · chỉ nhập dữ liệu giả</p>
       <form class="admin-logout" action="/api/admin/session" method="post" target="_top">
@@ -21,6 +24,6 @@
     <dialog id="dlg"></dialog>
     <dialog id="serviceDialog" aria-labelledby="serviceDialogTitle"></dialog>
     <script src="./workspace-xlsx.js?v=4.1.1"></script>
-    <script src="./workspace.js?v=nexa-order-list-filters"></script>
+    <script src="./workspace.js?v=nexa-sidebar-shortcut-spacing"></script>
   </body>
 </html>
