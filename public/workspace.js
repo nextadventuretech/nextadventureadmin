@@ -129,6 +129,7 @@ function normalizeWorkspace(state) {
 let db = normalizeWorkspace({});
 let staffOrders = [];
 let sharedRoster = [];
+let sharedCustomerDirectory = [];
 let operationsReady = false;
 let workspaceViewer = null;
 let workspacePermissions = null;
@@ -149,7 +150,7 @@ function workspaceStatus(message) {
 
 async function workspaceFetch(path, options) {
   const workspaceSnapshot = path === "/api/admin/workspace" && (!options?.method || options.method === "PUT");
-  if (workspaceScope && (workspaceScope !== "staff" || workspaceSnapshot || path.includes("?roster=1"))
+  if (workspaceScope && (workspaceScope !== "staff" || workspaceSnapshot || path.includes("?roster=1") || path.includes("?customerDirectory=1"))
       && path.startsWith("/api/admin/workspace")) {
     const url = new URL(path, location.origin);
     url.pathname = "/api/staff/module-workspace";
@@ -205,6 +206,7 @@ async function flushWorkspace() {
       if (pendingWorkspace === state) pendingWorkspace = null;
     }
     workspaceStatus("Đã lưu trên Supabase.");
+    if (page === "Khách hàng") void refreshCustomerDirectory();
   } catch (error) {
     workspaceStatus(error.message);
   } finally {
@@ -336,6 +338,7 @@ function go(p) {
 }
 
 async function refreshSharedRoster(view) {
+  if (view === "Khách hàng") void refreshCustomerDirectory();
   try {
     const response = await workspaceFetch("/api/admin/workspace?roster=1");
     if (!response.ok) throw new Error();
@@ -355,6 +358,23 @@ async function refreshSharedRoster(view) {
     if (page === view) workspaceStatus("Chưa tải được danh sách khách chung từ Supabase.");
   }
 }
+
+async function refreshCustomerDirectory() {
+  try {
+    const response = await workspaceFetch("/api/admin/workspace?customerDirectory=1");
+    if (!response.ok) return;
+    const customersFromSupabase = await response.json();
+    if (!Array.isArray(customersFromSupabase)) return;
+    sharedCustomerDirectory = customersFromSupabase;
+    if (page === "Khách hàng" && !$("dlg").open) customers();
+  } catch {
+    // Keep the existing directory visible while reconnecting.
+  }
+}
+
+window.addEventListener("focus", () => {
+  if (page === "Khách hàng" && allowed().includes("Khách hàng")) void refreshCustomerDirectory();
+});
 
 async function refreshSharedOrders() {
   try {
@@ -494,7 +514,12 @@ function render() {
     updateDetailSave();
   }
   if (page === "Khách hàng")
-    ((m.innerHTML += `<div class="panel"><input id="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"><div id="results"></div></div>`),
+    ((m.innerHTML += `<section class="panel order-list customer-list"><div class="order-list-toolbar">
+      <label for="search">Tìm khách hàng</label>
+      <input id="search" type="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"></div>
+      <div class="scroll"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
+        <th scope="col">Lượt đặt</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th>
+        <th scope="col">Thao tác</th></tr></thead><tbody id="results"></tbody></table></div></section>`),
       customers());
   if (page === "Bảo lưu")
     m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
@@ -1356,6 +1381,13 @@ function customerName(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ").normalize("NFC").toLocaleLowerCase("vi");
 }
 
+function customerPhone(value) {
+  const text = String(value ?? "").trim();
+  if (!/^[+]?\d[\d\s().-]*$/.test(text)) return "";
+  const digits = text.replace(/\D/g, "").replace(/^(?:00)?84(\d{9})$/, "0$1");
+  return /^\d{8,15}$/.test(digits) && !/^0+$/.test(digits) ? digits : "";
+}
+
 function customerDetails(fields, profile) {
   const filled = fields.filter(([key]) => String(profile?.[key] ?? "").trim());
   return filled.length ? `<dl class="guest-roster-fields">${filled.map(([key, label]) =>
@@ -1392,19 +1424,13 @@ function saveBookingForm(order, guest) {
 
 function customers() {
   const query = $("search").value.trim();
-  const phoneQuery = /^[+\d().\s-]+$/.test(query) ? normalize(query) : "";
-  const directory = new Map();
+  const phoneQuery = /^[+\d().\s-]+$/.test(query) ? customerPhone(query) || normalize(query) : "";
+  const directory = new Map(sharedCustomerDirectory.map((customer) => [customer.phone, { customer, bookings: [] }]));
   for (const guest of [...guests(), ...sharedRoster.map(rosterGuest)]) {
-    const name = customerName(guest.name);
-    const phone = normalize(guest.phone);
-    if (query && !name.includes(customerName(query)) && !(phoneQuery && phone.includes(phoneQuery))) continue;
-    // Incomplete names and shared phone numbers must not merge distinct guests.
-    const key = name && phone && !/^khách \d+$/.test(name)
-      ? JSON.stringify([name, phone])
-      : JSON.stringify([guest.order.id, guest.id, null]);
-    const bookings = directory.get(key) ?? [];
-    bookings.push(guest);
-    directory.set(key, bookings);
+    const phone = customerPhone(guest.phone || guest.profile?.phone);
+    if (!phone) continue;
+    if (!directory.has(phone)) directory.set(phone, { customer: { phone }, bookings: [] });
+    directory.get(phone).bookings.push(guest);
   }
   const fixedFields = guestFormFields.filter(([key]) =>
     reusableGuestFields.has(key) && !["name", "phone"].includes(key),
@@ -1413,17 +1439,25 @@ function customers() {
     ...guestFormFields.filter(([key]) => !reusableGuestFields.has(key) && key !== "identity"),
     ...db.fields.map(({key, label}) => [key, label]),
   ];
-  $("results").innerHTML = [...directory.values()].map((bookings) => {
+  $("results").innerHTML = [...directory.values()].filter(({ customer, bookings }) => !query
+    || (phoneQuery && customer.phone.includes(phoneQuery))
+    || [customer.full_name, ...bookings.map((booking) => booking.name)].some((name) => customerName(name).includes(customerName(query))))
+    .map(({ customer, bookings }, index) => {
     const ordered = [...bookings].sort((a, b) => b.order.date.localeCompare(a.order.date));
-    const guest = ordered[0];
-    const profile = {};
+    const recent = ordered[0]?.order;
+    const guestName = customer.full_name ?? ordered[0]?.name;
+    const profile = { ...customer.profile };
     for (const [key] of fixedFields) {
-      profile[key] = ordered.find((booking) => booking.profile?.[key])?.profile[key];
+      profile[key] = ordered.find((booking) => booking.profile?.[key])?.profile[key] ?? profile[key];
     }
-    return `<details class="guest-roster-item">
-      <summary><strong>${esc(guest.name || "Khách chưa có tên")}</strong>
-        <span class="muted">${esc(guest.phone || "Chưa có SĐT")} · ${ordered.length} lượt đặt</span>
-      </summary>
+    const detailsId = "customer-detail-" + index;
+    return `<tr${customer.id ? ` data-customer-id="${esc(customer.id)}"` : ""}>
+      <th scope="row">${esc(guestName || "Khách chưa có tên")}</th>
+      <td>${esc(customer.phone)}</td><td class="order-count">${ordered.length}</td>
+      <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
+      <td><button type="button" class="alt" data-customer-detail="${detailsId}"
+        aria-controls="${detailsId}" aria-expanded="false">Xem chi tiết</button></td>
+    </tr><tr id="${detailsId}" class="customer-detail-row" hidden><td colspan="6">
       <h3>Hồ sơ khách</h3>
       ${customerDetails(fixedFields, profile)}
       <h3>Lịch sử chuyến</h3>
@@ -1434,8 +1468,8 @@ function customers() {
           ? `<button type="button" class="alt" data-guest-form-order="${esc(booking.order.id)}">Form khách hàng</button>`
           : `<button class="alt" data-edit-customer-order="${esc(booking.order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>`}
       </details>`).join("")}
-    </details>`;
-  }).join("") || '<p class="muted">Không tìm thấy khách hàng.</p>';
+    </td></tr>`;
+  }).join("") || '<tr><td colspan="6">Không tìm thấy khách hàng.</td></tr>';
 }
 
 let priceRoute = "";
@@ -3508,6 +3542,13 @@ $("main").addEventListener("click", (event) => {
   }
   const edit = event.target.closest("button[data-edit-customer-booking]");
   if (edit) editGuest(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
+  const customer = event.target.closest("[data-customer-detail]");
+  if (customer) {
+    const details = $(customer.dataset.customerDetail);
+    details.hidden = !details.hidden;
+    customer.setAttribute("aria-expanded", String(!details.hidden));
+    customer.textContent = details.hidden ? "Xem chi tiết" : "Thu gọn";
+  }
 });
 
 workspaceStatus("Đang tải dữ liệu Supabase…");

@@ -4,6 +4,7 @@ import { workspaceAccess, validRouteSchedules } from "../../../scoped-workspace"
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
+import { readCustomerDirectory } from "../../../customer-directory";
 
 async function session(request) {
   const scope = request.nextUrl.searchParams.get("module");
@@ -26,6 +27,10 @@ export async function GET(request) {
   const access = await session(request);
   if (access instanceof Response) return access;
   const { scopes, policy, client } = access;
+  if (request.nextUrl.searchParams.get("customerDirectory") === "1") {
+    if (!scopes.includes("customers")) return reply({ error: "Bạn chưa được cấp module Khách hàng." }, 403);
+    return readCustomerDirectory(client);
+  }
   const ordersAccess = scopes.includes("customer_service");
   const includeOrders = scopes.some((scope) => scope !== "settings");
   const orderKey = request.nextUrl.searchParams.get("orderChanges");

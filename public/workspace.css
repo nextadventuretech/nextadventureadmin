@@ -570,6 +570,9 @@ dialog:has(.participation-confirmation) {
 .order-list thead {
   background: #edf3fa;
 }
+.customer-list table { min-width: 720px; }
+.customer-detail-row td { background: #f6f9fd; padding: 16px 18px; }
+.customer-detail-row h3:first-child { margin-top: 0; }
 .order-list tbody tr:hover {
   background: #f6f9fd;
 }

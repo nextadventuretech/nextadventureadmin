@@ -4,6 +4,7 @@ import { reply } from "../../../guest-links-db";
 import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRouteSchedules } from "../../../scoped-workspace";
+import { readCustomerDirectory } from "../../../customer-directory";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -31,6 +32,7 @@ export async function GET(request) {
       : params.has("orderId") ? ["customer_service"] : [];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
+  if (params.get("customerDirectory") === "1") return readCustomerDirectory(client);
   if (request.nextUrl.searchParams.get("roster") === "1") {
     const bookings = [];
     const pageSize = 500;

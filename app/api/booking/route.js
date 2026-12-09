@@ -1,4 +1,5 @@
 import { guestLinks, hashToken, reply } from "../../guest-links-db";
+import { customerPhone } from "../../customer-directory";
 
 export const dynamic = "force-dynamic";
 const unavailable = () => reply({ error: "Link đã hết hạn, đã được gửi hoặc đã bị thu hồi." }, 404);
@@ -38,6 +39,8 @@ export async function POST(request) {
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(profile.dob) || !input.accepted)
       return reply({ error: "Cần ngày sinh và xác nhận thông báo dữ liệu." }, 400);
+    profile.phone = customerPhone(profile.phone);
+    if (!profile.phone) return reply({ error: "Vui lòng nhập số điện thoại hợp lệ." }, 400);
     const [saved] = await guestLinks(
       { ...filters, select: "id" },
       { method: "PATCH", body: JSON.stringify({
