@@ -1,18 +1,20 @@
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
-import { permitsWorkspaceModule, scopedModules, validRouteSchedules } from "../../../scoped-workspace";
+import { workspaceAccess, validRouteSchedules } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
+import { applyOrderWorkspace } from "../../../staff-order-workspace";
 
 async function session(request) {
   const scope = request.nextUrl.searchParams.get("module");
   const token = request.cookies.get(ownerWorkspaceCookie)?.value;
-  if (!await permitsWorkspaceModule(token, scope)) return reply({ error: "Bạn chưa được cấp module này." }, 403);
+  const access = await workspaceAccess(token, scope);
+  if (!access) return reply({ error: "Bạn chưa được cấp module này." }, 403);
   const url = process.env.NEXA_SUPABASE_URL;
   const key = process.env.NEXA_SUPABASE_SERVICE_KEY;
   if (!url || !key) return reply({ error: "Chưa cấu hình Supabase." }, 503);
   return {
-    scope, policy: scopedModules[scope],
+    ...access, token,
     client: createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }),
   };
 }
@@ -23,13 +25,15 @@ const pick = (input, keys) => Object.fromEntries(keys.filter((key) => Object.has
 export async function GET(request) {
   const access = await session(request);
   if (access instanceof Response) return access;
-  const { scope, policy, client } = access;
+  const { scopes, policy, client } = access;
+  const ordersAccess = scopes.includes("customer_service");
+  const includeOrders = scopes.some((scope) => scope !== "settings");
   const orderKey = request.nextUrl.searchParams.get("orderChanges");
   if (orderKey !== null) {
-    if (!["accounting", "customers"].includes(scope)) return reply({ error: "Module không có quyền xem hoàn tiền." }, 403);
+    if (!scopes.some((scope) => ["accounting", "customers"].includes(scope))) return reply({ error: "Module không có quyền xem hoàn tiền." }, 403);
     return orderChange(request, client, orderKey);
   }
-  if (request.nextUrl.searchParams.get("roster") === "1" && scope !== "settings") {
+  if (request.nextUrl.searchParams.get("roster") === "1" && includeOrders) {
     const bookings = [];
     for (let offset = 0; ; offset += 500) {
       const { data, error } = await client.from("nexa_bookings")
@@ -44,22 +48,23 @@ export async function GET(request) {
   if (error || !data) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
   const state = pick(data.state, policy.read);
   if (state.bookingForms) {
-    const bookingFields = scope === "customers" ? ["name", "phone", "profile", "guestLink"] : ["name", "phone", "profile"];
+    const bookingFields = scopes.includes("customers") ? ["name", "phone", "profile", "guestLink"] : ["name", "phone", "profile"];
     state.bookingForms = Object.fromEntries(Object.entries(state.bookingForms).map(([id, form]) =>
       [id, pick(form, bookingFields)]));
   }
-  if (scope !== "settings") {
+  if (ordersAccess) state.orders = data.state?.orders ?? [];
+  else if (includeOrders) {
+    const guestFields = ["id", "name", "phone", "status", "profile",
+      ...(scopes.includes("accounting") ? ["service", "price", "paid", "cash"] : []),
+      ...(scopes.includes("customers") ? ["price", "guestLink"] : [])];
     state.orders = (data.state?.orders ?? []).map((order) => ({
-      ...pick(order, scope === "accounting" ? ["id", "tour", "date", "source", "rep", "phone"] : ["id", "tour", "date"]),
-      guests: order.guests.map((guest) => pick(guest, scope === "accounting"
-        ? ["id", "name", "phone", "status", "profile", "service", "price", "paid", "cash"]
-        : scope === "customers" ? ["id", "name", "phone", "status", "profile", "price", "guestLink"]
-          : ["id", "name", "phone", "status", "profile"])),
+      ...pick(order, scopes.includes("accounting") ? ["id", "tour", "date", "source", "rep", "phone"] : ["id", "tour", "date"]),
+      guests: order.guests.map((guest) => pick(guest, guestFields)),
     }));
   }
   return reply({
     revision: data.revision, state,
-    staffOrders: scope === "settings" ? [] : data.staffOrders,
+    staffOrders: includeOrders ? data.staffOrders : [],
     permissions: { owner: false, pages: policy.pages },
   });
 }
@@ -70,7 +75,7 @@ export async function PATCH(request) {
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const access = await session(request);
   if (access instanceof Response) return access;
-  if (!["accounting", "customers"].includes(access.scope)) return reply({ error: "Module không có quyền hoàn tiền." }, 403);
+  if (!access.scopes.some((scope) => ["accounting", "customers"].includes(scope))) return reply({ error: "Module không có quyền hoàn tiền." }, 403);
   const input = await request.json().catch(() => null);
   if (input?.action !== "save_change" || input.change !== "refund" || !validOrderChange(input)) {
     return reply({ error: "Thông tin hoàn tiền không hợp lệ." }, 400);
@@ -84,7 +89,7 @@ export async function PUT(request) {
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const access = await session(request);
   if (access instanceof Response) return access;
-  const { policy, client, scope } = access;
+  const { policy, client, scopes, token } = access;
   const { revision, state } = await request.json().catch(() => null) ?? {};
   if (!Number.isSafeInteger(revision) || revision < 0 || !state || typeof state !== "object" || Array.isArray(state)) {
     return reply({ error: "Dữ liệu module không hợp lệ." }, 400);
@@ -97,6 +102,7 @@ export async function PUT(request) {
     return reply({ error: "Lịch khởi hành không hợp lệ." }, 400);
   }
   const current = data.state ?? {};
+  const ordersAccess = scopes.includes("customer_service");
   for (const key of ["sources", "fields", "prices", "routes", "credits", "refunds", "expenses"]) {
     if (Object.hasOwn(changes, key) && !Array.isArray(changes[key])) return reply({ error: "Dữ liệu danh sách không hợp lệ." }, 400);
   }
@@ -104,7 +110,7 @@ export async function PUT(request) {
     if (!changes[key] || typeof changes[key] !== "object" || Array.isArray(changes[key])) return reply({ error: "Dữ liệu cấu hình không hợp lệ." }, 400);
   }
   // Financial histories and signed documents are retained even if a client sends an incomplete snapshot.
-  if (scope === "accounting" || scope === "customers") {
+  if (scopes.includes("accounting") || scopes.includes("customers")) {
     if (changes.seq !== undefined && (!Number.isSafeInteger(changes.seq) ||
       changes.seq < (current.seq ?? 0) || changes.seq > (current.seq ?? 0) + 1000)) {
       return reply({ error: "Số thứ tự dữ liệu không hợp lệ." }, 400);
@@ -145,7 +151,7 @@ export async function PUT(request) {
       }
     }
   }
-  if (scope === "customers" && Array.isArray(state.orders)) {
+  if (scopes.includes("customers") && Array.isArray(state.orders)) {
     const workspace = await client.rpc("nexa_read_admin_workspace");
     if (workspace.error || workspace.data?.revision !== revision) return reply({ error: "Dữ liệu đơn đã thay đổi." }, 409);
     const orders = new Map(state.orders.map((order) => [order.id, order]));
@@ -178,6 +184,12 @@ export async function PUT(request) {
         else delete changes.bookingForms[id];
       }
     }
+  }
+  if (ordersAccess && Array.isArray(state.orders)) {
+    const { data: workspace, error: failure } = await client.rpc("nexa_read_admin_workspace");
+    if (failure || workspace?.revision !== revision) return reply({ error: "Dữ liệu đơn đã thay đổi." }, 409);
+    const orderResult = await applyOrderWorkspace(client, token, current, workspace.state?.orders ?? [], state, changes);
+    if (orderResult) return orderResult;
   }
   const result = await client.from("nexa_workspace_state").update({ state: { ...current, ...changes }, revision: revision + 1 })
     .eq("id", 1).eq("revision", revision).select("revision").maybeSingle();

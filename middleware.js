@@ -27,7 +27,7 @@ export async function middleware(request) {
   const allowedOwner = ownerWorkspacePaths.has(path) && ownerToken;
   const scope = request.nextUrl.searchParams.get("module");
   const scopedAsset = ["/workspace.css", "/workspace.js", "/workspace-xlsx.js"].includes(path);
-  if ((path === "/workspace.html" && scope && Object.hasOwn(scopedModules, scope) && await permitsWorkspaceModule(ownerToken, scope))
+  if ((path === "/workspace.html" && scope && (scope === "staff" || Object.hasOwn(scopedModules, scope)) && await permitsWorkspaceModule(ownerToken, scope))
       || (scopedAsset && await workspaceMembership(ownerToken))
       || (path === "/api/admin/tour-prices" && await permitsWorkspaceModule(ownerToken, "operations"))
       || (path === "/api/guest-links" && await permitsWorkspaceModule(ownerToken, "customers"))) {

@@ -148,7 +148,9 @@ function workspaceStatus(message) {
 }
 
 async function workspaceFetch(path, options) {
-  if (workspaceScope && path.startsWith("/api/admin/workspace")) {
+  const workspaceSnapshot = path === "/api/admin/workspace" && (!options?.method || options.method === "PUT");
+  if (workspaceScope && (workspaceScope !== "staff" || workspaceSnapshot || path.includes("?roster=1"))
+      && path.startsWith("/api/admin/workspace")) {
     const url = new URL(path, location.origin);
     url.pathname = "/api/staff/module-workspace";
     url.searchParams.set("module", workspaceScope);
@@ -542,7 +544,7 @@ function renderOrderList() {
         <div class="nexa-order-actions">
           ${!current.cancelled ? '<button type="button" class="gold" data-save-detail disabled>Lưu</button>' : ""}
           <span class="order-indicator">${current.cancelled ? "Đã hủy" : `${esc(count)} khách`}</span>
-          ${isOwner() && !current.cancelled ? `<button type="button" class="alt order-cancel" data-cancel-order="${esc(selectedOrderId)}">Hủy đơn</button>` : ""}
+          ${!current.cancelled ? `<button type="button" class="alt order-cancel" data-cancel-order="${esc(selectedOrderId)}">Hủy đơn</button>` : ""}
         </div>
       </header>
       <div class="nexa-order-grid">
@@ -643,7 +645,7 @@ function renderOrderHistory(panel, context, message = "") {
         ${esc(item.service.map(serviceLabel).join(" → "))} · ${item.price.map(money).join(" → ")}</div>`).join("") ?? ""}
       ${entry.changes.amount != null ? `<div>${esc(entry.changes.credit)} · ${money(entry.changes.amount)} · ${esc(entry.changes.note)}</div>` : ""}
     </li>`).join("")}</ul>` : "<p>Chưa có thay đổi được ghi nhận.</p>"}
-    ${!workspaceScope && context.canChange && activeGuests.length && !db.orders.some((order) => order.id === context.code)
+    ${context.canChange && activeGuests.length && !db.orders.some((order) => order.id === context.code)
       ? `<details hidden data-detail-reservation><summary>Bảo lưu</summary><form data-save-order-change="reserve">
       <label>Khách bảo lưu<select name="booking" required><option value="">Chọn khách</option>${guestOptions}</select></label>
       <label>Hạn bảo lưu<input type="date" name="expiry"></label>
@@ -917,7 +919,7 @@ async function loadStaffOrderDetail(panel) {
   content.dataset.state = "loading";
   content.textContent = "Đang tải danh sách khách…";
   try {
-    const response = await fetch("/api/admin/workspace?orderId=" + encodeURIComponent(panel.dataset.orderId));
+    const response = await workspaceFetch("/api/admin/workspace?orderId=" + encodeURIComponent(panel.dataset.orderId));
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     const statusLabels = { confirmed: "Xác nhận", reserved: "Bảo lưu", cancelled: "Đã hủy" };
@@ -932,7 +934,7 @@ async function loadStaffOrderDetail(panel) {
         <td>${money(guest.price_vnd)}</td>
         <td data-guest-paid>${money(bookingPaid(data.id, guest.id))}</td>
         <td>${esc(statusLabels[guest.status] ?? guest.status)}</td>
-        <td><div class="guest-row-actions">${isOwner() && guest.status === "confirmed" && Number(guest.price_vnd) > bookingPaid(data.id, guest.id)
+        <td><div class="guest-row-actions">${guest.status === "confirmed" && Number(guest.price_vnd) > bookingPaid(data.id, guest.id)
           ? `<button type="button" class="alt" data-record-payment="${esc(guest.id)}">Ghi nhận thu tiền</button>` : ""}
           ${guest.status === "confirmed" ? `<button type="button" data-detail-reserve-guest="${esc(guest.id)}">Bảo lưu</button>` : ""}
           ${guest.status === "confirmed" ? guestPencil(guest.id, guest.nexa_customers?.full_name, guest.nexa_customers?.phone, guest.service, bookingPaid(data.id, guest.id)) : ""}

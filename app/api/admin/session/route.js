@@ -29,10 +29,9 @@ export async function POST(request) {
     const membership = await workspaceMembership(token);
     const modules = membership ? accountModules(membership) : [];
     if (!modules.length) return new NextResponse(null, { status: 403, headers });
-    const workspace = membership.role === "owner" || ["customers", "settings"].includes(modules[0]);
     const response = NextResponse.json({ role: membership.role, modules }, { headers });
-    if (workspace) response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
-    else response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
+    response.cookies.set(ownerWorkspaceCookie, token, cookieOptions);
+    response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
   if (fields?.get("intent") === "workspace") {

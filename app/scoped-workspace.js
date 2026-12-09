@@ -3,6 +3,11 @@ import { accountModules, workspaceModules } from "./staff/roles";
 
 // Write scopes deliberately cover data owned by each page, not dependency data.
 export const scopedModules = {
+  customer_service: {
+    pages: workspaceModules.orders,
+    read: ["seq", "prices", "routes", "routeSchedules", "routeServices", "routeServiceLabels", "retiredRouteServices", "credits", "payments", "sources", "fields", "bookingForms", "documents"],
+    write: [],
+  },
   customers: {
     pages: workspaceModules.customers,
     read: ["customerProfiles", "bookingForms", "credits", "fields", "sources", "refunds", "seq"],
@@ -26,9 +31,18 @@ export const scopedModules = {
 };
 
 export async function permitsWorkspaceModule(token, scope) {
-  if (!Object.hasOwn(scopedModules, scope)) return false;
+  return Boolean(await workspaceAccess(token, scope));
+}
+
+export async function workspaceAccess(token, scope) {
+  if (scope !== "staff" && !Object.hasOwn(scopedModules, scope)) return null;
   const membership = await workspaceMembership(token);
-  return Boolean(membership && accountModules(membership).includes(scope));
+  if (!membership) return null;
+  const granted = accountModules(membership);
+  const scopes = scope === "staff" ? granted.filter((id) => Object.hasOwn(scopedModules, id)) : granted.includes(scope) ? [scope] : [];
+  if (!scopes.length) return null;
+  return { scopes, policy: Object.fromEntries(["pages", "read", "write"].map((key) =>
+    [key, [...new Set(scopes.flatMap((id) => scopedModules[id][key]))]])) };
 }
 
 export function validRouteSchedules(schedules) {

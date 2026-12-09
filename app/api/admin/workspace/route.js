@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
-import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "../../../owner-workspace";
+import { workspaceMembership, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
-import { workspaceModules } from "../../../staff/roles";
+import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRouteSchedules } from "../../../scoped-workspace";
 
@@ -9,9 +9,10 @@ function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
 }
 
-async function storage(request) {
-  if (!(await canOpenOwnerWorkspace(request.cookies.get(ownerWorkspaceCookie)?.value))) {
-    return reply({ error: "Cần đăng nhập bằng tài khoản Chủ/Admin." }, 403);
+async function storage(request, required = []) {
+  const membership = await workspaceMembership(request.cookies.get(ownerWorkspaceCookie)?.value);
+  if (!membership || (membership.role !== "owner" && !accountModules(membership).some((module) => required.includes(module)))) {
+    return reply({ error: "Bạn chưa được cấp quyền cho thao tác này." }, 403);
   }
   const endpoint = URL.parse(process.env.NEXA_SUPABASE_URL ?? "");
   const key = process.env.NEXA_SUPABASE_SERVICE_KEY;
@@ -24,7 +25,11 @@ async function storage(request) {
 }
 
 export async function GET(request) {
-  const client = await storage(request);
+  const params = request.nextUrl.searchParams;
+  const required = params.has("editOrder") ? ["customer_service", "operations"]
+    : params.has("orderChanges") ? ["customer_service", "operations", "customers", "accounting"]
+      : params.has("orderId") ? ["customer_service"] : [];
+  const client = await storage(request, required);
   if (client instanceof Response) return client;
   if (request.nextUrl.searchParams.get("roster") === "1") {
     const bookings = [];
@@ -136,9 +141,12 @@ export async function PATCH(request) {
   const origin = URL.parse(request.headers.get("origin") ?? "");
   if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
-  const client = await storage(request);
-  if (client instanceof Response) return client;
   const input = await request.json().catch(() => null);
+  const required = input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
+    : ["save_detail", "save_change", "cancel", "payment"].includes(input?.action) ? ["customer_service"]
+      : ["customer_service", "operations"];
+  const client = await storage(request, required);
+  if (client instanceof Response) return client;
   if (input?.action === "save_detail") {
     if (!validOrderDetail(input)) return reply({ error: "Thông tin đơn không hợp lệ." }, 400);
     return orderChange(request, client, input.orderId, input);
