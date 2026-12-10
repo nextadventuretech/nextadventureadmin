@@ -2238,7 +2238,7 @@ async function pay(o, g) {
 function reserve(o, g) {
   let x = find(o, g);
   $("dlg").innerHTML =
-    `<h3>Bảo lưu · ${esc(x.name)}</h3><p>Đã thanh toán: ${money(x.paid)}</p><label>Nguyên nhân</label><select id="rt"><option value="010">010 · Khách hàng · 3 tháng</option><option value="020">020 · Công ty · Vĩnh viễn</option><option value="030">030 · Bất khả kháng · 12 tháng</option><option value="040">040 · Đặc biệt</option></select><label>Hạn riêng (chỉ loại 040, bỏ trống = vĩnh viễn)</label><input type="date" id="re"><label>Số tiền bảo lưu được duyệt</label><input type="text" inputmode="numeric" data-money id="ra" value="${formatMoney(x.paid)}"><label>Lý do / xác nhận điều kiện</label><textarea id="rn"></textarea><p><button onclick="confirmReserve('${o}','${g}')">Xác nhận</button> <button class="alt" onclick="$('dlg').close()">Đóng</button></p>`;
+    `<h3>Bảo lưu · ${esc(x.name)}</h3><p>Đã thanh toán: ${money(x.paid)}</p><label>Nguyên nhân</label><select id="rt"><option value="010">010 · Khách hàng · 3 tháng</option><option value="020">020 · Công ty · Vĩnh viễn</option><option value="030">030 · Bất khả kháng · 12 tháng</option><option value="040">040 · Đặc biệt</option></select><label>Hạn riêng (chỉ loại 040, bỏ trống = vĩnh viễn)</label><input type="date" id="re"><label>Số tiền bảo lưu được duyệt</label><input type="text" inputmode="numeric" data-money id="ra" value="${formatMoney(x.paid)}"><label>Lý do / xác nhận điều kiện</label><textarea id="rn"></textarea><p id="reserve-status" class="reserve-status" role="alert"></p><p><button id="reserve-confirm" aria-describedby="reserve-status" onclick="confirmReserve('${o}','${g}')">Xác nhận</button> <button class="alt" onclick="$('dlg').close()">Đóng</button></p>`;
   $("dlg").showModal();
 }
 async function saveOrderDirect(orderId, change, fields) {
@@ -2260,15 +2260,22 @@ function creditOrder(credit) {
 }
 
 async function confirmReserve(o, g) {
-  let x = find(o, g),
-    order = db.orders.find((z) => z.id === o),
-    t = $("rt").value,
-    a = Math.max(0, parseMoney($("ra").value)),
-    note = $("rn").value;
-  if (x.status !== "Xác nhận" || !note.trim() || a !== x.paid || !a || !x.phone)
-    return alert(
-      "MVP chỉ hỗ trợ bảo lưu toàn bộ tiền đã trả; cần số điện thoại và lý do.",
-    );
+  const status = $("reserve-status");
+  const confirmButton = $("reserve-confirm");
+  if (confirmButton.disabled) return;
+  const x = find(o, g);
+  const order = db.orders.find((entry) => entry.id === o);
+  const t = $("rt").value;
+  const amount = parseMoney($("ra").value);
+  const note = $("rn").value.trim();
+  const issues = [];
+  if (x.status !== "Xác nhận") issues.push("Chỉ bảo lưu được suất đang ở trạng thái Xác nhận.");
+  if (!String(x.phone ?? "").trim()) issues.push("Thêm số điện thoại cho suất khách này.");
+  if (!note) issues.push("Nhập lý do bảo lưu.");
+  if (x.paid <= 0) issues.push("Suất khách chưa có tiền đã trả để bảo lưu.");
+  else if (amount !== x.paid) issues.push("Số tiền bảo lưu phải bằng toàn bộ số tiền đã trả (" + money(x.paid) + ").");
+  status.textContent = issues.join(" ");
+  if (issues.length) return;
   let d = new Date(order.date + "T12:00:00Z"),
     day = d.getUTCDate();
   d.setUTCDate(1);
@@ -2281,6 +2288,7 @@ async function confirmReserve(o, g) {
       ).getUTCDate(),
     ),
   );
+  confirmButton.disabled = true;
   try {
     await saveOrderDirect(o, "reserve", { booking: g, note,
       expiry:
@@ -2292,7 +2300,9 @@ async function confirmReserve(o, g) {
     });
     $("dlg").close();
   } catch (error) {
-    alert(error.message);
+    status.textContent = error.message || "Chưa lưu được bảo lưu. Hãy thử lại.";
+  } finally {
+    confirmButton.disabled = false;
   }
 }
 async function settle(k) {

@@ -1128,3 +1128,6 @@ dialog:has(.participation-confirmation) {
 
 .route-photo-preview { display: block; width: min(100%, 340px); max-height: 220px; margin-top: 12px; object-fit: cover; border-radius: 8px; }
 .route-photo-preview[hidden] { display: none; }
+
+.reserve-status { color: #981b25; margin: 10px 0 0; }
+.reserve-status:empty { margin: 0; }
