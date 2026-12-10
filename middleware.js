@@ -13,7 +13,7 @@ export async function middleware(request) {
     "Cache-Control": "private, no-store",
     "X-Robots-Tag": "noindex",
   };
-  if (["/booking", "/api/booking"].includes(request.nextUrl.pathname)) {
+  if (["/booking", "/api/booking", "/tracking", "/api/tracking"].includes(request.nextUrl.pathname)) {
     return NextResponse.next({ headers: { ...headers, "Referrer-Policy": "no-referrer" } });
   }
   const path = request.nextUrl.pathname;

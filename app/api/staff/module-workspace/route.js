@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
+import { validRoutePhotos } from "../../../route-photos";
 import { workspaceAccess, validRouteSchedules } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
@@ -112,6 +113,9 @@ export async function PUT(request) {
   const changes = pick(state, policy.write);
   if (Object.hasOwn(changes, "routeSchedules") && !validRouteSchedules(changes.routeSchedules)) {
     return reply({ error: "Lịch khởi hành không hợp lệ." }, 400);
+  }
+  if (Object.hasOwn(changes, "routePhotos") && !validRoutePhotos(changes.routePhotos)) {
+    return reply({ error: "Ảnh cung không hợp lệ." }, 400);
   }
   const current = data.state ?? {};
   const ordersAccess = scopes.includes("customer_service");

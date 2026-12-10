@@ -1125,3 +1125,6 @@ dialog:has(.participation-confirmation) {
 .guest-pending-removal [data-guest-name] { text-decoration: line-through; }
 .detail-guest-count { margin: 5px 0 0; color: #566176; font-size: .875rem; }
 .detail-guest-count strong { margin-left: 6px; color: #18304b; }
+
+.route-photo-preview { display: block; width: min(100%, 340px); max-height: 220px; margin-top: 12px; object-fit: cover; border-radius: 8px; }
+.route-photo-preview[hidden] { display: none; }

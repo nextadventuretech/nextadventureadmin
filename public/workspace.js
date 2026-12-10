@@ -49,6 +49,7 @@ const mapFields = [
   "points",
   "routeServices",
   "routeSchedules",
+  "routePhotos",
   "routeServiceLabels",
   "retiredRouteServices",
   "documents",
@@ -94,6 +95,7 @@ function normalizeWorkspace(state) {
     points: {},
     routeServices: {},
     routeSchedules: {},
+    routePhotos: {},
     routeServiceLabels: {},
     retiredRouteServices: {},
     documents: {},
@@ -739,7 +741,7 @@ function renderOrderList() {
   </section>`;
 }
 
-const orderChangeLabels = { order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
 
 async function loadOrderHistory(panel) {
   panel.textContent = "Đang tải lịch sử đơn…";
@@ -1330,7 +1332,9 @@ async function loadStaffOrderDetail(panel) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     const statusLabels = { confirmed: "Xác nhận", reserved: "Bảo lưu", cancelled: "Đã hủy" };
-    const guests = data.nexa_bookings;
+    const guests = data.nexa_bookings.sort((a, b) =>
+      Number(b.customer_id === data.representative_id) - Number(a.customer_id === data.representative_id)
+      || a.id.localeCompare(b.id));
     content.innerHTML = guests.length ? `<div class="scroll"><table class="detail-guests-table">
       <caption>Danh sách khách</caption>
       <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -1640,7 +1644,7 @@ function openRoutePricing(name) {
 }
 
 function renderRouteDetail() {
-  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"]];
+  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"], ["photo", "Ảnh cung"]];
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<div class="route-detail-tabs" role="tablist" aria-label="Chi tiết cung">
     ${tabs.map(([key, label]) => `<button type="button" id="route-tab-${key}" role="tab"
@@ -1661,14 +1665,101 @@ function renderRouteDetail() {
   tabList.onkeydown = (event) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    selectTab(event.key === "Home" ? "prices" : event.key === "End" ? "schedule"
-      : routeDetailTab === "prices" ? "schedule" : "prices");
+    const index = tabs.findIndex(([key]) => key === routeDetailTab);
+    const offset = event.key === "ArrowLeft" ? -1 : 1;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+      : (index + offset + tabs.length) % tabs.length;
+    selectTab(tabs[next][0]);
   };
   if (routeDetailTab === "prices") priceList();
-  else renderRouteSchedule();
+  else if (routeDetailTab === "schedule") renderRouteSchedule();
+  else renderRoutePhoto();
   main.lastElementChild.id = "route-detail-panel";
   main.lastElementChild.setAttribute("role", "tabpanel");
   main.lastElementChild.setAttribute("aria-labelledby", "route-tab-" + routeDetailTab);
+}
+
+async function prepareRoutePhoto(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12 * 1024 * 1024) {
+    throw new Error("Chọn ảnh JPG, PNG hoặc WebP tối đa 12 MB.");
+  }
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    for (const maxSide of [640, 480, 320]) {
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const photo = canvas.toDataURL("image/webp", .78);
+      if (photo.startsWith("data:image/webp;base64,") && photo.length <= 64000) return photo;
+    }
+    throw new Error("Ảnh quá lớn sau khi thu nhỏ. Hãy thử ảnh khác.");
+  } finally {
+    bitmap.close();
+  }
+}
+
+function renderRoutePhoto() {
+  const route = priceRoute;
+  const saved = Object.hasOwn(db.routePhotos, route) ? db.routePhotos[route] : "";
+  let draft = saved;
+  $("main").insertAdjacentHTML("beforeend", `<section class="panel">
+    <h3>Ảnh cung · ${esc(route)}</h3>
+    <p class="muted">Ảnh này hiển thị trên thẻ cung ở trang Tracking.</p>
+    <form id="routePhotoForm">
+      <label for="routePhotoFile">Chọn ảnh</label>
+      <input id="routePhotoFile" type="file" accept="image/jpeg,image/png,image/webp">
+      <img class="route-photo-preview" alt="Ảnh xem trước của cung" hidden>
+      <p role="status" class="muted"></p>
+      <button type="submit" disabled>Lưu ảnh</button>
+      <button type="button" class="alt" data-remove-route-photo hidden>Bỏ ảnh</button>
+    </form>
+  </section>`);
+  const form = $("routePhotoForm");
+  const fileInput = $("routePhotoFile");
+  const preview = form.querySelector("img");
+  const status = form.querySelector("[role=status]");
+  const submit = form.querySelector('[type="submit"]');
+  const remove = form.querySelector("[data-remove-route-photo]");
+  const showPreview = () => {
+    preview.hidden = remove.hidden = !draft;
+    if (draft) preview.src = draft;
+    else preview.removeAttribute("src");
+    submit.disabled = draft === saved;
+  };
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    fileInput.disabled = submit.disabled = remove.disabled = true;
+    status.textContent = "Đang chuẩn bị ảnh…";
+    try {
+      draft = await prepareRoutePhoto(file);
+      status.textContent = "";
+    } catch (error) {
+      status.textContent = error.message || "Chưa đọc được ảnh.";
+    } finally {
+      fileInput.disabled = remove.disabled = false;
+      fileInput.value = "";
+      showPreview();
+    }
+  };
+  remove.onclick = () => { draft = ""; showPreview(); };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const photos = { ...db.routePhotos };
+    if (draft) Object.defineProperty(photos, route, { value: draft, enumerable: true, configurable: true });
+    else delete photos[route];
+    if (Object.values(photos).reduce((size, photo) => size + photo.length, 0) > 1000000) {
+      status.textContent = "Ảnh cung đã đạt dung lượng tối đa. Hãy bỏ bớt ảnh hoặc chọn ảnh nhẹ hơn.";
+      return;
+    }
+    db.routePhotos = photos;
+    save();
+    render();
+  };
+  showPreview();
 }
 
 const calendarDateLabel = (iso) => iso.split("-").reverse().join("/");
