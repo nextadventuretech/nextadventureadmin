@@ -36,11 +36,11 @@ function normalize(value) {
   return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "").replaceAll("đ", "d").trim();
 }
 
-function Fields({ fields }) {
+function Fields({ fields, requiredByDefault = true }) {
   return <div className="tracking-fields">{fields.map(([key, label, type, required, autoComplete]) =>
-    <label key={key} className={type === "textarea" ? "tracking-wide" : undefined}>{label}{required && " *"}
+    <label key={key} className={type === "textarea" ? "tracking-wide" : undefined}>{label}{requiredByDefault && required && " *"}
       {type === "textarea" ? <textarea name={key} rows={3} maxLength={500} />
-        : <input name={key} type={type} required={required} autoComplete={autoComplete}
+        : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
           min={type === "number" ? 1 : undefined} step={type === "number" ? "any" : undefined}
           maxLength={type === "tel" ? 24 : 120} />}
     </label>
@@ -55,6 +55,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const [date, setDate] = useState("");
   const [query, setQuery] = useState("");
   const [leader, setLeader] = useState(null);
+  const [representative, setRepresentative] = useState(false);
   const [matches, setMatches] = useState(null);
   const [looking, setLooking] = useState(false);
   const [lookupError, setLookupError] = useState("");
@@ -109,7 +110,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       const response = await fetch("/api/tracking", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "submit", token: leader.token, submission: submission.current,
-          profile: Object.fromEntries(fields), accepted }),
+          profile: Object.fromEntries(fields), accepted, representative }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
@@ -154,6 +155,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     setDate("");
     setQuery("");
     setLeader(null);
+    setRepresentative(false);
     clearLookup();
   }
 
@@ -232,7 +234,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               {lookupError && <p className="tracking-helper" role="alert">{lookupError}</p>}
               {matches && (matches.length > 0 ? <ul className="tracking-matches" aria-label="Người đại diện phù hợp">
                 {matches.map((candidate) => <li key={candidate.token}><button type="button" onClick={() => {
-                  setLeader(candidate); setQuery(candidate.name); clearLookup();
+                  setLeader(candidate); setRepresentative(candidate.singleGuest); setQuery(candidate.name); clearLookup();
                 }}><strong>{candidate.name}</strong><span>{candidate.phone}</span></button></li>)}
               </ul> : <p className="tracking-helper" role="status">Không tìm thấy người đại diện. Kiểm tra lại tên, cung đường và ngày khởi hành.</p>)}
               {leader && <p className="tracking-selected" role="status">Đã chọn {leader.name} · {leader.phone}</p>}
@@ -242,9 +244,26 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
 
           {step === 1 && <form className="tracking-form tracking-profile" onSubmit={submitProfile}>
             <p className="tracking-summary"><strong>{route.name}</strong> · {dateLabel(date)} <span>Người đại diện {leader.name}</span></p>
-            <fieldset><legend>Hồ sơ khách</legend><Fields fields={personal} /></fieldset>
-            <fieldset><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} /></fieldset>
-            <fieldset><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} /></fieldset>
+            {leader.singleGuest
+              ? <p className="tracking-helper">Đơn này có một khách. Form sẽ lưu vào hồ sơ người đại diện (Khách 1).</p>
+              : <label className="tracking-check"><input type="checkbox" checked={representative} disabled={sending}
+                  onChange={(event) => {
+                    setRepresentative(event.target.checked); setSubmitError(""); submission.current = null;
+                  }} /> Tôi là người đại diện</label>}
+            <div className="tracking-form" key={representative ? "representative" : "guest"}>
+              <fieldset><legend>Hồ sơ khách</legend>
+                {representative && <>
+                  <div className="tracking-fields">
+                    <label>Họ và tên<input value={leader.name} readOnly /></label>
+                    <label>Số điện thoại<input value={leader.phone} readOnly /></label>
+                  </div>
+                  <p className="tracking-helper">Thông tin đã có trong đơn sẽ được giữ lại nếu bạn để trống trường tương ứng.</p>
+                </>}
+                <Fields fields={representative ? personal.slice(2) : personal} requiredByDefault={!representative} />
+              </fieldset>
+              <fieldset><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} /></fieldset>
+              <fieldset><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} requiredByDefault={!representative} /></fieldset>
+            </div>
             <label className="tracking-check"><input type="checkbox" name="accepted" required /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>
             {submitError && <p className="tracking-helper" role="alert">{submitError}</p>}
             <div className="tracking-actions">
@@ -257,7 +276,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             <p>Thông tin đã được lưu vào suất <strong>Khách {confirmedSlot}</strong> của chuyến đi.</p>
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" onClick={reset}>Tìm chuyến khác</button>
-              <button type="button" className="tracking-primary" onClick={() => setStep(1)}>Điền cho khách tiếp theo</button>
+              {!leader.singleGuest && <button type="button" className="tracking-primary" onClick={() => {
+                setRepresentative(false); setSubmitError(""); setStep(1);
+              }}>Điền cho khách tiếp theo</button>}
             </div>
           </div>}
         </div>

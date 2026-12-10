@@ -47,13 +47,20 @@ function validDate(date) {
   return Number.isFinite(timestamp.valueOf()) && timestamp.toISOString().slice(0, 10) === date;
 }
 
-function readProfile(input) {
+function readProfile(input, representative) {
   if (input?.accepted !== true || !input.profile || typeof input.profile !== "object") return null;
   const profile = {};
   for (const [key, limit] of Object.entries(limits)) {
     const value = input.profile[key] ?? "";
     if (typeof value !== "string" || value.length > limit) return null;
     profile[key] = value.trim();
+  }
+  if (representative) {
+    if (profile.dob && !validDate(profile.dob)) return null;
+    if (profile.emergencyPhone && !customerPhone(profile.emergencyPhone)) return null;
+    delete profile.name;
+    delete profile.phone;
+    return profile;
   }
   profile.phone = customerPhone(profile.phone);
   profile.emergencyPhone = customerPhone(profile.emergencyPhone);
@@ -72,14 +79,16 @@ async function lookup(client, key, input) {
   if (departureError) return reply({ error: "Chưa tra cứu được chuyến." }, 503);
   if (!departure) return reply({ matches: [] });
   const { data, error } = await client.from("nexa_orders")
-    .select("id, name:legacy_detail->>rep, phone:legacy_detail->>phone, representative:nexa_customers(full_name,phone)")
+    .select("id, legacy_code, guest_count, name:legacy_detail->>rep, phone:legacy_detail->>phone, representative:nexa_customers(full_name,phone), bookings:nexa_bookings(count)")
     .eq("departure_id", departure.id).order("id");
   if (error) return reply({ error: "Chưa tra cứu được đơn." }, 503);
   const matches = data.flatMap((order) => {
     const fullName = order.name || order.representative?.full_name;
     const phone = customerPhone(order.phone || order.representative?.phone);
     if (!phone || !normalize(fullName).includes(name)) return [];
-    return [{ name: fullName, phone: "*******" + phone.slice(-3), token: issueToken(key, order.id, departure.id) }];
+    const singleGuest = (order.legacy_code ? order.guest_count : order.bookings?.[0]?.count) === 1;
+    return [{ name: fullName, phone: "*******" + phone.slice(-3), singleGuest,
+      token: issueToken(key, order.id, departure.id) }];
   }).slice(0, 5);
   return reply({ matches });
 }
@@ -101,13 +110,18 @@ export async function POST(request) {
   }
   const ticket = readToken(key, input.token);
   if (!ticket) return reply({ error: "Phiên tra cứu đã hết hạn. Vui lòng chọn lại người đại diện." }, 400);
-  const profile = readProfile(input);
+  const representative = input.representative === true;
+  const profile = readProfile(input, representative);
   if (!profile) return reply({ error: "Kiểm tra lại thông tin bắt buộc và số điện thoại." }, 400);
-  const { data: slot, error } = await client.rpc("nexa_submit_tracking_guest", {
+  const rpc = representative ? "nexa_submit_tracking_representative" : "nexa_submit_tracking_guest";
+  const { data: slot, error } = await client.rpc(rpc, {
     p_order: ticket.order, p_departure: ticket.departure, p_submission: input.submission, p_profile: profile,
   });
+  if (error?.code === "22023" && representative) return reply({ error: "Bổ sung ngày sinh, tên và số điện thoại liên hệ khẩn cấp còn thiếu." }, 400);
   if (error?.code === "PGRST202") return reply({ error: "Môi trường này chưa chạy migration lưu form Tracking." }, 503);
   if (error) return reply({ error: "Chưa lưu được thông tin chuyến đi. Hãy thử lại." }, 503);
-  if (!slot) return reply({ error: "Đơn này không còn suất trống để điền thông tin." }, 409);
+  if (!slot) return reply({ error: representative
+    ? "Hồ sơ người đại diện đã được điền hoặc đang dùng form riêng. Liên hệ Nexa nếu cần cập nhật."
+    : "Đơn này không còn suất trống để điền thông tin." }, 409);
   return reply({ slot });
 }
