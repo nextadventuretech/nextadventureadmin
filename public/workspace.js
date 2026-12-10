@@ -741,7 +741,7 @@ function renderOrderList() {
   </section>`;
 }
 
-const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", internal_guest_profile: "Nhập hồ sơ khách trong Admin", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
 
 async function loadOrderHistory(panel) {
   panel.textContent = "Đang tải lịch sử đơn…";
@@ -1445,16 +1445,6 @@ function orderWithGuests(id) {
     id, tour: order.tour, date: order.departure_date, rep: order.full_name, phone: order.phone,
     guests: sharedRoster.filter((guest) => guest.order.id === id).map(rosterGuest),
     online: true,
-  };
-}
-
-function saveBookingForm(order, guest) {
-  if (!order.online) return;
-  db.bookingForms[guest.id] = {
-    ...(guest.profile && { profile: guest.profile }),
-    ...(guest.guestLink && { guestLink: guest.guestLink }),
-    name: guest.name,
-    phone: guest.phone,
   };
 }
 
@@ -2340,78 +2330,18 @@ async function openGuestForms(orderId) {
   const completed = order.guests.filter((guest) => guest.profile).length;
   dialog.innerHTML = `<h3>Form thông tin khách · ${esc(order.id)}</h3>
     <p><strong>Đã điền ${completed}/${order.guests.length} hồ sơ.</strong></p>
-    <p class="muted">Dùng Form riêng để thử ngay trên trang hoặc bấm Tạo link gửi khách để mở form riêng cho khách. Chỉ dùng dữ liệu giả khi thử.</p>
+    <p class="muted">Chọn khách để nhập hoặc cập nhật hồ sơ trên đơn. Khách tự điền qua trang Tracking.</p>
     <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button></p>
     ${order.guests.filter((guest) => guest.status !== "Đã hủy").map((guest, index) => `<p>
       ${esc(guest.name || "Khách " + (index + 1))} · ${money(guest.price)} · ${guest.profile ? "Đã điền" : "Chưa điền"}
       <button type="button" class="alt" data-guest-booking="${esc(guest.id)}" aria-label="Form riêng khách ${index + 1}">Form riêng</button>
-      ${guest.guestLink?.token ? `<a class="guest-link" href="/booking#${esc(guest.guestLink.token)}" target="_blank" rel="noopener noreferrer">Mở link khách ↗</a>` : ""}
-      <button type="button" class="alt" data-link-action="${guest.guestLink?.token ? "import" : "create"}" data-link-guest="${esc(guest.id)}">${guest.guestLink?.token ? "Nhận hồ sơ" : "Tạo link gửi khách"}</button>
-      ${guest.guestLink?.token ? `<button type="button" class="alt" data-link-action="reopen" data-link-guest="${esc(guest.id)}">Cấp lại link</button> <button type="button" class="alt" data-link-action="revoke" data-link-guest="${esc(guest.id)}">Thu hồi</button>` : ""}
     </p>`).join("")}
     <button type="button" class="alt" onclick="$('dlg').close()">Đóng</button>`;
   for (const button of dialog.querySelectorAll("[data-guest-booking]")) {
     button.addEventListener("click", () => openForm(order.id, button.dataset.guestBooking));
   }
-  const linkStatus = document.createElement("p");
-  linkStatus.setAttribute("role", "status");
-  dialog.append(linkStatus);
-  for (const button of dialog.querySelectorAll("[data-link-action]")) {
-    button.addEventListener("click", () => manageGuestLink(order, button, linkStatus));
-  }
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-}
-
-async function manageGuestLink(order, button, status) {
-  const guest = order.guests.find((item) => item.id === button.dataset.linkGuest);
-  const action = button.dataset.linkAction;
-  if (!guest || guest.status !== "Xác nhận") return;
-  if (action === "import" && db.documents[guest.id]) {
-    status.textContent = "Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.";
-    return;
-  }
-  if (action === "reopen" && !confirm("Cấp link mới sẽ vô hiệu hóa link cũ. Tiếp tục?")) return;
-  button.disabled = true;
-  status.textContent = "Đang xử lý…";
-  try {
-    const url = new URL("/api/guest-links", location.origin);
-    if (action !== "create") url.searchParams.set("id", guest.guestLink.id);
-    const response = await fetch(url, {
-      method: { create: "POST", import: "GET", reopen: "PATCH", revoke: "DELETE" }[action],
-      ...(action === "create" ? {
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tour: order.tour, date: order.date }),
-      } : action === "reopen" ? {
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: guest.guestLink.token }),
-      } : {}),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
-    if (action === "create" || action === "reopen") guest.guestLink = result;
-    if (action === "revoke") delete guest.guestLink;
-    if (action === "import") {
-      if (!result.submitted_at || !result.profile) throw new Error("Khách chưa gửi thông tin qua link hiện tại.");
-      if (db.documents[guest.id]) throw new Error("Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.");
-      if (guest.profile && !confirm("Khách đã có hồ sơ. Cập nhật các trường từ form khách vừa gửi?")) return;
-      guest.profile = { ...guest.profile, ...result.profile };
-      guest.name = result.profile.name;
-      guest.phone = result.profile.phone;
-    }
-    saveBookingForm(order, guest);
-    save();
-    render();
-    openGuestForms(order.id);
-    if (action === "create" || action === "reopen") {
-      const link = $("dlg").querySelector(`a[href="/booking#${result.token}"]`);
-      link?.focus();
-    }
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
 }
 
 const guestFormFields = [
@@ -2439,8 +2369,9 @@ const guestFormFields = [
 const reusableGuestFields = new Set(["name", "phone", "dob", "gender", "address", "email"]);
 
 function openForm(k, b) {
-  let o = orderWithGuests(k),
-    g = o.guests.find((x) => x.id === b);
+  const o = orderWithGuests(k);
+  if (!o) return;
+  const g = o.guests.find((x) => x.id === b);
   if (!g) {
     $("dlg").innerHTML = `<h3>Chọn suất đăng ký</h3>${o.guests
       .filter((x) => !x.profile && x.status === "Xác nhận")
@@ -2471,24 +2402,54 @@ function openForm(k, b) {
       <div class="grid">${guestFormFields.filter(isProfile).map(fieldInput).join("")}</div>
       <h3>Thông tin chuyến này</h3>
       <div class="grid" data-trip-fields>${guestFormFields.filter(field => !isProfile(field)).map(fieldInput).join("")}</div>
-      <p><small>Chỉ nhập dữ liệu giả để thử nghiệm.</small></p>
-      <button class="gold" type="submit">Gửi thông tin</button>
+      <p role="status" class="muted"></p>
+      <button class="gold" type="submit">Lưu hồ sơ</button>
       <button type="button" class="alt" onclick="openGuestForms('${k}')">Quay lại</button>
     </form>`;
-  $("guestForm").onsubmit = (e) => {
-    e.preventDefault();
-    if (db.documents[g.id]) {
-      alert("Khách đã ký văn bản. Hãy đối soát trước khi thay đổi hồ sơ.");
+  const form = $("guestForm");
+  const revision = workspaceRevision;
+  const status = form.querySelector("[role=status]");
+  const submit = form.querySelector('[type="submit"]');
+
+  if (!g.profile && g.guestLink?.id) {
+    void fetch("/api/guest-links?id=" + encodeURIComponent(g.guestLink.id))
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => {
+        if (!form.isConnected || !result?.submitted_at || !result.profile) return;
+        for (const [key] of guestFormFields) {
+          const field = form.elements[key];
+          if (field.value === field.defaultValue && typeof result.profile[key] === "string") field.value = result.profile[key];
+        }
+        status.textContent = "Đã điền thông tin từ hồ sơ khách gửi trước đây.";
+      }).catch(() => {});
+  }
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled || savingWorkspace || pendingWorkspace) return;
+    const profile = Object.fromEntries(new FormData(form));
+    if (normalize(profile.phone) !== normalize(g.phone) && db.credits.some((credit) =>
+      credit.booking === b || (normalize(credit.phone) === normalize(g.phone) && balance(credit) > 0))) {
+      status.textContent = "Có bảo lưu liên quan. Đối soát danh tính trước khi đổi SĐT.";
       return;
     }
-    g.profile = Object.fromEntries(new FormData(e.target));
-    g.name = g.profile.name;
-    g.phone = g.profile.phone;
-    saveBookingForm(o, g);
-    save();
-    render();
-    if (allowed().includes("Hợp đồng")) docView(k, b);
-    else $("dlg").close();
+    submit.disabled = true;
+    status.textContent = "Đang lưu hồ sơ…";
+    try {
+      const response = await workspaceFetch("/api/admin/workspace", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_guest_profile", orderId: k, booking: b, revision, profile }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      $("dlg").close();
+      await loadWorkspace({ savedMessage: "Đã lưu hồ sơ khách trên Supabase." });
+      if (o.online) await refreshSharedRoster(page);
+    } catch (error) {
+      status.textContent = error.message || "Chưa lưu được hồ sơ khách.";
+    } finally {
+      submit.disabled = false;
+    }
   };
 }
 function bulk(k) {
@@ -2674,47 +2635,6 @@ function syncCredits() {
 function creditAvailable(g) {
   let c = db.credits.find((c) => c.id === g.credit);
   return c && valid(c) ? balance(c) : 0;
-}
-function editGuest(o, b) {
-
-  let g = find(o, b),
-    before = JSON.stringify({
-      name: g.name,
-      phone: g.phone,
-      profile: g.profile,
-    });
-  openForm(o, b);
-  if (!$("dlg").open) $("dlg").showModal();
-  let f = $("guestForm");
-  f.querySelector("button[type=submit]").textContent = "Lưu chỉnh sửa";
-  f.onsubmit = (e) => {
-    e.preventDefault();
-    let p = Object.fromEntries(new FormData(f));
-    if (
-      normalize(p.phone) !== normalize(g.phone) &&
-      db.credits.some(
-        (c) =>
-          c.booking === b ||
-          (normalize(c.phone) === normalize(g.phone) && balance(c) > 0),
-      )
-    )
-      return alert(
-        "Có bảo lưu liên quan: cần đối soát danh tính trước khi đổi SĐT.",
-      );
-    g.profile = p;
-    g.name = p.name;
-    g.phone = p.phone;
-    db.audit.push({
-      booking: b,
-      at: new Date().toISOString(),
-      role: "Chủ/Admin",
-      before,
-      after: JSON.stringify(p),
-    });
-    save();
-    $("dlg").close();
-    render();
-  };
 }
 const accountingFilters = { tour: "", date: "", month: "" };
 
@@ -3741,7 +3661,10 @@ $("main").addEventListener("click", (event) => {
     $("read-contract").click();
   }
   const edit = event.target.closest("button[data-edit-customer-booking]");
-  if (edit) editGuest(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
+  if (edit) {
+    openForm(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
+    if (!$("dlg").open) $("dlg").showModal();
+  }
   const editProfile = event.target.closest("[data-edit-customer-profile]");
   if (editProfile) editCustomerProfile(editProfile.dataset.editCustomerProfile);
   const customer = event.target.closest("[data-customer-detail]");

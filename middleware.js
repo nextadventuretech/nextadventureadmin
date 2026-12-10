@@ -30,7 +30,8 @@ export async function middleware(request) {
   const scope = request.nextUrl.searchParams.get("module");
   if ((path === "/workspace.html" && scope && (scope === "staff" || Object.hasOwn(scopedModules, scope)) && await permitsWorkspaceModule(ownerToken, scope))
       || (path === "/api/admin/tour-prices" && await permitsWorkspaceModule(ownerToken, "operations"))
-      || (path === "/api/guest-links" && await permitsWorkspaceModule(ownerToken, "customers"))) {
+      || (path === "/api/guest-links" && (await permitsWorkspaceModule(ownerToken, "customers")
+        || await permitsWorkspaceModule(ownerToken, "customer_service")))) {
     return NextResponse.next({ headers });
   }
   if (!validAdminSession(session, credentials) && !(allowedOwner && await canOpenOwnerWorkspace(ownerToken))) {

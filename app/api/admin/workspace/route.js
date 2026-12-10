@@ -1,3 +1,4 @@
+import { saveInternalGuestProfile } from "../../../order-guest-profile";
 import { createClient } from "@supabase/supabase-js";
 import { workspaceMembership, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
@@ -145,17 +146,22 @@ async function orderContact(request, client, orderKey, input) {
 }
 
 export async function PATCH(request) {
-  const origin = URL.parse(request.headers.get("origin") ?? "");
+  const source = request.headers.get("origin") ?? "";
+  const origin = URL.canParse(source) ? new URL(source) : null;
   if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const input = await request.json().catch(() => null);
   const required = input?.action === "edit_customer" ? ["customers"]
-    : input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
+    : input?.action === "save_guest_profile" ? ["customer_service", "customers"]
+      : input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
     : ["save_detail", "save_change", "cancel", "payment"].includes(input?.action) ? ["customer_service"]
       : ["customer_service", "operations"];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
   if (input?.action === "edit_customer") return updateCustomerDirectory(client, input);
+  if (input?.action === "save_guest_profile") {
+    return saveInternalGuestProfile(client, request.cookies.get(ownerWorkspaceCookie)?.value, input);
+  }
   if (input?.action === "save_detail") {
     if (!validOrderDetail(input)) return reply({ error: "Thông tin đơn không hợp lệ." }, 400);
     return orderChange(request, client, input.orderId, input);
