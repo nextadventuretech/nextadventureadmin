@@ -135,6 +135,8 @@ let staffOrders = [];
 let sharedRoster = [];
 let sharedCustomerDirectory = [];
 let operationsReady = false;
+let operationsFailed = false;
+let operationsRefresh = null;
 let workspaceViewer = null;
 let workspacePermissions = null;
 const workspaceScope = new URLSearchParams(location.search).get("module");
@@ -146,6 +148,7 @@ let remoteHasState = false;
 let pendingWorkspace = null;
 let savingWorkspace = false;
 let workspaceConflict = false;
+const workspaceReads = new Map();
 
 function workspaceStatus(message, tone = "") {
   const status = $("workspace-save-status");
@@ -165,6 +168,26 @@ async function workspaceFetch(path, options) {
     url.searchParams.set("module", workspaceScope);
     path = url.toString();
   }
+  if (options?.method && options.method !== "GET") {
+    workspaceReads.clear();
+    try {
+      return await fetchWorkspaceResponse(path, options);
+    } finally {
+      workspaceReads.clear();
+    }
+  }
+  const pending = workspaceReads.get(path);
+  if (pending) return (await pending).clone();
+  const request = fetchWorkspaceResponse(path, options);
+  workspaceReads.set(path, request);
+  try {
+    return (await request).clone();
+  } finally {
+    if (workspaceReads.get(path) === request) workspaceReads.delete(path);
+  }
+}
+
+async function fetchWorkspaceResponse(path, options) {
   const response = await fetch(path, options);
   if (![401, 403].includes(response.status) || window.parent === window) return response;
   const channel = new MessageChannel();
@@ -330,21 +353,46 @@ function go(p) {
   if (p === "Danh sách Cung") priceRoute = "";
   selectedOrderId = null;
   expandedCustomerId = null;
-  if (p === "Điều hành") operationsReady = false;
+  if (p === "Điều hành") {
+    operationsReady = false;
+    operationsFailed = false;
+  }
   page = p;
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
   if (p === "Điều hành") {
-    void Promise.all([refreshSharedOrders(), refreshSharedRoster(p)]).then(([orders, roster]) => {
+    operationsRefresh ??= Promise.all([
+      refreshOperationsState(), refreshSharedRoster(),
+    ]).finally(() => { operationsRefresh = null; });
+    void operationsRefresh.then(([state, roster]) => {
       if (page !== p) return;
-      operationsReady = Boolean(orders && roster);
-      if (operationsReady) render();
-      else $("operationsLoading").textContent = "Chưa tải được dữ liệu chuyến. Hãy mở lại Điều hành.";
+      operationsReady = Boolean(state && roster);
+      operationsFailed = !operationsReady;
+      render();
     });
   }
   if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
   if (["Khách hàng", "Kế toán", "Hợp đồng", "Đơn hàng"].includes(p)) void refreshSharedRoster(p);
+}
+
+async function refreshOperationsState() {
+  try {
+    const path = workspaceScope
+      ? "/api/staff/module-workspace?operationsState=1&module=" + encodeURIComponent(workspaceScope)
+      : "/api/admin/workspace?operationsState=1";
+    const response = await workspaceFetch(path, { cache: "no-store" });
+    if (!response.ok) return false;
+    const { revision, state } = await response.json();
+    if (!pendingWorkspace && !savingWorkspace && revision > workspaceRevision) {
+      db = normalizeWorkspace(state ?? {});
+      workspaceRevision = revision;
+      remoteHasState = state !== null;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function refreshSharedRoster(view) {
@@ -485,6 +533,8 @@ function monthlyOverview() {
 function render() {
   renderNavigation();
   let m = $("main");
+  const expandedRoutes = new Set([...m.querySelectorAll("[data-operations-route][open]")]
+    .map((route) => route.dataset.operationsRoute));
   const heading = `<h2>${page}</h2>`;
   m.innerHTML = page === "Đơn hàng" && selectedOrderId ? "" : heading;
   if (page === "Tổng quan") {
@@ -537,7 +587,7 @@ function render() {
     if (db.routes.includes(priceRoute)) renderRouteDetail();
     else routeCatalog();
   }
-  if (page === "Điều hành") operationsPage();
+  if (page === "Điều hành") operationsPage(expandedRoutes);
 }
 let selectedOrderId = null;
 let orderSearch = "";
@@ -3031,10 +3081,12 @@ function openExpense(selectedTrip) {
     render();
   });
 }
-function operationsPage() {
+function operationsPage(expandedRoutes) {
   if (!operationsReady) {
-    $("main").insertAdjacentHTML("beforeend", '<p id="operationsLoading" role="status">Đang tải dữ liệu chuyến từ Supabase…</p>');
-    return;
+    const message = operationsFailed
+      ? "Chưa tải được dữ liệu chuyến. Hãy mở lại Điều hành."
+      : "Đang cập nhật danh sách khách…";
+    $("main").insertAdjacentHTML("beforeend", `<p id="operationsLoading" role="status">${message}</p>`);
   }
   const manifestFields = [
     ["Mã đơn", (guest) => guest.order.id],
@@ -3065,19 +3117,19 @@ function operationsPage() {
       if (guest.status === "Xác nhận") trip.guests.push({ ...guest, order });
     }
   }
-  for (const guest of sharedRoster) {
+  for (const guest of operationsReady ? sharedRoster : []) {
     if (guest.status !== "Xác nhận") continue;
     const { tour, date } = guest.order;
     getTrip(tour, date).guests.push(guest);
   }
   const sortedRoutes = [...routeGroups].map(([tour, dates]) => [tour, dates.sort((a, b) => a.date.localeCompare(b.date))]);
   $("main").insertAdjacentHTML("beforeend", sortedRoutes.map(([tour, dates]) => `
-    <details class="panel order-panel operations-route" data-operations-route>
+    <details class="panel order-panel operations-route" data-operations-route="${esc(tour)}" ${expandedRoutes.has(tour) ? "open" : ""}>
       <summary><strong>${esc(tour)}</strong> <span class="muted">· ${dates.length} ngày chạy</span></summary>
       ${dates.length ? `<div class="operations-dates">${dates.map((trip) => `
-        <button type="button" class="operations-date" data-operations-trip="${esc(trip.key)}" aria-haspopup="dialog">
+        <button type="button" class="operations-date" data-operations-trip="${esc(trip.key)}" aria-haspopup="dialog" ${operationsReady ? "" : "disabled"}>
           <time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time>
-          <span>${trip.guests.length} khách</span>
+          ${operationsReady ? `<span>${trip.guests.length} khách</span>` : ""}
         </button>`).join("")}</div>` : '<p class="muted operations-empty">Cung này chưa có lịch khởi hành.</p>'}
     </details>`).join("") || '<p class="panel">Chưa có cung đường.</p>');
 

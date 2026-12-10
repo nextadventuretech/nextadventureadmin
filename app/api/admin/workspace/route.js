@@ -67,29 +67,39 @@ export async function GET(request) {
     if (!data) return reply({ error: "Không tìm thấy đơn." }, 404);
     return reply(data);
   }
+  if (params.get("operationsState") === "1") {
+    const { data, error } = await client.rpc("nexa_read_admin_workspace");
+    if (error || !data) return reply({ error: "Chưa tải được dữ liệu chuyến." }, 503);
+    return reply({ revision: data.revision, state: data.state });
+  }
   const [{ data, error }, { data: auth }] = await Promise.all([
     client.rpc("nexa_read_admin_workspace"),
     client.auth.getUser(request.cookies.get(ownerWorkspaceCookie)?.value),
   ]);
   if (error || !data || !auth?.user) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
 
-  const createdAt = await readLegacyOrderTimes(client, data.state?.orders);
-  if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
-
   const creators = new Map();
   const ids = data.staffOrders.map((order) => order.id);
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const result = await client.from("nexa_orders").select("id,created_by").in("id", ids.slice(offset, offset + 100));
-    if (result.error) return reply({ error: "Chưa tải được người tạo đơn." }, 503);
-    for (const row of result.data) creators.set(row.id, row.created_by);
-  }
   const profiles = new Map([[auth.user.id, identity(auth.user)]]);
   const legacyOrders = (data.state?.orders ?? []).filter((order) => order.creator?.id || order.creator?.email);
+  const needsAccountLookup = legacyOrders.some((order) => !order.creator.id && order.creator.email);
+  const [createdAt, creatorResults, accountResult] = await Promise.all([
+    readLegacyOrderTimes(client, data.state?.orders),
+    (async () => {
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        const { data: rows, error } = await client.from("nexa_orders").select("id,created_by")
+          .in("id", ids.slice(offset, offset + 100));
+        if (error) return false;
+        for (const row of rows) creators.set(row.id, row.created_by);
+      }
+      return true;
+    })(),
+    needsAccountLookup ? client.rpc("nexa_list_staff_module_accounts") : null,
+  ]);
+  if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
+  if (!creatorResults) return reply({ error: "Chưa tải được người tạo đơn." }, 503);
   const accountIdsByEmail = new Map();
-  if (legacyOrders.some((order) => !order.creator.id && order.creator.email)) {
-    const { data: accounts, error: lookupError } = await client.rpc("nexa_list_staff_module_accounts");
-    if (!lookupError) for (const account of accounts) accountIdsByEmail.set(account.email.toLowerCase(), account.user_id);
-  }
+  for (const account of accountResult?.data ?? []) accountIdsByEmail.set(account.email.toLowerCase(), account.user_id);
   const legacyCreatorId = (order) => order.creator.id ?? accountIdsByEmail.get(order.creator.email?.toLowerCase());
   const profileIds = new Set([...creators.values(), ...legacyOrders.map(legacyCreatorId)]);
   await Promise.all([...profileIds].filter((id) => id && !profiles.has(id)).map(async (id) => {

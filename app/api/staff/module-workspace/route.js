@@ -29,6 +29,10 @@ export async function GET(request) {
   const access = await session(request);
   if (access instanceof Response) return access;
   const { scopes, policy, client } = access;
+  const operationsState = request.nextUrl.searchParams.get("operationsState") === "1";
+  if (operationsState && !scopes.includes("operations")) {
+    return reply({ error: "Bạn chưa được cấp module Cung đường." }, 403);
+  }
   if (request.nextUrl.searchParams.get("customerDirectory") === "1") {
     if (!scopes.includes("customers")) return reply({ error: "Bạn chưa được cấp module Khách hàng." }, 403);
     return readCustomerDirectory(client);
@@ -69,6 +73,7 @@ export async function GET(request) {
       guests: order.guests.map((guest) => pick(guest, guestFields)),
     }));
   }
+  if (operationsState) return reply({ revision: data.revision, state });
   const createdAt = ordersAccess ? await readLegacyOrderTimes(client, state.orders) : {};
   if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
   return reply({
