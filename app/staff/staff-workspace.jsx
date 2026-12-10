@@ -2,12 +2,19 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { useEffect, useMemo, useRef, useState } from "react";
+import routes from "../../public/manage-routes";
 
 const sessionStorageKey = "nexa-auth-session";
 
 function setEntryPath(path) {
-  if (window.location.pathname !== path || window.location.search) {
+  if (window.location.pathname + window.location.search !== path) {
     window.history.replaceState(null, "", path);
+  }
+}
+
+function enterWorkspace() {
+  if (window.location.pathname === "/login") {
+    setEntryPath(routes.destination(new URLSearchParams(window.location.search).get("next")));
   }
 }
 
@@ -75,7 +82,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
     ownerActive.current = true;
     refreshedOwnerToken.current = session.access_token;
     setWorkspaceMode(role === "owner" ? "owner" : "staff");
-    setEntryPath("/");
+    enterWorkspace();
     const frame = ownerFrame.current?.contentDocument;
     if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
       && !frame.getElementById("main")) void recoverOwnerFrame();
@@ -121,7 +128,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
           if (digest && Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") === initialSessionDigest) {
             ownerActive.current = true;
             refreshedOwnerToken.current = token;
-            setEntryPath("/");
+            enterWorkspace();
             const frame = ownerFrame.current?.contentDocument;
             if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
               && !frame.getElementById("main")) void recoverOwnerFrame();
@@ -149,6 +156,10 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
       event.ports[0].close();
     };
     const timer = window.setInterval(resume, 30_000);
+    const restorePage = () => ownerFrame.current?.contentWindow?.postMessage(
+      { type: "nexa:restore-page" }, window.location.origin,
+    );
+    window.addEventListener("popstate", restorePage);
     window.addEventListener("focus", resume);
     window.addEventListener("online", resume);
     window.addEventListener("message", renewFromFrame);
@@ -160,6 +171,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
       window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
       window.removeEventListener("message", renewFromFrame);
+      window.removeEventListener("popstate", restorePage);
       document.removeEventListener("visibilitychange", resume);
     };
   }, [client, initialWorkspace, initialSessionDigest]);

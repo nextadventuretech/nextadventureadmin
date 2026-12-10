@@ -3,9 +3,10 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import StaffWorkspace from "./staff/staff-workspace";
 import { ownerWorkspaceCookie, workspaceModeCookie } from "./owner-workspace";
+import routes from "../public/manage-routes";
 import "./staff/staff.css";
 
-export default async function ManageEntry({ searchParams, workspace = false }) {
+export default async function ManageEntry({ searchParams, workspace = false, path = "/" }) {
   const url = process.env.NEXA_SUPABASE_URL;
   const key = process.env.NEXA_SUPABASE_PUBLISHABLE_KEY;
   let configured = false;
@@ -26,7 +27,11 @@ export default async function ManageEntry({ searchParams, workspace = false }) {
   // This only starts the iframe earlier. Its middleware and API still authorize the session.
   const initialWorkspace = configured && query?.signedOut === undefined && token && token.length <= 3500
     && (mode === "staff" || mode === "owner") ? mode : null;
-  if (workspace && !initialWorkspace) redirect("/login");
+  if (workspace && !initialWorkspace) {
+    const queryString = typeof query?.order_id === "string" ? new URLSearchParams({ order_id: query.order_id }) : "";
+    const next = routes.destination(path + (queryString ? "?" + queryString : ""));
+    redirect(path === "/" ? "/login" : "/login?" + new URLSearchParams({ next }));
+  }
   return <StaffWorkspace url={configured ? url : null} publishableKey={configured ? key : null}
     demo={demo} initialWorkspace={initialWorkspace}
     initialSessionDigest={initialWorkspace ? createHash("sha256").update(token).digest("hex") : null} />;

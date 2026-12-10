@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { adminCookie, adminCredentials, validAdminSession } from "./app/admin-session";
 import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "./app/owner-workspace";
 import { permitsWorkspaceModule, scopedModules } from "./app/scoped-workspace";
+import routes from "./public/manage-routes";
 
 const ownerWorkspacePaths = new Set([
   "/workspace.html", "/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
-const workspaceAssets = new Set(["/workspace.css", "/workspace.js", "/workspace-xlsx.js"]);
+const workspaceAssets = new Set(["/workspace.css", "/workspace.js", "/workspace-xlsx.js", "/manage-routes.js"]);
 
 export async function middleware(request) {
   const headers = {
@@ -19,7 +20,7 @@ export async function middleware(request) {
   const path = request.nextUrl.pathname;
   // These static files contain only the interface. The workspace and its data remain protected.
   if (workspaceAssets.has(path)) return NextResponse.next({ headers: { "X-Robots-Tag": "noindex" } });
-  if (["/", "/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
+  if (routes.parse(path) || ["/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
     "/api/staff/shared-data", "/api/staff/module-workspace"].includes(path)) {
     return NextResponse.next({ headers });
   }

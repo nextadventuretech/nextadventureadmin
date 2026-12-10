@@ -134,6 +134,7 @@ let db = normalizeWorkspace({});
 let staffOrders = [];
 let sharedRoster = [];
 let sharedCustomerDirectory = [];
+let customerDirectoryState = "loading";
 let operationsReady = false;
 let operationsFailed = false;
 let operationsRefresh = null;
@@ -254,6 +255,7 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
     db = normalizeWorkspace(state ?? {});
     staffOrders = onlineOrders;
     workspaceViewer = viewer ?? null;
+    const initialLoad = !workspacePermissions;
     workspacePermissions = permissions;
     const initialPage = allowed().includes(page) ? null : allowed()[0];
     if (initialPage) page = initialPage;
@@ -262,6 +264,10 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
     workspaceRevision = revision;
     remoteHasState = state !== null;
     workspaceStatus(savedMessage, savedMessage ? "success" : "");
+    if (initialLoad && window.parent !== window) {
+      restoreWorkspacePage(true);
+      return;
+    }
     render();
     if (["Khách hàng", "Kế toán", "Hợp đồng"].includes(initialPage)) void refreshSharedRoster(initialPage);
   } catch (error) {
@@ -348,16 +354,49 @@ function toggleSidebar() {
   toggle.firstElementChild.textContent = compact ? "⇥" : "⇤";
 }
 
-function go(p) {
+function syncWorkspacePath(mode) {
+  if (window.parent === window) return;
+  const { location, history } = window.parent;
+  const path = manageRoutes.href(page, selectedOrderId);
+  if (path && location.pathname + location.search !== path) {
+    if (mode === "replace") history.replaceState(null, "", path);
+    else history.pushState(null, "", path);
+  }
+}
+
+function restoreWorkspacePage(initial = false) {
+  const { pathname, search } = window.parent.location;
+  const target = pathname === "/login"
+    ? new URL(manageRoutes.destination(new URLSearchParams(search).get("next")), location.origin)
+    : window.parent.location;
+  const route = manageRoutes.parse(target.pathname, target.search);
+  const permitted = route && allowed().includes(route.page);
+  const destination = permitted ? route.page : allowed()[0];
+  if (initial && destination === "Tổng quan") {
+    page = destination;
+    syncWorkspacePath("replace");
+    render();
+    return;
+  }
+  go(destination, permitted ? route.orderId : null, "replace");
+}
+
+window.addEventListener("message", (event) => {
+  if (event.source === window.parent && event.origin === location.origin &&
+      event.data?.type === "nexa:restore-page" && workspacePermissions) restoreWorkspacePage();
+});
+
+function go(p, orderId = null, historyMode = "push") {
   if (!allowed().includes(p)) return;
   if (p === "Danh sách Cung") priceRoute = "";
-  selectedOrderId = null;
+  selectedOrderId = p === "Đơn hàng" ? orderId : null;
   expandedCustomerId = null;
   if (p === "Điều hành") {
     operationsReady = false;
     operationsFailed = false;
   }
   page = p;
+  syncWorkspacePath(historyMode);
   render();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
@@ -418,16 +457,19 @@ async function refreshSharedRoster(view) {
 }
 
 async function refreshCustomerDirectory() {
+  customerDirectoryState = "loading";
+  if (page === "Khách hàng" && !sharedCustomerDirectory.length && !$("dlg").open) customers();
   try {
     const response = await workspaceFetch("/api/admin/workspace?customerDirectory=1");
-    if (!response.ok) return;
+    if (!response.ok) throw new Error();
     const customersFromSupabase = await response.json();
-    if (!Array.isArray(customersFromSupabase)) return;
+    if (!Array.isArray(customersFromSupabase)) throw new Error();
     sharedCustomerDirectory = customersFromSupabase;
-    if (page === "Khách hàng" && !$("dlg").open) customers();
+    customerDirectoryState = "ready";
   } catch {
-    // Keep the existing directory visible while reconnecting.
+    customerDirectoryState = "error";
   }
+  if (page === "Khách hàng" && !$("dlg").open) customers();
 }
 
 window.addEventListener("focus", () => {
@@ -772,6 +814,10 @@ function renderOrderList() {
       </div>
       <section class="panel detail-card detail-history" data-order-changes="${esc(selectedOrderId)}"></section>
     </article>`;
+  }
+  if (selectedOrderId) {
+    return '<p class="panel" role="status">Không tìm thấy đơn hàng.</p>'
+      + '<button type="button" class="order-back" data-back-to-orders>← Danh sách đơn hàng</button>';
   }
   const filters = orderListFilterOptions();
   return `<section class="panel order-list">
@@ -1506,6 +1552,13 @@ let expandedCustomerId = null;
 
 function customers() {
   const results = $("results");
+  if (!results) return;
+  if (!sharedCustomerDirectory.length && customerDirectoryState !== "ready") {
+    const message = customerDirectoryState === "loading" ? "Đang tải danh sách khách hàng…"
+      : "Chưa tải được danh sách khách hàng. Hãy mở lại mục Khách hàng.";
+    results.innerHTML = `<tr><td colspan="5"><span role="status">${message}</span></td></tr>`;
+    return;
+  }
   const focusedName = document.activeElement?.dataset.customerDetail;
   const query = $("search").value.trim();
   const phoneQuery = /^[+\d().\s-]+$/.test(query) ? customerPhone(query) || normalize(query) : "";
@@ -3853,9 +3906,12 @@ $("main").addEventListener("click", (event) => {
   const openOrder = event.target.closest("[data-open-order]");
   if (openOrder) {
     if (!allowed().includes("Đơn hàng")) return;
-    if (page !== "Đơn hàng") go("Đơn hàng");
-    selectedOrderId = openOrder.dataset.openOrder;
-    render();
+    if (page !== "Đơn hàng") go("Đơn hàng", openOrder.dataset.openOrder);
+    else {
+      selectedOrderId = openOrder.dataset.openOrder;
+      syncWorkspacePath("push");
+      render();
+    }
     const back = $("main").querySelector("[data-back-to-orders]");
     if (matchMedia("(max-width: 700px)").matches) {
       back?.closest(".nexa-order-detail")?.scrollIntoView({ block: "start" });
@@ -3868,6 +3924,7 @@ $("main").addEventListener("click", (event) => {
   if (event.target.closest("[data-back-to-orders]")) {
     const previousId = selectedOrderId;
     selectedOrderId = null;
+    syncWorkspacePath("push");
     render();
     $("main").querySelector(`[data-open-order="${CSS.escape(previousId)}"]`)?.focus();
     return;
