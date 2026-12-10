@@ -202,6 +202,7 @@ export async function PUT(request) {
   if (!Number.isSafeInteger(revision) || revision < 0 || !state
     || !Array.isArray(state.orders) || !state.orders.every((order) => Array.isArray(order?.guests))
     || (Object.hasOwn(state, "routeSchedules") && !validRouteSchedules(state.routeSchedules))
+    || (Object.hasOwn(state, "operationRoleCatalog") && !validOperationRoles(state.operationRoleCatalog))
     || (Object.hasOwn(state, "operationRoles") && !validOperationRoles(state.operationRoles))
     || (Object.hasOwn(state, "guideAssignments") && !validOperationsPeople(state.guideAssignments))
     || (Object.hasOwn(state, "routePhotos") && !validRoutePhotos(state.routePhotos))

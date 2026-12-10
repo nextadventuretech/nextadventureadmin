@@ -2886,13 +2886,16 @@ function settings() {
 const defaultOperationRoles = ["Guide chính", "Guide hỗ trợ", "Porter"];
 
 function operationRoleLabels() {
-  return [...new Set([...defaultOperationRoles, ...db.operationRoles])];
+  return db.operationRoleCatalog ?? [...new Set([...defaultOperationRoles, ...db.operationRoles])];
 }
 
 function operationRoleSettings() {
   $("main").insertAdjacentHTML("beforeend", `<section class="panel">
     <h3>Chức vụ vận hành tour</h3>
-    <ul class="settings-sources">${operationRoleLabels().map((role) => `<li>${esc(role)}</li>`).join("")}</ul>
+    <ul class="settings-sources operations-role-list">${operationRoleLabels().map((role) => `<li>${esc(role)}
+      <button type="button" class="operation-role-remove" data-remove-operation-role="${esc(role)}"
+        aria-label="Xóa chức vụ ${esc(role)}" title="Xóa chức vụ">×</button>
+    </li>`).join("")}</ul>
     <form id="operationRoleForm">
       <label for="operationRoleName">Tên chức vụ</label>
       <input id="operationRoleName" name="role" maxlength="80" required>
@@ -2901,6 +2904,19 @@ function operationRoleSettings() {
     </form>
   </section>`);
   const form = $("operationRoleForm");
+  for (const button of $("main").querySelectorAll("[data-remove-operation-role]")) {
+    button.onclick = () => {
+      if (!canEditSettings()) return;
+      const roles = operationRoleLabels();
+      const role = button.dataset.removeOperationRole;
+      const index = roles.indexOf(role);
+      db.operationRoleCatalog = roles.filter((entry) => entry !== role);
+      save();
+      render();
+      const remaining = $("main").querySelectorAll("[data-remove-operation-role]");
+      (remaining[Math.min(index, remaining.length - 1)] ?? $("operationRoleName"))?.focus();
+    };
+  }
   form.onsubmit = (event) => {
     event.preventDefault();
     const role = form.elements.role.value.trim().replace(/\s+/g, " ");
@@ -2910,11 +2926,11 @@ function operationRoleSettings() {
       status.textContent = "Chức vụ này đã có trong danh sách.";
       return;
     }
-    if (db.operationRoles.length >= 80) {
-      status.textContent = "Danh sách đã đạt tối đa 80 chức vụ bổ sung.";
+    if (operationRoleLabels().length >= 83) {
+      status.textContent = "Danh sách đã đạt số chức vụ tối đa.";
       return;
     }
-    db.operationRoles.push(role);
+    db.operationRoleCatalog = [...operationRoleLabels(), role];
     save();
     render();
     $("operationRoleName")?.focus();

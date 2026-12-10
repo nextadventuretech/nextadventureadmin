@@ -15,7 +15,7 @@ export const scopedModules = {
   },
   operations: {
     pages: workspaceModules.tours,
-    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields", "operationRoles"],
+    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields", "operationRoles", "operationRoleCatalog"],
     write: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
   },
   accounting: {
@@ -25,8 +25,8 @@ export const scopedModules = {
   },
   settings: {
     pages: workspaceModules.settings,
-    read: ["sources", "fields", "points", "templates", "routes", "operationRoles"],
-    write: ["sources", "fields", "points", "templates", "operationRoles"],
+    read: ["sources", "fields", "points", "templates", "routes", "operationRoles", "operationRoleCatalog"],
+    write: ["sources", "fields", "points", "templates", "operationRoles", "operationRoleCatalog"],
   },
 };
 
@@ -57,7 +57,7 @@ export function validRouteSchedules(schedules) {
 }
 
 export function validOperationRoles(roles) {
-  if (!Array.isArray(roles) || roles.length > 80) return false;
+  if (!Array.isArray(roles) || roles.length > 83) return false;
   const seen = new Set();
   return roles.every((role) => {
     if (typeof role !== "string" || !role.trim() || role.length > 80) return false;

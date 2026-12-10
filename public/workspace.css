@@ -1192,3 +1192,18 @@ dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 
   .operations-person-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operations-person-row button { align-self: end; }
 }
+
+.operations-role-list li { display: flex; align-items: center; gap: 8px; }
+.operation-role-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: #842731;
+  background: transparent;
+}
+.operation-role-remove:hover, .operation-role-remove:focus-visible { background: #fdebee; }
