@@ -1175,3 +1175,20 @@ dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 
   .operations-trip-header, .operations-trip-body { padding-inline: 14px; }
   .operations-trip-modal button { min-height: 44px; }
 }
+
+.operations-people { display: grid; gap: 10px; }
+.operations-person-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+.operations-person-row :is(input, select) { margin-bottom: 0; min-width: 0; }
+@media (max-width: 620px) {
+  .operations-person-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .operations-person-row button { align-self: end; }
+}

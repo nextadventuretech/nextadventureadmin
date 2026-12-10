@@ -41,6 +41,7 @@ const listFields = [
   "expenses",
   "fields",
   "settingsEditors",
+  "operationRoles",
 ];
 const mapFields = [
   "costs",
@@ -89,6 +90,7 @@ function normalizeWorkspace(state) {
     expenses: [],
     fields: [],
     settingsEditors: [],
+    operationRoles: [],
     costs: {},
     assignments: {},
     guideAssignments: {},
@@ -2866,6 +2868,7 @@ function settings() {
     "Nguồn khách": sourceSettings,
     "Mẫu hợp đồng": templateSettings,
     "Cấu hình form": configPage,
+    "Chức vụ vận hành tour": operationRoleSettings,
     ...(isOwner() ? {
       "Quản lý tài khoản": accountSettings,
       "Nhật ký": auditSettings,
@@ -2878,6 +2881,44 @@ function settings() {
       aria-pressed="${section === settingsSection}">${section}</button>`).join("")}
   </nav>`);
   sections[settingsSection]();
+}
+
+const defaultOperationRoles = ["Guide chính", "Guide hỗ trợ", "Porter"];
+
+function operationRoleLabels() {
+  return [...new Set([...defaultOperationRoles, ...db.operationRoles])];
+}
+
+function operationRoleSettings() {
+  $("main").insertAdjacentHTML("beforeend", `<section class="panel">
+    <h3>Chức vụ vận hành tour</h3>
+    <ul class="settings-sources">${operationRoleLabels().map((role) => `<li>${esc(role)}</li>`).join("")}</ul>
+    <form id="operationRoleForm">
+      <label for="operationRoleName">Tên chức vụ</label>
+      <input id="operationRoleName" name="role" maxlength="80" required>
+      <p role="status"></p>
+      <button type="submit">Thêm chức vụ</button>
+    </form>
+  </section>`);
+  const form = $("operationRoleForm");
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const role = form.elements.role.value.trim().replace(/\s+/g, " ");
+    const status = form.querySelector("[role=status]");
+    if (!role || !canEditSettings()) return;
+    if (operationRoleLabels().some((entry) => customerName(entry) === customerName(role))) {
+      status.textContent = "Chức vụ này đã có trong danh sách.";
+      return;
+    }
+    if (db.operationRoles.length >= 80) {
+      status.textContent = "Danh sách đã đạt tối đa 80 chức vụ bổ sung.";
+      return;
+    }
+    db.operationRoles.push(role);
+    save();
+    render();
+    $("operationRoleName")?.focus();
+  };
 }
 
 function accountSettings() {
@@ -3023,6 +3064,27 @@ function operationsPage() {
   }
 }
 
+function operationsPeople(guide) {
+  if (Array.isArray(guide.people)) return guide.people;
+  const people = [];
+  if (guide.lead || (guide.phone && !guide.assistant)) people.push({ name: guide.lead, phone: guide.phone, role: defaultOperationRoles[0] });
+  if (guide.assistant) people.push({ name: guide.assistant, phone: guide.lead ? "" : guide.phone, role: defaultOperationRoles[1] });
+  return people;
+}
+
+function operationsPersonRow(person = {}) {
+  const roles = [...new Set([...operationRoleLabels(), ...(person.role ? [person.role] : [])])];
+  return `<div class="operations-person-row" data-operation-person>
+    <label>Tên<input name="personName" maxlength="120" value="${esc(person.name)}"></label>
+    <label>SĐT<input name="personPhone" type="tel" maxlength="30" value="${esc(person.phone)}"></label>
+    <label>Chức vụ<select name="personRole">
+      <option value="">Chọn chức vụ</option>
+      ${roles.map((role) => `<option ${role === person.role ? "selected" : ""}>${esc(role)}</option>`).join("")}
+    </select></label>
+    <button type="button" class="alt" data-remove-operation-person>Xóa dòng</button>
+  </div>`;
+}
+
 function openOperationsTrip(trip, manifestFields) {
   const guide = db.guideAssignments[trip.key] || {};
   const dialog = $("dlg");
@@ -3048,11 +3110,8 @@ function openOperationsTrip(trip, manifestFields) {
       </section>
       <form data-guide-form>
         <h3>Phân công guide và hậu cần</h3>
-        <div class="grid">
-          <label>Guide chính<input name="lead" maxlength="120" value="${esc(guide.lead)}"></label>
-          <label>Guide hỗ trợ<input name="assistant" maxlength="120" value="${esc(guide.assistant)}"></label>
-          <label>SĐT liên hệ<input name="phone" type="tel" maxlength="30" value="${esc(guide.phone)}"></label>
-        </div>
+        <div class="operations-people" data-operations-people>${operationsPeople(guide).map(operationsPersonRow).join("")}</div>
+        <p><button type="button" class="alt" data-add-operation-person>+ Thêm nhân sự</button></p>
         <label>Ghi chú phân công<textarea name="notes" maxlength="500">${esc(guide.notes)}</textarea></label>
         <label>Hậu cần<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
         <p><button type="submit">Lưu phân công</button> <span data-guide-status role="status"></span></p>
@@ -3060,13 +3119,38 @@ function openOperationsTrip(trip, manifestFields) {
     </div>
   </div>`;
   dialog.querySelector("[data-close-operations]").onclick = () => dialog.close();
-  dialog.querySelector("[data-guide-form]").onsubmit = (event) => {
+  const form = dialog.querySelector("[data-guide-form]");
+  const list = form.querySelector("[data-operations-people]");
+  const status = form.querySelector("[data-guide-status]");
+  form.querySelector("[data-add-operation-person]").onclick = () => {
+    if (list.children.length >= 100) return;
+    list.insertAdjacentHTML("beforeend", operationsPersonRow());
+    list.lastElementChild.querySelector("input").focus();
+  };
+  list.onclick = (event) => {
+    const remove = event.target.closest("[data-remove-operation-person]");
+    if (remove) remove.closest("[data-operation-person]").remove();
+  };
+  form.onsubmit = (event) => {
     event.preventDefault();
-    const { logistics, ...assignment } = Object.fromEntries(new FormData(event.currentTarget));
-    db.guideAssignments[trip.key] = assignment;
-    db.assignments[trip.key] = logistics;
+    const people = [...list.children].map((row) => ({
+      name: row.querySelector('[name="personName"]').value.trim(),
+      phone: row.querySelector('[name="personPhone"]').value.trim(),
+      role: row.querySelector('[name="personRole"]').value,
+    })).filter((person) => person.name || person.phone || person.role);
+    if (people.some((person) => !(person.name || person.phone) || !person.role)) {
+      status.textContent = "Chọn chức vụ và nhập tên hoặc SĐT cho từng người.";
+      return;
+    }
+    const lead = people.find((person) => person.role === defaultOperationRoles[0]);
+    const assistant = people.find((person) => person.role === defaultOperationRoles[1]);
+    db.guideAssignments[trip.key] = {
+      ...guide, people, notes: form.elements.notes.value,
+      lead: lead?.name ?? "", assistant: assistant?.name ?? "", phone: lead?.phone || assistant?.phone || "",
+    };
+    db.assignments[trip.key] = form.elements.logistics.value;
+    status.textContent = "";
     save();
-    dialog.querySelector("[data-guide-status]").textContent = "Đã lưu phân công.";
   };
   const exportButton = dialog.querySelector("[data-export-manifest]");
   if (exportButton) exportButton.onclick = () => exportManifest(trip, manifestFields, exportButton, dialog.querySelector("[data-export-status]"));

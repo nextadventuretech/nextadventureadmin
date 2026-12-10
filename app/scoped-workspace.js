@@ -15,7 +15,7 @@ export const scopedModules = {
   },
   operations: {
     pages: workspaceModules.tours,
-    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields"],
+    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields", "operationRoles"],
     write: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
   },
   accounting: {
@@ -25,8 +25,8 @@ export const scopedModules = {
   },
   settings: {
     pages: workspaceModules.settings,
-    read: ["sources", "fields", "points", "templates", "routes"],
-    write: ["sources", "fields", "points", "templates"],
+    read: ["sources", "fields", "points", "templates", "routes", "operationRoles"],
+    write: ["sources", "fields", "points", "templates", "operationRoles"],
   },
 };
 
@@ -54,4 +54,29 @@ export function validRouteSchedules(schedules) {
         const parsed = new Date(date);
         return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date;
       }));
+}
+
+export function validOperationRoles(roles) {
+  if (!Array.isArray(roles) || roles.length > 80) return false;
+  const seen = new Set();
+  return roles.every((role) => {
+    if (typeof role !== "string" || !role.trim() || role.length > 80) return false;
+    const key = role.trim().normalize("NFC").toLocaleLowerCase("vi");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function validOperationsPeople(assignments) {
+  if (!assignments || typeof assignments !== "object" || Array.isArray(assignments)) return false;
+  return Object.values(assignments).every((assignment) => {
+    if (!assignment || typeof assignment !== "object" || !Object.hasOwn(assignment, "people")) return true;
+    const { people } = assignment;
+    return Array.isArray(people) && people.length <= 100 && people.every((person) =>
+      typeof person?.name === "string" && person.name.length <= 120 &&
+      typeof person.phone === "string" && person.phone.length <= 30 &&
+      Boolean(person.name.trim() || person.phone.trim()) &&
+      typeof person.role === "string" && Boolean(person.role.trim()) && person.role.length <= 80);
+  });
 }

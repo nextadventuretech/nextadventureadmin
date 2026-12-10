@@ -5,7 +5,7 @@ import { reply } from "../../../guest-links-db";
 import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRoutePhotos } from "../../../route-photos";
-import { validRouteSchedules } from "../../../scoped-workspace";
+import { validOperationRoles, validOperationsPeople, validRouteSchedules } from "../../../scoped-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory, readCustomerProfile, updateCustomerDirectory } from "../../../customer-directory";
 
@@ -202,6 +202,8 @@ export async function PUT(request) {
   if (!Number.isSafeInteger(revision) || revision < 0 || !state
     || !Array.isArray(state.orders) || !state.orders.every((order) => Array.isArray(order?.guests))
     || (Object.hasOwn(state, "routeSchedules") && !validRouteSchedules(state.routeSchedules))
+    || (Object.hasOwn(state, "operationRoles") && !validOperationRoles(state.operationRoles))
+    || (Object.hasOwn(state, "guideAssignments") && !validOperationsPeople(state.guideAssignments))
     || (Object.hasOwn(state, "routePhotos") && !validRoutePhotos(state.routePhotos))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
     return reply({ error: "Dữ liệu quản trị không hợp lệ." }, 400);

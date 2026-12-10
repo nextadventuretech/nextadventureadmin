@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
 import { validRoutePhotos } from "../../../route-photos";
-import { workspaceAccess, validRouteSchedules } from "../../../scoped-workspace";
+import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
@@ -117,12 +117,16 @@ export async function PUT(request) {
   if (Object.hasOwn(changes, "routePhotos") && !validRoutePhotos(changes.routePhotos)) {
     return reply({ error: "Ảnh cung không hợp lệ." }, 400);
   }
+  if ((Object.hasOwn(changes, "operationRoles") && !validOperationRoles(changes.operationRoles))
+    || (Object.hasOwn(changes, "guideAssignments") && !validOperationsPeople(changes.guideAssignments))) {
+    return reply({ error: "Danh sách nhân sự hoặc chức vụ vận hành chưa hợp lệ." }, 400);
+  }
   const current = data.state ?? {};
   const ordersAccess = scopes.includes("customer_service");
-  for (const key of ["sources", "fields", "prices", "routes", "credits", "refunds", "expenses"]) {
+  for (const key of ["sources", "fields", "prices", "routes", "credits", "refunds", "expenses", "operationRoles"]) {
     if (Object.hasOwn(changes, key) && !Array.isArray(changes[key])) return reply({ error: "Dữ liệu danh sách không hợp lệ." }, 400);
   }
-  for (const key of Object.keys(changes).filter((key) => !["sources", "fields", "prices", "routes", "credits", "refunds", "expenses", "vatRate", "seq"].includes(key))) {
+  for (const key of Object.keys(changes).filter((key) => !["sources", "fields", "prices", "routes", "credits", "refunds", "expenses", "operationRoles", "vatRate", "seq"].includes(key))) {
     if (!changes[key] || typeof changes[key] !== "object" || Array.isArray(changes[key])) return reply({ error: "Dữ liệu cấu hình không hợp lệ." }, 400);
   }
   // Financial histories and signed documents are retained even if a client sends an incomplete snapshot.
