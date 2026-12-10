@@ -64,7 +64,7 @@ function readProfile(input, representative) {
   }
   profile.phone = customerPhone(profile.phone);
   profile.emergencyPhone = customerPhone(profile.emergencyPhone);
-  if (!profile.name || !profile.phone || !validDate(profile.dob) || !profile.emergency || !profile.emergencyPhone) return null;
+  if (!profile.name || !profile.phone || (profile.dob && !validDate(profile.dob)) || !profile.emergency || !profile.emergencyPhone) return null;
   return profile;
 }
 
@@ -118,6 +118,7 @@ export async function POST(request) {
     p_order: ticket.order, p_departure: ticket.departure, p_submission: input.submission, p_profile: profile,
   });
   if (error?.code === "22023" && representative) return reply({ error: "Bổ sung ngày sinh, tên và số điện thoại liên hệ khẩn cấp còn thiếu." }, 400);
+  if (error?.code === "22023") return reply({ error: "Bổ sung ngày sinh để hoàn tất hồ sơ." }, 400);
   if (error?.code === "PGRST202") return reply({ error: "Môi trường này chưa chạy migration lưu form Tracking." }, 503);
   if (error) return reply({ error: "Chưa lưu được thông tin chuyến đi. Hãy thử lại." }, 503);
   if (!slot) return reply({ error: representative

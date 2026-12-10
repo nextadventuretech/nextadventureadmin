@@ -13,7 +13,7 @@ const steps = ["Tìm chuyến", "Điền thông tin", "Hoàn tất"];
 const personal = [
   ["name", "Họ và tên", "text", true, "name"],
   ["phone", "Số điện thoại", "tel", true, "tel"],
-  ["dob", "Ngày sinh", "date", true, "bday"],
+  ["dob", "Ngày sinh", "date", false, "bday"],
   ["gender", "Giới tính", "text"],
   ["identity", "CCCD / Hộ chiếu", "text"],
   ["email", "Email", "email", false, "email"],
@@ -257,9 +257,10 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
                     <label>Họ và tên<input value={leader.name} readOnly /></label>
                     <label>Số điện thoại<input value={leader.phone} readOnly /></label>
                   </div>
-                  <p className="tracking-helper">Thông tin đã có trong đơn sẽ được giữ lại nếu bạn để trống trường tương ứng.</p>
+                  <p className="tracking-helper">Thông tin đã có trong đơn hoặc hồ sơ Khách hàng được dùng khi bạn để trống trường tương ứng.</p>
                 </>}
                 <Fields fields={representative ? personal.slice(2) : personal} requiredByDefault={!representative} />
+                {!representative && <p className="tracking-helper">Nếu bạn đã đi cùng Nexa, dùng đúng họ tên và SĐT đã đăng ký để dùng lại thông tin hồ sơ khi lưu.</p>}
               </fieldset>
               <fieldset><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} /></fieldset>
               <fieldset><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} requiredByDefault={!representative} /></fieldset>

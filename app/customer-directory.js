@@ -19,6 +19,14 @@ export async function readCustomerDirectory(client) {
   }
 }
 
+export async function readCustomerProfile(client, value) {
+  const phone = customerPhone(value);
+  if (!phone) return reply({ profile: null });
+  const { data, error } = await client.rpc("nexa_read_customer_profile", { p_phone: phone });
+  if (error) return reply({ error: "Chưa tải được hồ sơ khách hàng." }, 503);
+  return reply({ profile: data });
+}
+
 export async function updateCustomerDirectory(client, input) {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const phone = typeof input.phone === "string" ? customerPhone(input.phone) : "";

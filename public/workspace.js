@@ -2411,6 +2411,33 @@ function openForm(k, b) {
   const status = form.querySelector("[role=status]");
   const submit = form.querySelector('[type="submit"]');
 
+  let lookupRevision = 0;
+  const prefilled = new Map();
+  async function fillCustomerProfile() {
+    const lookup = ++lookupRevision;
+    const phone = customerPhone(form.elements.phone.value);
+    for (const [key, value] of prefilled) {
+      if (form.elements[key].value === value) form.elements[key].value = "";
+    }
+    prefilled.clear();
+    if (!phone || submit.disabled) return;
+    try {
+      const response = await workspaceFetch("/api/admin/workspace?customerProfile=" + encodeURIComponent(phone));
+      if (!response.ok) return;
+      const { profile } = await response.json();
+      if (!form.isConnected || lookup !== lookupRevision || submit.disabled || !profile) return;
+      for (const key of reusableGuestFields) {
+        if (key === "phone" || !profile[key] || form.elements[key].value.trim()) continue;
+        form.elements[key].value = profile[key];
+        prefilled.set(key, form.elements[key].value);
+      }
+    } catch {
+      // The employee can still complete the form manually.
+    }
+  }
+  form.elements.phone.addEventListener("change", () => void fillCustomerProfile());
+  void fillCustomerProfile();
+
   if (!g.profile && g.guestLink?.id) {
     void fetch("/api/guest-links?id=" + encodeURIComponent(g.guestLink.id))
       .then((response) => response.ok ? response.json() : null)
@@ -2418,7 +2445,10 @@ function openForm(k, b) {
         if (!form.isConnected || !result?.submitted_at || !result.profile) return;
         for (const [key] of guestFormFields) {
           const field = form.elements[key];
-          if (field.value === field.defaultValue && typeof result.profile[key] === "string") field.value = result.profile[key];
+          if ((field.value === field.defaultValue || field.value === prefilled.get(key)) && typeof result.profile[key] === "string") {
+            field.value = result.profile[key];
+            prefilled.delete(key);
+          }
         }
         status.textContent = "Đã điền thông tin từ hồ sơ khách gửi trước đây.";
       }).catch(() => {});
