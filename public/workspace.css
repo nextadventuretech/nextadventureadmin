@@ -786,6 +786,49 @@ dialog:has(.participation-confirmation) {
   .nexa-order-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 700px) {
+  .nexa-order-head {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    background: #f5f7fa;
+  }
+  .nexa-order-detail .detail-card { padding: 14px; }
+  .nexa-order-detail button,
+  #dlg:has(#detailGuestForm, #guestCountForm, #detailReceiptForm) button { min-height: 44px; }
+  #dlg:has(#detailGuestForm, #guestCountForm, #detailReceiptForm) :is(input, select, textarea) { font-size: 16px; }
+  .nexa-order-detail .guest-row-actions { flex-wrap: wrap; width: auto; }
+  .nexa-order-detail .guest-pencil { min-width: 44px; }
+  .detail-guests-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .detail-guests-table,
+  .detail-guests-table tbody { display: block; }
+  .detail-guests-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin-block: 10px;
+    padding: 10px;
+    border: 1px solid #dce4ee;
+    border-radius: 8px;
+  }
+  .detail-guests-table td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .detail-guests-table td:first-child,
+  .detail-guests-table td:last-child { grid-column: 1 / -1; }
+  .detail-guests-table td:first-child { font-weight: 700; }
+  .detail-guests-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: #52667b;
+    font-size: .8rem;
+  }
+}
+
 #serviceDialog form {
   display: flex;
   flex-wrap: wrap;

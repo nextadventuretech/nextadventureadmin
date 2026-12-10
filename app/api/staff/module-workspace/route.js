@@ -5,7 +5,7 @@ import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
-import { readCustomerDirectory } from "../../../customer-directory";
+import { readCustomerDirectory, updateCustomerDirectory } from "../../../customer-directory";
 
 async function session(request) {
   const scope = request.nextUrl.searchParams.get("module");
@@ -83,8 +83,12 @@ export async function PATCH(request) {
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const access = await session(request);
   if (access instanceof Response) return access;
-  if (!access.scopes.some((scope) => ["accounting", "customers"].includes(scope))) return reply({ error: "Module không có quyền hoàn tiền." }, 403);
   const input = await request.json().catch(() => null);
+  if (input?.action === "edit_customer") {
+    if (!access.scopes.includes("customers")) return reply({ error: "Bạn chưa được cấp module Khách hàng." }, 403);
+    return updateCustomerDirectory(access.client, input);
+  }
+  if (!access.scopes.some((scope) => ["accounting", "customers"].includes(scope))) return reply({ error: "Module không có quyền hoàn tiền." }, 403);
   if (input?.action !== "save_change" || input.change !== "refund" || !validOrderChange(input)) {
     return reply({ error: "Thông tin hoàn tiền không hợp lệ." }, 400);
   }

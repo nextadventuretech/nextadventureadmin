@@ -219,7 +219,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
     return (
       <main className="staff staff-login-page" aria-busy="true">
         <header className="staff-header">
-          <div><span className="staff-brand">NEXA</span><p role="status">Đang mở workspace…</p></div>
+          <div><span className="staff-brand">NEXA</span><p role="status">Đang mở Nexa…</p></div>
         </header>
       </main>
     );

@@ -478,7 +478,7 @@ function monthlyOverview() {
 function render() {
   renderNavigation();
   let m = $("main");
-  const heading = `<h2>${page}</h2><p class="muted">NEXA / Quản trị nội bộ</p>`;
+  const heading = `<h2>${page}</h2>`;
   m.innerHTML = page === "Đơn hàng" && selectedOrderId ? "" : heading;
   if (page === "Tổng quan") {
     if (allowed().includes("Tạo đơn")) {
@@ -489,7 +489,7 @@ function render() {
     m.innerHTML += `<div class="grid">${[
       ["Đơn hàng", db.orders.length + staffOrders.length],
       ["Khách xác nhận", active().length + staffOrders.reduce((sum, order) => sum + num(order.guest_count), 0)],
-      ["Giá trị booking", money(active().reduce((s, g) => s + g.price, 0)
+      ["Giá trị đặt tour", money(active().reduce((s, g) => s + g.price, 0)
         + staffOrders.reduce((sum, order) => sum + num(order.total_vnd), 0))],
       ["Số dư bảo lưu", money(db.credits.reduce((s, c) => s + balance(c), 0))],
     ]
@@ -700,7 +700,7 @@ function renderOrderList() {
               ${!current.cancelled ? `<button type="button" class="alt" data-guest-form-order="${esc(current.id)}" aria-haspopup="dialog">Form khách hàng</button>` : ""}
             </div></div>
             <div data-expanded-guests></div>
-            ${o ? `<div class="scroll"><table><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th></th></tr>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span></td><td data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-guest-paid>${money(g.paid)}</td><td data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td>${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
+            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span></td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
           </section>
         </div>
         <div class="nexa-order-side">
@@ -998,7 +998,7 @@ function openGuestCount() {
   dialog.innerHTML = `<h3>Sửa số lượng khách</h3><form id="guestCountForm">
     <label>Số lượng khách<input type="number" name="quantity" value="${count}" min="1" max="100" step="1" required></label>
     <div data-quantity-fields></div>
-    <p class="muted" data-quantity-status role="status">Bấm Lưu trên chi tiết đơn để cập nhật Supabase.</p>
+    <p class="muted" data-quantity-status role="status">Sau khi xác nhận, bấm Lưu ở đầu trang chi tiết đơn.</p>
     <button type="submit">Xác nhận</button> <button type="button" class="alt" data-close-guest-edit>Đóng</button>
   </form>`;
   const form = $("guestCountForm");
@@ -1116,7 +1116,7 @@ function openDetailGuest(button, adding = false) {
     ].map(([key, label, value]) => `<label>${label}<input name="${key}" inputmode="numeric" data-money
         value="${value == null ? "" : formatMoney(value)}" ${key === "price" ? 'placeholder="Theo bảng giá"' : "required"}></label>`).join("")}
     <label>Mã bảo lưu<select name="credit"></select></label></div>` : ""}
-    <p class="muted">Bấm Lưu trên chi tiết đơn để cập nhật Supabase.</p>
+    <p class="muted">Sau khi xác nhận, bấm Lưu ở đầu trang chi tiết đơn.</p>
     <button class="gold" type="submit">Xác nhận</button>
     <button type="button" class="alt" data-close-guest-edit>Đóng</button>
     ${context.expanded ? '<button type="button" class="alt" data-remove-detail-guest>Bỏ khách</button>' : ""}
@@ -1331,16 +1331,16 @@ async function loadStaffOrderDetail(panel) {
     if (!response.ok) throw new Error(data.error);
     const statusLabels = { confirmed: "Xác nhận", reserved: "Bảo lưu", cancelled: "Đã hủy" };
     const guests = data.nexa_bookings;
-    content.innerHTML = guests.length ? `<div class="scroll"><table>
+    content.innerHTML = guests.length ? `<div class="scroll"><table class="detail-guests-table">
       <caption>Danh sách khách</caption>
       <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>${guests.map((guest) => `<tr>
         <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span></td>
-        <td data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
-        <td data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
-        <td data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
-        <td data-guest-paid>${money(bookingPaid(data.id, guest.id))}</td>
-        <td>${esc(statusLabels[guest.status] ?? guest.status)}</td>
+        <td data-label="Điện thoại" data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
+        <td data-label="Gói" data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
+        <td data-label="Giá" data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
+        <td data-label="Đã thu" data-guest-paid>${money(bookingPaid(data.id, guest.id))}</td>
+        <td data-label="Trạng thái">${esc(statusLabels[guest.status] ?? guest.status)}</td>
         <td><div class="guest-row-actions">${guest.status === "confirmed" && Number(guest.price_vnd) > bookingPaid(data.id, guest.id)
           ? `<button type="button" class="alt" data-record-payment="${esc(guest.id)}">Ghi nhận thu tiền</button>` : ""}
           ${guest.status === "confirmed" ? `<button type="button" data-detail-reserve-guest="${esc(guest.id)}">Bảo lưu</button>` : ""}
@@ -1499,7 +1499,8 @@ function customers() {
       <td>${esc(customer.phone)}</td><td class="order-count">${orders.length}</td>
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="5">
-      ${expanded ? `<h3>Hồ sơ khách</h3>
+      ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
+      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}">Sửa thông tin khách</button></div>
       ${customerDetails([["full_name", "Họ và tên"], ["phone", "Số điện thoại"], ...fixedFields],
         { ...profile, full_name: guestName, phone: customer.phone })}
       <h3>Đơn hàng đã liên kết (${orders.length})</h3>
@@ -1519,6 +1520,58 @@ function customers() {
     </td></tr>`;
   }).join("") || '<tr><td colspan="5">Không tìm thấy khách hàng.</td></tr>';
   if (focusedName) results.querySelector(`[data-customer-detail="${CSS.escape(focusedName)}"]`)?.focus();
+}
+
+
+function editCustomerProfile(id) {
+  const customer = sharedCustomerDirectory.find((profile) => profile.id === id);
+  if (page !== "Khách hàng" || !customer) return;
+  const dialog = $("dlg");
+  dialog.innerHTML = `<h3>Sửa thông tin khách</h3><form id="customerProfileForm">
+    <label>Họ và tên<input name="name" value="${esc(customer.full_name ?? "")}" required maxlength="120"></label>
+    <label>Số điện thoại<input name="phone" type="tel" value="${esc(customer.phone)}" required maxlength="24"></label>
+    <p role="status"></p>
+    <button type="submit" class="gold">Lưu</button>
+    <button type="button" class="alt" data-close-customer-profile>Đóng</button></form>`;
+  const form = $("customerProfileForm");
+  const close = dialog.querySelector("[data-close-customer-profile]");
+  const submit = form.querySelector('[type="submit"]');
+  const status = form.querySelector("[role=status]");
+  close.onclick = () => dialog.close();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    if (savingWorkspace || pendingWorkspace) {
+      status.textContent = "Chờ dữ liệu đang lưu rồi thử lại.";
+      return;
+    }
+    submit.disabled = close.disabled = true;
+    status.textContent = "Đang lưu…";
+    try {
+      const response = await workspaceFetch("/api/admin/workspace?customerDirectory=1", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "edit_customer", id, expectedName: customer.full_name ?? null,
+          expectedPhone: customer.phone, ...Object.fromEntries(new FormData(form)) }),
+      });
+      const updated = await response.json();
+      if (!response.ok) throw new Error(updated.error);
+      sharedCustomerDirectory = sharedCustomerDirectory.map((entry) => entry.id === id ? { ...entry, ...updated } : entry);
+      dialog.close();
+      await refreshSharedOrders();
+      if (page === "Khách hàng") {
+        await refreshSharedRoster("Khách hàng");
+        $("search").value = updated.phone;
+        customers();
+        $("results").querySelector(`[data-customer-detail="${CSS.escape(id)}"]`)?.focus();
+      }
+      workspaceStatus("Đã lưu thông tin khách.");
+    } catch (error) {
+      status.textContent = error.message || "Chưa lưu được hồ sơ khách.";
+    } finally {
+      submit.disabled = close.disabled = false;
+    }
+  };
+  dialog.showModal();
 }
 
 let priceRoute = "";
@@ -2196,7 +2249,7 @@ async function openGuestForms(orderId) {
   const completed = order.guests.filter((guest) => guest.profile).length;
   dialog.innerHTML = `<h3>Form thông tin khách · ${esc(order.id)}</h3>
     <p><strong>Đã điền ${completed}/${order.guests.length} hồ sơ.</strong></p>
-    <p class="muted">Form riêng dùng để thử tại chỗ. Link gửi khách mở ở tab mới và cần kho lưu Supabase. Chỉ dùng dữ liệu giả.</p>
+    <p class="muted">Dùng Form riêng để thử ngay trên trang hoặc bấm Tạo link gửi khách để mở form riêng cho khách. Chỉ dùng dữ liệu giả khi thử.</p>
     <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button></p>
     ${order.guests.filter((guest) => guest.status !== "Đã hủy").map((guest, index) => `<p>
       ${esc(guest.name || "Khách " + (index + 1))} · ${money(guest.price)} · ${guest.profile ? "Đã điền" : "Chưa điền"}
@@ -2655,7 +2708,7 @@ function profitReport() {
       <tfoot><tr><th colspan="2" scope="row">Tổng · ${rows.length} chuyến</th><td>${totals[0]}</td>
         ${totals.slice(1).map(value => `<td>${money(value)}</td>`).join("")}</tr></tfoot>
     </table></div>
-    <p class="muted">Tổng theo ngày khởi hành. Lãi/lỗ gộp ước tính bằng giá trị booking chưa VAT trừ chi phí thực tế đã ghi. Cần ghi đủ chi phí để chốt từng chuyến.</p>
+    <p class="muted">Ước tính lãi/lỗ gộp theo ngày khởi hành bằng giá trị đặt tour chưa VAT trừ chi phí đã ghi. Nhập đủ chi phí trước khi chốt chuyến.</p>
   </div>`;
 }
 
@@ -3558,7 +3611,13 @@ $("main").addEventListener("click", (event) => {
     if (page !== "Đơn hàng") go("Đơn hàng");
     selectedOrderId = openOrder.dataset.openOrder;
     render();
-    $("main").querySelector("[data-back-to-orders]")?.focus();
+    const back = $("main").querySelector("[data-back-to-orders]");
+    if (matchMedia("(max-width: 700px)").matches) {
+      back?.closest(".nexa-order-detail")?.scrollIntoView({ block: "start" });
+      back?.focus({ preventScroll: true });
+    } else {
+      back?.focus();
+    }
     return;
   }
   if (event.target.closest("[data-back-to-orders]")) {
@@ -3592,6 +3651,8 @@ $("main").addEventListener("click", (event) => {
   }
   const edit = event.target.closest("button[data-edit-customer-booking]");
   if (edit) editGuest(edit.dataset.editCustomerOrder, edit.dataset.editCustomerBooking);
+  const editProfile = event.target.closest("[data-edit-customer-profile]");
+  if (editProfile) editCustomerProfile(editProfile.dataset.editCustomerProfile);
   const customer = event.target.closest("[data-customer-detail]");
   if (customer) {
     const customerId = customer.dataset.customerDetail;
@@ -3600,5 +3661,5 @@ $("main").addEventListener("click", (event) => {
   }
 });
 
-workspaceStatus("Đang tải dữ liệu Supabase…");
+workspaceStatus("Đang tải dữ liệu Nexa…");
 void loadWorkspace();

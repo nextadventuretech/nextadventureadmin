@@ -18,3 +18,23 @@ export async function readCustomerDirectory(client) {
     after = data.at(-1).id;
   }
 }
+
+export async function updateCustomerDirectory(client, input) {
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  const phone = typeof input.phone === "string" ? customerPhone(input.phone) : "";
+  if (typeof input.id !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(input.id)
+    || !name || name.length > 120 || !phone
+    || (input.expectedName !== null && typeof input.expectedName !== "string")
+    || typeof input.expectedPhone !== "string") {
+    return reply({ error: "Nhập tên và số điện thoại hợp lệ." }, 400);
+  }
+  const { data, error } = await client.rpc("nexa_update_customer_directory", {
+    p_id: input.id, p_expected_name: input.expectedName, p_expected_phone: input.expectedPhone,
+    p_name: name, p_phone: phone,
+  });
+  if (error?.code === "23505") return reply({ error: "Số điện thoại này đã thuộc hồ sơ khách khác." }, 409);
+  if (error?.code === "40001") return reply({ error: "Hồ sơ vừa thay đổi. Đóng cửa sổ và mở lại hồ sơ trước khi sửa." }, 409);
+  if (error) return reply({ error: "Chưa lưu được hồ sơ khách. Hãy thử lại." }, 503);
+  if (!data) return reply({ error: "Không tìm thấy hồ sơ khách." }, 404);
+  return reply(data);
+}

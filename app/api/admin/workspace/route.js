@@ -5,7 +5,7 @@ import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRouteSchedules } from "../../../scoped-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
-import { readCustomerDirectory } from "../../../customer-directory";
+import { readCustomerDirectory, updateCustomerDirectory } from "../../../customer-directory";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -148,11 +148,13 @@ export async function PATCH(request) {
   if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host")
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const input = await request.json().catch(() => null);
-  const required = input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
+  const required = input?.action === "edit_customer" ? ["customers"]
+    : input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
     : ["save_detail", "save_change", "cancel", "payment"].includes(input?.action) ? ["customer_service"]
       : ["customer_service", "operations"];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
+  if (input?.action === "edit_customer") return updateCustomerDirectory(client, input);
   if (input?.action === "save_detail") {
     if (!validOrderDetail(input)) return reply({ error: "Thông tin đơn không hợp lệ." }, 400);
     return orderChange(request, client, input.orderId, input);
