@@ -147,10 +147,13 @@ let pendingWorkspace = null;
 let savingWorkspace = false;
 let workspaceConflict = false;
 
-function workspaceStatus(message) {
+function workspaceStatus(message, tone = "") {
   const status = $("workspace-save-status");
+  status.hidePopover?.();
+  status.dataset.tone = tone;
   status.hidden = !message;
   status.textContent = message;
+  if (message) status.showPopover?.();
 }
 
 async function workspaceFetch(path, options) {
@@ -185,7 +188,7 @@ function save() {
 async function flushWorkspace() {
   if (savingWorkspace || !pendingWorkspace || workspaceRevision === null || workspaceConflict) return;
   savingWorkspace = true;
-  workspaceStatus("Đang lưu lên Supabase…");
+  workspaceStatus("Đang cập nhật dữ liệu trên Supabase…", "success");
   try {
     while (pendingWorkspace) {
       const state = pendingWorkspace;
@@ -210,10 +213,10 @@ async function flushWorkspace() {
       remoteHasState = true;
       if (pendingWorkspace === state) pendingWorkspace = null;
     }
-    workspaceStatus("Đã lưu trên Supabase.");
+    workspaceStatus("Đã lưu trên Supabase.", "success");
     if (page === "Khách hàng") void refreshCustomerDirectory();
   } catch (error) {
-    workspaceStatus(error.message);
+    workspaceStatus(error.message, "error");
   } finally {
     savingWorkspace = false;
     if (page === "Cài đặt" && settingsSection === "Đồng bộ") render();
@@ -235,11 +238,11 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
     legacyOrderCreatedAt = onlineCreatedAt ?? {};
     workspaceRevision = revision;
     remoteHasState = state !== null;
-    workspaceStatus(savedMessage);
+    workspaceStatus(savedMessage, savedMessage ? "success" : "");
     render();
     if (["Khách hàng", "Kế toán", "Hợp đồng"].includes(initialPage)) void refreshSharedRoster(initialPage);
   } catch (error) {
-    workspaceStatus(savedMessage ? "Đã lưu trên Supabase. Chưa tải lại được dữ liệu." : error.message);
+    workspaceStatus(savedMessage ? "Đã lưu trên Supabase. Chưa tải lại được dữ liệu." : error.message, "error");
   }
 }
 
@@ -1263,7 +1266,7 @@ async function saveOrderDetail() {
   if (body.itinerary && orderDetailCatalog.get(orderId)?.expanded) body.options ??= {};
   if (versions.size === 0) return;
   if (versions.size !== 1) {
-    workspaceStatus("Đơn vừa thay đổi ở thiết bị khác. Mở lại chi tiết trước khi lưu.");
+    workspaceStatus("Đơn vừa thay đổi ở thiết bị khác. Mở lại chi tiết trước khi lưu.", "error");
     return;
   }
   [body.version] = versions;
@@ -1271,7 +1274,7 @@ async function saveOrderDetail() {
   savingOrderDetail = true;
   for (const input of inputs) input.disabled = true;
   updateDetailSave();
-  workspaceStatus("Đang lưu đơn trên Supabase…");
+  workspaceStatus("Đang cập nhật đơn trên Supabase…", "success");
   try {
     const response = await workspaceFetch("/api/admin/workspace", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -1281,10 +1284,10 @@ async function saveOrderDetail() {
     orderGuestDrafts.delete(orderId);
     orderReceiptDrafts.delete(orderId);
     const savedMessage = "Đã lưu thay đổi trên Supabase.";
-    workspaceStatus(savedMessage);
+    workspaceStatus(savedMessage, "success");
     await loadWorkspace({ savedMessage });
   } catch (error) {
-    workspaceStatus(error.message || "Chưa lưu được thay đổi.");
+    workspaceStatus(error.message || "Chưa lưu được thay đổi.", "error");
   } finally {
     savingOrderDetail = false;
     for (const input of inputs) input.disabled = false;
@@ -2138,17 +2141,18 @@ function create() {
     ) ||
     draft.rows.reduce((a, g) => a + Number(g.paid), 0) !== received
   )
-    return alert(
+    return workspaceStatus(
       "Tổng phân bổ phải bằng tiền thực nhận; kiểm tra số tiền từng khách.",
+      "error",
     );
   if (!$("rep").value || !$("phone").value || !$("date").value)
-    return alert("Thiếu thông tin đơn");
+    return workspaceStatus("Thiếu thông tin đơn.", "error");
   let uses = {};
   for (let g of draft.rows) {
     let p = price(g);
     if (p === null || !Number.isFinite(Number(g.discount)) || !Number.isFinite(Number(g.deposit))
         || num(g.paid) > p || num(g.deposit) > p)
-      return alert("Kiểm tra giá, cọc và tiền nhận");
+      return workspaceStatus("Kiểm tra giá, cọc và tiền nhận.", "error");
     if (g.credit) {
       let c = db.credits.find((c) => c.id === g.credit.trim());
       if (
@@ -2157,9 +2161,9 @@ function create() {
         normalize(c.phone) !==
           normalize(g.phone || (g === draft.rows[0] ? $("phone").value : ""))
       )
-        return alert("Mã bảo lưu không hợp lệ hoặc không đúng số điện thoại");
+        return workspaceStatus("Mã bảo lưu không hợp lệ hoặc không đúng số điện thoại.", "error");
       let u = Math.min(p - num(g.paid), balance(c) - (uses[c.id] || 0));
-      if (u < 0) return alert("Không còn số dư áp dụng");
+      if (u < 0) return workspaceStatus("Không còn số dư áp dụng.", "error");
       uses[c.id] = (uses[c.id] || 0) + u;
       g.applied = u;
     } else g.applied = 0;
@@ -2208,6 +2212,8 @@ function create() {
   save();
   go("Đơn hàng");
   openGuestForms(o.id);
+  const status = $("workspace-save-status");
+  workspaceStatus(status.textContent, status.dataset.tone);
 }
 function find(o, g) {
   return db.orders.find((x) => x.id === o).guests.find((x) => x.id === g);

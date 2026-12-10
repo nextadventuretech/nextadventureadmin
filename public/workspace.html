@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NEXA Management</title>
-    <link rel="stylesheet" href="./workspace.css?v=nexa-manage-login" />
+    <link rel="stylesheet" href="./workspace.css?v=nexa-save-status" />
   </head>
   <body>
     <aside>
@@ -13,17 +13,16 @@
         title="Tạo đơn nhanh" onclick="go('Tạo đơn')" hidden><span class="nav-create-icon" aria-hidden="true">+</span>
         <span class="nav-label">Tạo đơn</span></button>
       <nav id="nav" aria-label="Quản trị"></nav>
-      <p>Bản thử nghiệm · chỉ nhập dữ liệu giả</p>
       <form class="admin-logout" action="/api/admin/session" method="post" target="_top">
         <button class="alt" type="button" id="sidebar-toggle" aria-controls="nav" aria-expanded="true" title="Thu gọn" onclick="toggleSidebar()"><span aria-hidden="true">⇤</span> <span class="nav-label">Thu gọn</span></button>
         <button class="alt" name="intent" value="logout" title="Đăng xuất"><span aria-hidden="true">↪</span> <span class="nav-label">Đăng xuất</span></button>
       </form>
     </aside>
-    <p id="workspace-save-status" role="status" hidden></p>
+    <p id="workspace-save-status" role="status" popover="manual" hidden></p>
     <main id="main"></main>
     <dialog id="dlg"></dialog>
     <dialog id="serviceDialog" aria-labelledby="serviceDialogTitle"></dialog>
     <script src="./workspace-xlsx.js?v=4.1.1"></script>
-    <script src="./workspace.js?v=nexa-manage-login"></script>
+    <script src="./workspace.js?v=nexa-save-status"></script>
   </body>
 </html>

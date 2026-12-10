@@ -12,12 +12,25 @@ body {
   z-index: 5;
   top: 8px;
   right: 12px;
+  bottom: auto;
+  left: auto;
+  width: max-content;
   max-width: min(440px, 80vw);
   margin: 0;
   padding: 8px 12px;
   border: 1px solid #d5dfea;
   border-radius: 6px;
   background: #fff;
+}
+#workspace-save-status[data-tone="success"] {
+  color: #fff;
+  background: #166534;
+  border-color: #166534;
+}
+#workspace-save-status[data-tone="error"] {
+  color: #fff;
+  background: #b91c1c;
+  border-color: #b91c1c;
 }
 aside {
   position: fixed;
