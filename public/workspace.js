@@ -2939,7 +2939,7 @@ function operationRoleSettings() {
 
 function accountSettings() {
   $("main").insertAdjacentHTML("beforeend", `<iframe class="settings-accounts"
-    title="Quản lý tài khoản" src="/admin/accounts?embedded=1"></iframe>`);
+    title="Quản lý tài khoản" src="/accounts?embedded=1"></iframe>`);
 }
 
 function sourceSettings() {

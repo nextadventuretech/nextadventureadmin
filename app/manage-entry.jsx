@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
-import StaffWorkspace from "../staff/staff-workspace";
-import { ownerWorkspaceCookie, workspaceModeCookie } from "../owner-workspace";
-import "../staff/staff.css";
+import { redirect } from "next/navigation";
+import StaffWorkspace from "./staff/staff-workspace";
+import { ownerWorkspaceCookie, workspaceModeCookie } from "./owner-workspace";
+import "./staff/staff.css";
 
-export const dynamic = "force-dynamic";
-export const metadata = { title: "Đăng nhập | NEXA" };
-
-export default async function AdminPage({ searchParams }) {
+export default async function ManageEntry({ searchParams, workspace = false }) {
   const url = process.env.NEXA_SUPABASE_URL;
   const key = process.env.NEXA_SUPABASE_PUBLISHABLE_KEY;
   let configured = false;
@@ -28,6 +26,7 @@ export default async function AdminPage({ searchParams }) {
   // This only starts the iframe earlier. Its middleware and API still authorize the session.
   const initialWorkspace = configured && query?.signedOut === undefined && token && token.length <= 3500
     && (mode === "staff" || mode === "owner") ? mode : null;
+  if (workspace && !initialWorkspace) redirect("/login");
   return <StaffWorkspace url={configured ? url : null} publishableKey={configured ? key : null}
     demo={demo} initialWorkspace={initialWorkspace}
     initialSessionDigest={initialWorkspace ? createHash("sha256").update(token).digest("hex") : null} />;

@@ -4,7 +4,7 @@ import { canOpenOwnerWorkspace, ownerWorkspaceCookie } from "./app/owner-workspa
 import { permitsWorkspaceModule, scopedModules } from "./app/scoped-workspace";
 
 const ownerWorkspacePaths = new Set([
-  "/", "/workspace.html", "/admin/accounts", "/api/guest-links", "/api/admin/tour-prices",
+  "/workspace.html", "/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
 const workspaceAssets = new Set(["/workspace.css", "/workspace.js", "/workspace-xlsx.js"]);
 
@@ -19,7 +19,7 @@ export async function middleware(request) {
   const path = request.nextUrl.pathname;
   // These static files contain only the interface. The workspace and its data remain protected.
   if (workspaceAssets.has(path)) return NextResponse.next({ headers: { "X-Robots-Tag": "noindex" } });
-  if (["/admin", "/staff", "/admin/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
+  if (["/", "/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
     "/api/staff/shared-data", "/api/staff/module-workspace"].includes(path)) {
     return NextResponse.next({ headers });
   }
@@ -38,12 +38,8 @@ export async function middleware(request) {
     if (path === "/workspace.html" && request.headers.get("sec-fetch-dest") === "iframe") {
       return new NextResponse("Chưa xác thực được phiên quản trị.", { status: 401, headers });
     }
-    if (request.method === "GET" && ["/", "/workspace.html", "/admin/accounts"].includes(path)) {
-      const host = request.headers.get("host");
-      const origin = URL.parse(`${request.nextUrl.protocol}//${host}`);
-      const base = origin?.host === host && !origin.username && !origin.password
-        ? origin.origin : request.nextUrl.origin;
-      return NextResponse.redirect(new URL("/admin", base), { headers });
+    if (request.method === "GET" && ["/workspace.html", "/accounts"].includes(path)) {
+      return new NextResponse(null, { status: 307, headers: { ...headers, Location: "/login" } });
     }
     return new NextResponse("Authentication required.", { status: credentials ? 401 : 503, headers });
   }

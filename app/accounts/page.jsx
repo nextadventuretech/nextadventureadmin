@@ -1,5 +1,5 @@
 import AccountManager from "./account-manager";
-import "../../staff/staff.css";
+import "../staff/staff.css";
 
 export const metadata = { title: "Quản lý tài khoản | NEXA" };
 

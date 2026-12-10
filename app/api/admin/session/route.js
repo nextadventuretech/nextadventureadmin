@@ -11,7 +11,8 @@ function redirectTo(path) {
 }
 
 export async function POST(request) {
-  const origin = URL.parse(request.headers.get("origin") ?? "");
+  const source = request.headers.get("origin") ?? "";
+  const origin = URL.canParse(source) ? new URL(source) : null;
   const host = request.headers.get("host");
   if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== host
       || request.headers.get("sec-fetch-site") === "cross-site") {
@@ -53,12 +54,12 @@ export async function POST(request) {
     return response;
   }
   if (fields?.get("intent") === "logout") {
-    const response = redirectTo("/admin?signedOut=1");
+    const response = redirectTo("/login?signedOut=1");
     response.cookies.set(adminCookie, "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set(ownerWorkspaceCookie, "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set(workspaceModeCookie, "", { ...cookieOptions, maxAge: 0 });
     return response;
   }
 
-  return redirectTo("/admin");
+  return redirectTo("/login");
 }

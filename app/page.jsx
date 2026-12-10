@@ -1,9 +1,8 @@
-export default function Page() {
-  return (
-    <iframe
-      title="NEXA test workspace"
-      src="/workspace.html?v=nexa-sidebar-logout"
-      style={{ width: "100%", height: "100dvh", border: 0, display: "block" }}
-    />
-  );
+import ManageEntry from "./manage-entry";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Quản lý | NEXA" };
+
+export default function Page({ searchParams }) {
+  return <ManageEntry searchParams={searchParams} workspace />;
 }

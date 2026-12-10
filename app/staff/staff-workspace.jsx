@@ -5,6 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 const sessionStorageKey = "nexa-auth-session";
 
+function setEntryPath(path) {
+  if (window.location.pathname !== path || window.location.search) {
+    window.history.replaceState(null, "", path);
+  }
+}
+
 function ownerSession(intent, token, scope) {
   return fetch("/api/admin/session", {
     method: "POST",
@@ -59,6 +65,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
     if (generation !== sessionGeneration.current) return;
     if (!response.ok) {
       setWorkspaceMode(null);
+      setEntryPath("/login");
       setError(response.status === 403 ? "Tài khoản chưa được cấp quyền nhân viên." : "Không kiểm tra được quyền nhân viên. Hãy thử lại.");
       return;
     }
@@ -68,6 +75,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
     ownerActive.current = true;
     refreshedOwnerToken.current = session.access_token;
     setWorkspaceMode(role === "owner" ? "owner" : "staff");
+    setEntryPath("/");
     const frame = ownerFrame.current?.contentDocument;
     if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
       && !frame.getElementById("main")) void recoverOwnerFrame();
@@ -86,6 +94,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
         workspaceScope.current = null;
         refreshedOwnerToken.current = null;
         setWorkspaceMode(null);
+        setEntryPath("/login");
         void ownerSession("close-workspace").catch(() => {});
       }
     });
@@ -96,10 +105,10 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
           const { error: failure } = await client.auth.signOut({ scope: "local" });
           if (failure) {
             window.localStorage.removeItem(sessionStorageKey);
-            window.location.replace("/admin");
+            window.location.replace("/login");
             return;
           }
-          window.history.replaceState(null, "", "/admin");
+          setEntryPath("/login");
           return;
         }
         const { data } = await client.auth.getSession();
@@ -112,6 +121,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
           if (digest && Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") === initialSessionDigest) {
             ownerActive.current = true;
             refreshedOwnerToken.current = token;
+            setEntryPath("/");
             const frame = ownerFrame.current?.contentDocument;
             if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
               && !frame.getElementById("main")) void recoverOwnerFrame();
@@ -119,6 +129,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
         }
         else if (initialWorkspace) {
           setWorkspaceMode(null);
+          setEntryPath("/login");
           void ownerSession("close-workspace").catch(() => {});
         }
       } catch {
@@ -200,10 +211,14 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
         return;
       }
       const { data } = await client.auth.getSession();
-      if (!data.session) setWorkspaceMode(null);
+      if (!data.session) {
+        setWorkspaceMode(null);
+        setEntryPath("/login");
+      }
       else await openSession(data.session);
     } catch {
       setWorkspaceMode(null);
+      setEntryPath("/login");
       setError("Chưa khôi phục được phiên. Hãy tải lại trang để thử lại.");
     } finally {
       recoveringFrame.current = false;

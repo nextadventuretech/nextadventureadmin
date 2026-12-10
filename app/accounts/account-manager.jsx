@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { accountModules, moduleIds, modules } from "../../staff/roles";
+import { accountModules, moduleIds, modules } from "../staff/roles";
 
 function ModuleChoices({ selected }) {
   return (
@@ -143,7 +143,7 @@ export default function AccountManager({ getToken, close, embedded }) {
       {!embedded && <header className="staff-header">
         <div><span className="staff-brand">NEXA</span><h1>Quản lý tài khoản</h1></div>
         {close ? <button type="button" onClick={close}>Về quản trị đơn hàng</button>
-          : <a href="/admin">Về trang quản trị</a>}
+          : <a href="/">Về trang quản trị</a>}
       </header>}
       {error && <p className="staff-error" role="alert">{error}</p>}
       {notice && <p className="staff-notice" role="status">{notice}</p>}
@@ -160,7 +160,7 @@ export default function AccountManager({ getToken, close, embedded }) {
             <ModuleChoices selected={["customer_service"]} />
           </fieldset>
           <div className="staff-module-choices"><label><input type="checkbox" name="owner" />Chủ/Admin · toàn quyền</label></div>
-          <p>Mật khẩu tối thiểu 12 ký tự. Đăng nhập tại <a href="/admin">/admin</a>.</p>
+          <p>Mật khẩu tối thiểu 12 ký tự. Đăng nhập tại <a href="/login">/login</a>.</p>
           <button className="staff-primary">Tạo tài khoản</button>
         </fieldset>
       </form>
