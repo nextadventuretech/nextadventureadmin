@@ -532,8 +532,7 @@ function render() {
     if (db.routes.includes(priceRoute)) renderRouteDetail();
     else routeCatalog();
   }
-
-
+  if (page === "Điều hành") operationsPage();
 }
 let selectedOrderId = null;
 let orderSearch = "";
@@ -2982,10 +2981,23 @@ function operationsPage() {
     ...db.fields.map(({ key, label }) => [label, (guest) => guest.profile?.[key]]),
   ];
   const trips = new Map();
+  const routeGroups = new Map(db.routes.map((tour) => [tour, []]));
+  const getTrip = (tour, date) => {
+    const key = tour + " / " + date;
+    if (!trips.has(key)) {
+      const trip = { key, tour, date, guests: [] };
+      trips.set(key, trip);
+      if (!routeGroups.has(tour)) routeGroups.set(tour, []);
+      routeGroups.get(tour).push(trip);
+    }
+    return trips.get(key);
+  };
+  for (const tour of db.routes) {
+    const dates = Object.hasOwn(db.routeSchedules, tour) ? db.routeSchedules[tour] : [];
+    for (const date of dates) getTrip(tour, date);
+  }
   for (const order of db.orders) {
-    const key = order.tour + " / " + order.date;
-    if (!trips.has(key)) trips.set(key, { key, tour: order.tour, date: order.date, guests: [] });
-    const trip = trips.get(key);
+    const trip = getTrip(order.tour, order.date);
     for (const guest of order.guests) {
       if (guest.status === "Xác nhận") trip.guests.push({ ...guest, order });
     }
@@ -2993,51 +3005,75 @@ function operationsPage() {
   for (const guest of sharedRoster) {
     if (guest.status !== "Xác nhận") continue;
     const { tour, date } = guest.order;
-    const key = tour + " / " + date;
-    if (!trips.has(key)) trips.set(key, { key, tour, date, guests: [] });
-    trips.get(key).guests.push(guest);
+    getTrip(tour, date).guests.push(guest);
   }
-  const tripList = [...trips.values()];
-  $("main").insertAdjacentHTML("beforeend", tripList.map((trip, index) => {
-    const guide = db.guideAssignments[trip.key] || {};
-    return `<details class="panel order-panel" data-operations-trip="${index}">
-      <summary><strong>${esc(trip.tour)}</strong> <time datetime="${esc(trip.date)}">${esc(trip.date)}</time> · ${trip.guests.length} khách</summary>
-      <div class="order-details">
-        <form data-guide-form>
-          <h3>Phân công guide</h3>
-          <div class="grid">
-            <label>Guide chính<input name="lead" maxlength="120" value="${esc(guide.lead)}"></label>
-            <label>Guide hỗ trợ<input name="assistant" maxlength="120" value="${esc(guide.assistant)}"></label>
-            <label>SĐT liên hệ<input name="phone" type="tel" maxlength="30" value="${esc(guide.phone)}"></label>
-          </div>
-          <label>Ghi chú phân công<textarea name="notes" maxlength="500">${esc(guide.notes)}</textarea></label>
-          <label>Hậu cần<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
-          <p><button type="submit">Lưu phân công</button> <span data-guide-status role="status"></span></p>
-        </form>
-        <h3>Khách đã xác nhận</h3>
-        ${trip.guests.length ? `<p><button type="button" class="alt" data-export-manifest>Tải Excel</button> <span data-export-status role="status"></span></p>
-          <div class="scroll"><table>
+  const sortedRoutes = [...routeGroups].map(([tour, dates]) => [tour, dates.sort((a, b) => a.date.localeCompare(b.date))]);
+  $("main").insertAdjacentHTML("beforeend", sortedRoutes.map(([tour, dates]) => `
+    <details class="panel order-panel operations-route" data-operations-route>
+      <summary><strong>${esc(tour)}</strong> <span class="muted">· ${dates.length} ngày chạy</span></summary>
+      ${dates.length ? `<div class="operations-dates">${dates.map((trip) => `
+        <button type="button" class="operations-date" data-operations-trip="${esc(trip.key)}" aria-haspopup="dialog">
+          <time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time>
+          <span>${trip.guests.length} khách</span>
+        </button>`).join("")}</div>` : '<p class="muted operations-empty">Cung này chưa có lịch khởi hành.</p>'}
+    </details>`).join("") || '<p class="panel">Chưa có cung đường.</p>');
+
+  for (const button of $("main").querySelectorAll("[data-operations-trip]")) {
+    button.onclick = () => openOperationsTrip(trips.get(button.dataset.operationsTrip), manifestFields);
+  }
+}
+
+function openOperationsTrip(trip, manifestFields) {
+  const guide = db.guideAssignments[trip.key] || {};
+  const dialog = $("dlg");
+  dialog.innerHTML = `<div class="operations-trip-modal">
+    <header class="operations-trip-header">
+      <div><h2 id="operations-trip-title">${esc(trip.tour)}</h2>
+        <p><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time> · ${trip.guests.length} khách xác nhận</p></div>
+      <button type="button" class="alt" data-close-operations>Đóng</button>
+    </header>
+    <div class="operations-trip-body">
+      <section aria-labelledby="operations-manifest-title">
+        <div class="operations-section-heading">
+          <h3 id="operations-manifest-title">Danh sách khách</h3>
+          ${trip.guests.length ? '<button type="button" class="alt" data-export-manifest>Tải Excel</button>' : ""}
+        </div>
+        <span data-export-status role="status"></span>
+        ${trip.guests.length ? `<div class="scroll operations-manifest-scroll" tabindex="0" role="region" aria-label="Bảng thông tin khách">
+          <table>
             <thead><tr>${manifestFields.map(([label]) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
             <tbody>${trip.guests.map((guest) => `<tr>${manifestFields.map(([, getValue]) => `<td>${esc(getValue(guest) || "—")}</td>`).join("")}</tr>`).join("")}</tbody>
-          </table></div>` : '<p class="muted">Chưa có khách xác nhận.</p>'}
-      </div>
-    </details>`;
-  }).join("") || '<p class="panel">Chưa có chuyến.</p>');
-
-  for (const section of $("main").querySelectorAll("[data-operations-trip]")) {
-    const trip = tripList[Number(section.dataset.operationsTrip)];
-    const form = section.querySelector("[data-guide-form]");
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const { logistics, ...assignment } = Object.fromEntries(new FormData(form));
-      db.guideAssignments[trip.key] = assignment;
-      db.assignments[trip.key] = logistics;
-      save();
-      section.querySelector("[data-guide-status]").textContent = "Đã lưu phân công.";
-    });
-    const exportButton = section.querySelector("[data-export-manifest]");
-    exportButton?.addEventListener("click", () => exportManifest(trip, manifestFields, exportButton, section.querySelector("[data-export-status]")));
-  }
+          </table>
+        </div>` : '<p class="muted">Chưa có khách xác nhận.</p>'}
+      </section>
+      <form data-guide-form>
+        <h3>Phân công guide và hậu cần</h3>
+        <div class="grid">
+          <label>Guide chính<input name="lead" maxlength="120" value="${esc(guide.lead)}"></label>
+          <label>Guide hỗ trợ<input name="assistant" maxlength="120" value="${esc(guide.assistant)}"></label>
+          <label>SĐT liên hệ<input name="phone" type="tel" maxlength="30" value="${esc(guide.phone)}"></label>
+        </div>
+        <label>Ghi chú phân công<textarea name="notes" maxlength="500">${esc(guide.notes)}</textarea></label>
+        <label>Hậu cần<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
+        <p><button type="submit">Lưu phân công</button> <span data-guide-status role="status"></span></p>
+      </form>
+    </div>
+  </div>`;
+  dialog.querySelector("[data-close-operations]").onclick = () => dialog.close();
+  dialog.querySelector("[data-guide-form]").onsubmit = (event) => {
+    event.preventDefault();
+    const { logistics, ...assignment } = Object.fromEntries(new FormData(event.currentTarget));
+    db.guideAssignments[trip.key] = assignment;
+    db.assignments[trip.key] = logistics;
+    save();
+    dialog.querySelector("[data-guide-status]").textContent = "Đã lưu phân công.";
+  };
+  const exportButton = dialog.querySelector("[data-export-manifest]");
+  if (exportButton) exportButton.onclick = () => exportManifest(trip, manifestFields, exportButton, dialog.querySelector("[data-export-status]"));
+  dialog.setAttribute("aria-labelledby", "operations-trip-title");
+  dialog.addEventListener("close", () => dialog.removeAttribute("aria-labelledby"), { once: true });
+  dialog.showModal();
+  dialog.scrollTop = 0;
 }
 
 async function exportManifest(trip, manifestFields, button, status) {

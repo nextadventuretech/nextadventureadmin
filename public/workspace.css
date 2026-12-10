@@ -1131,3 +1131,47 @@ dialog:has(.participation-confirmation) {
 
 .reserve-status { color: #981b25; margin: 10px 0 0; }
 .reserve-status:empty { margin: 0; }
+.operations-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+.operations-date {
+  display: grid;
+  gap: 3px;
+  min-height: 59px;
+  padding: 9px 12px;
+  text-align: left;
+  color: #183047;
+  background: #f6f9fd;
+  border: 1px solid #dce4ee;
+}
+.operations-date:hover { background: #e8f1fb; }
+.operations-date time { font-weight: 700; }
+.operations-date span { color: #52667b; font-size: .85rem; }
+.operations-empty { margin: 0; padding: 0 14px 14px; }
+dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 90dvh; }
+.operations-trip-header,
+.operations-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.operations-trip-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 22px;
+  background: #fff;
+  border-bottom: 1px solid #dce4ee;
+}
+.operations-trip-header h2,
+.operations-trip-header p { margin: 0; }
+.operations-trip-header p { margin-top: 4px; color: #52667b; }
+.operations-trip-body { padding: 15px 22px 20px; }
+.operations-trip-body form { margin-top: 22px; border-top: 1px solid #dce4ee; }
+.operations-section-heading h3 { margin-block: 10px; }
+.operations-manifest-scroll { max-height: 45dvh; }
+.operations-manifest-scroll th { position: sticky; top: 0; background: #edf3fa; }
+.operations-manifest-scroll :is(td, th) { min-width: 110px; }
+@media (max-width: 600px) {
+  .operations-trip-header, .operations-trip-body { padding-inline: 14px; }
+  .operations-trip-modal button { min-height: 44px; }
+}
