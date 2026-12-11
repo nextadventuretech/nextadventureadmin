@@ -212,3 +212,39 @@
   object-position: center;
 }
 .tracking-paper-customer span { font-weight: 600; }
+
+@media (max-width: 840px) {
+  html:has(.tracking), body:has(.tracking) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .tracking {
+    height: 100svh;
+    max-width: 100%;
+  }
+
+  .tracking-panel-body, .tracking-paper-scroll {
+    min-width: 0;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .tracking-panel-body:has(.tracking-profile), .tracking-paper-scroll {
+    touch-action: pan-y;
+  }
+
+  .tracking-form, .tracking-document-item > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tracking-document-dialog {
+    max-height: calc(100svh - 1.5rem);
+    overflow: hidden;
+  }
+
+  .tracking-paper-signatures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
