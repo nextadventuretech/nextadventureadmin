@@ -142,3 +142,34 @@
   .tracking-panel h2 { margin-bottom: 12px; }
   .tracking-route { min-height: 80px; }
 }
+
+.tracking-profile[hidden] { display: none; }
+.tracking-document-item { display: grid; gap: .45rem; margin: .75rem 0; justify-items: start; }
+.tracking-document-item .tracking-secondary { text-align: left; }
+.tracking-signature-label { margin: 1rem 0 .4rem; font-weight: 600; }
+.tracking-signature {
+  display: block;
+  width: min(100%, 35rem);
+  height: auto;
+  margin-bottom: .6rem;
+  background: white;
+  border: 1px solid #8d9d93;
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.tracking-saved-signature { display: block; width: min(100%, 21rem); height: auto; }
+.tracking-document-dialog {
+  width: min(calc(100% - 1.5rem), 48rem);
+  max-height: calc(100dvh - 1.5rem);
+  padding: clamp(.8rem, 3vw, 1.6rem);
+  color: #172618;
+  background: #fffefa;
+  border: 1px solid #aeb7ad;
+  border-radius: 12px;
+}
+.tracking-document-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.tracking-document-dialog::backdrop { background: #14251db3; }
+.tracking-document-dialog header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.tracking-document-dialog h3 { margin: 0; font-size: 1.1rem; }
+.tracking-document-dialog pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.55; }

@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { customerPhone } from "../../customer-directory";
 import { reply } from "../../guest-links-db";
 
+import travelDocuments from "../../../public/travel-documents";
+
 export const runtime = "nodejs";
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const limits = {
@@ -20,22 +22,24 @@ function tokenKey(secret) {
   return createHash("sha256").update("nexa-tracking-v1:").update(secret).digest();
 }
 
-function issueToken(secret, order, departure) {
+function seal(secret, purpose, value) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", tokenKey(secret), iv);
-  const payload = JSON.stringify({ order, departure, expires: Date.now() + 30 * 60 * 1000 });
+  cipher.setAAD(Buffer.from(purpose));
+  const payload = JSON.stringify(value);
   const body = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
-function readToken(secret, token) {
-  if (typeof token !== "string" || !/^[\w-]{100,300}$/.test(token)) return null;
+function unseal(secret, purpose, token, maxLength) {
+  if (typeof token !== "string" || token.length > maxLength || !/^[\w-]{100,}$/.test(token)) return null;
   try {
     const body = Buffer.from(token, "base64url");
     const cipher = createDecipheriv("aes-256-gcm", tokenKey(secret), body.subarray(0, 12));
+    cipher.setAAD(Buffer.from(purpose));
     cipher.setAuthTag(body.subarray(12, 28));
     const value = JSON.parse(Buffer.concat([cipher.update(body.subarray(28)), cipher.final()]).toString());
-    return value.expires > Date.now() && uuid.test(value.order) && uuid.test(value.departure) ? value : null;
+    return value.expires > Date.now() ? value : null;
   } catch {
     return null;
   }
@@ -47,20 +51,13 @@ function validDate(date) {
   return Number.isFinite(timestamp.valueOf()) && timestamp.toISOString().slice(0, 10) === date;
 }
 
-function readProfile(input, representative, editing = false) {
+function readProfile(input, editing = false) {
   if (input?.accepted !== true || !input.profile || typeof input.profile !== "object") return null;
   const profile = {};
   for (const [key, limit] of Object.entries(limits)) {
     const value = input.profile[key] ?? "";
     if (typeof value !== "string" || value.length > limit) return null;
     profile[key] = value.trim();
-  }
-  if (representative) {
-    if (profile.dob && !validDate(profile.dob)) return null;
-    if (profile.emergencyPhone && !customerPhone(profile.emergencyPhone)) return null;
-    delete profile.name;
-    delete profile.phone;
-    return profile;
   }
   profile.phone = customerPhone(profile.phone);
   const emergencyPhone = customerPhone(profile.emergencyPhone);
@@ -90,38 +87,108 @@ async function lookup(client, key, input) {
     if (!phone || !normalize(fullName).includes(name)) return [];
     const singleGuest = (order.legacy_code ? order.guest_count : order.bookings?.[0]?.count) === 1;
     return [{ name: fullName, phone: "*******" + phone.slice(-3), singleGuest,
-      token: issueToken(key, order.id, departure.id) }];
+      token: seal(key, "lookup", { order: order.id, departure: departure.id, expires: Date.now() + 30 * 60 * 1000 }) }];
   }).slice(0, 5);
   return reply({ matches });
 }
 
-async function editSlot(client, ticket, input) {
-  const { slot } = input;
+function slotParameters(ticket, input) {
   const phone = typeof input.phone === "string" && input.phone.length <= 24 ? customerPhone(input.phone) : "";
-  if (!Number.isInteger(slot) || slot < 1 || !phone) {
-    return reply({ error: "Chọn một khách và nhập đúng số điện thoại đã lưu." }, 400);
+  if (!Number.isInteger(input.slot) || input.slot < 1 || !phone) return null;
+  return { p_order: ticket.order, p_departure: ticket.departure, p_slot: input.slot, p_phone: phone };
+}
+
+function trackingError(result, error) {
+  if (error?.code === "22023") return reply({ error: "Bổ sung ngày sinh để hoàn tất hồ sơ." }, 400);
+  if (error?.code === "PGRST202") return reply({ error: "Tính năng ký văn bản chưa được bật trên môi trường này." }, 503);
+  if (result?.error === "changed" || error?.code === "40001") {
+    return reply({ error: "Thông tin chuyến hoặc suất khách vừa thay đổi. Vui lòng xem lại văn bản." }, 409);
   }
-  const parameters = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot, p_phone: phone };
-  if (input.action === "save-edit") {
-    const profile = readProfile({ ...input, profile: input.profile && { ...input.profile, phone } }, false, true);
-    if (!profile || !uuid.test(input.submission ?? "") || !/^[a-f0-9]{32}$/.test(input.version ?? "")) {
-      return reply({ error: "Kiểm tra lại thông tin bắt buộc trước khi lưu." }, 400);
+  if (error || !result) return reply({ error: "Chưa xử lý được hồ sơ. Hãy thử lại." }, 503);
+  if (result.error === "limited") return reply({ error: "Đã thử quá nhiều lần. Vui lòng thử lại sau 15 phút." }, 429);
+  if (result.error === "mismatch") return reply({ error: "Số điện thoại không khớp với hồ sơ đã chọn." }, 403);
+  if (result.error === "locked" || result.error === "signed") {
+    return reply({ error: "Hồ sơ đã được xác nhận và chỉ có thể xem lại." }, 409);
+  }
+  if (result.error) return reply({ error: "Thông tin hồ sơ không hợp lệ." }, 400);
+  return null;
+}
+
+function signatureImage(strokes) {
+  if (!Array.isArray(strokes) || strokes.length < 1 || strokes.length > 64) return null;
+  let count = 0;
+  let hasInk = false;
+  const paths = [];
+  for (const stroke of strokes) {
+    if (!Array.isArray(stroke) || stroke.length < 1 || (count += stroke.length) > 4096) return null;
+    for (const point of stroke) {
+      if (!Array.isArray(point) || point.length !== 2 ||
+        !point.every((n, axis) => Number.isInteger(n) && n >= 0 && n <= (axis ? 350 : 1000))) return null;
     }
-    Object.assign(parameters, { p_version: input.version, p_profile: profile, p_submission: input.submission });
+    hasInk ||= stroke.some(([x, y]) => x !== stroke[0][0] || y !== stroke[0][1]);
+    paths.push("M" + stroke.map(([x, y]) => x + " " + y).join("L"));
   }
-  const { data, error } = await client.rpc("nexa_edit_tracking_slot", parameters);
-  if (error || !data) return reply({ error: "Chưa xử lý được hồ sơ. Hãy thử lại." }, 503);
-  if (data.error === "limited") return reply({ error: "Đã thử quá nhiều lần. Vui lòng thử lại sau 15 phút." }, 429);
-  if (data.error === "mismatch") return reply({ error: "Số điện thoại không khớp với hồ sơ đã chọn." }, 403);
-  if (data.error === "locked") return reply({ error: "Hồ sơ đã được xác nhận và chỉ có thể xem lại." }, 409);
-  if (data.error === "signed") return reply({ error: "Hồ sơ đã ký văn bản. Liên hệ Nexa để cập nhật." }, 409);
-  if (data.error === "changed") return reply({ error: "Hồ sơ vừa thay đổi. Hãy quay lại và xác minh số điện thoại lần nữa." }, 409);
-  if (data.error) return reply({ error: "Thông tin hồ sơ không hợp lệ." }, 400);
-  if (data.profile) {
-    const profile = Object.fromEntries(Object.keys(limits).map((key) => [key, data.profile[key] ?? ""]));
-    return reply({ profile, version: data.version, readOnly: data.readOnly !== false });
+  if (!hasInk) return null;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="350" viewBox="0 0 1000 350"><path fill="none" stroke="#172618" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="' + paths.join(" ") + '"/></svg>';
+  return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+}
+
+const documentDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh" });
+
+function buildDocuments(context, profile, date, verified) {
+  return travelDocuments.build({ id: context.order, tour: context.tour, date: context.date.split("-").reverse().join("/") },
+    { id: context.booking, profile, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
+    context.templates, date, { showPayment: verified });
+}
+
+function documentDigest(documents) {
+  return createHash("sha256").update(JSON.stringify(documents)).digest("hex");
+}
+
+async function documentsAction(client, key, ticket, input) {
+  const existing = input.slot != null;
+  const slot = existing ? slotParameters(ticket, input) : null;
+  const profile = readProfile(slot ? { ...input, profile: input.profile && { ...input.profile, phone: slot.p_phone } } : input, existing);
+  if (!profile || !uuid.test(input.submission ?? "") || (existing && (!slot || !/^[a-f0-9]{32}$/.test(input.version ?? "")))) {
+    return reply({ error: "Kiểm tra lại thông tin và số điện thoại trước khi ký." }, 400);
   }
-  return reply({ slot: data.slot });
+  if (!existing && !profile.dob) return reply({ error: "Bổ sung ngày sinh để hoàn tất hồ sơ." }, 400);
+  const order = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot?.p_slot ?? null };
+  const binding = createHash("sha256").update(JSON.stringify([ticket.order, ticket.departure, order.p_slot,
+    input.version ?? null, input.submission, profile])).digest("hex");
+
+  if (input.action === "preview-documents") {
+    if (slot) {
+      const { data, error } = await client.rpc("nexa_edit_tracking_slot", slot);
+      const failure = trackingError(data, error);
+      if (failure) return failure;
+      if (data.readOnly !== false) return trackingError({ error: "locked" });
+      if (data.version !== input.version) return trackingError({ error: "changed" });
+    }
+    const { data: context, error } = await client.rpc("nexa_tracking_document_context", order);
+    if (error) return trackingError(null, error);
+    if (!context) return reply({ error: "Đơn này không còn suất trống để ký." }, 409);
+    const date = documentDate.format(new Date());
+    const documents = buildDocuments(context, profile, date, existing);
+    const digest = documentDigest(documents);
+    return reply({ documents, proof: seal(key, "documents", { binding, context, date, digest, expires: ticket.expires }) });
+  }
+
+  const preview = unseal(key, "documents", input.proof, 64_000);
+  if (!preview || preview.binding !== binding) return reply({ error: "Hãy xem lại hai văn bản trước khi ký." }, 409);
+  const signature = signatureImage(input.signature);
+  if (input.contract !== true || input.waiver !== true || !signature) {
+    return reply({ error: "Đồng ý với cả hai văn bản và ký tên trước khi xác nhận." }, 400);
+  }
+  const documents = buildDocuments(preview.context, profile, preview.date, existing);
+  if (documentDigest(documents) !== preview.digest) return trackingError({ error: "changed" });
+  const { data, error } = await client.rpc("nexa_tracking_sign_documents", {
+    ...order, p_phone: slot?.p_phone ?? null, p_version: existing ? input.version : null,
+    p_submission: input.submission, p_profile: profile, p_context: preview.context,
+    p_documents: { ...documents, signature,
+      consent: { contract: true, waiver: true, privacy: true }, photo: false, source: "tracking" },
+  });
+  return trackingError(data, error) || reply({ slot: data.slot });
 }
 
 export async function POST(request) {
@@ -136,11 +203,11 @@ export async function POST(request) {
   if (!url || !key) return reply({ error: "Chưa kết nối Supabase." }, 503);
   const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   if (input?.action === "lookup") return lookup(client, key, input);
-  if (!["slots", "verify-slot", "save-edit", "submit"].includes(input?.action)) {
+  if (!["slots", "verify-slot", "preview-documents", "sign-documents"].includes(input?.action)) {
     return reply({ error: "Yêu cầu không hợp lệ." }, 400);
   }
-  const ticket = readToken(key, input.token);
-  if (!ticket) return reply({ error: "Phiên tra cứu đã hết hạn. Vui lòng chọn lại người đại diện." }, 400);
+  const ticket = unseal(key, "lookup", input.token, 300);
+  if (!ticket || !uuid.test(ticket.order) || !uuid.test(ticket.departure)) return reply({ error: "Phiên tra cứu đã hết hạn. Vui lòng chọn lại người đại diện." }, 400);
   if (input.action === "slots") {
     const { data, error } = await client.rpc("nexa_list_tracking_slots", { p_order: ticket.order, p_departure: ticket.departure });
     if (error?.code === "PGRST202") {
@@ -148,21 +215,12 @@ export async function POST(request) {
     }
     return error ? reply({ error: "Chưa tải được danh sách khách. Hãy thử lại." }, 503) : reply({ slots: data });
   }
-  if (input.action !== "submit") return editSlot(client, ticket, input);
-  if (typeof input.submission !== "string" || !uuid.test(input.submission)) return reply({ error: "Yêu cầu không hợp lệ." }, 400);
-  const representative = input.representative === true;
-  const profile = readProfile(input, representative);
-  if (!profile) return reply({ error: "Kiểm tra lại thông tin bắt buộc và số điện thoại." }, 400);
-  const rpc = representative ? "nexa_submit_tracking_representative" : "nexa_submit_tracking_guest";
-  const { data: slot, error } = await client.rpc(rpc, {
-    p_order: ticket.order, p_departure: ticket.departure, p_submission: input.submission, p_profile: profile,
-  });
-  if (error?.code === "22023" && representative) return reply({ error: "Bổ sung ngày sinh, tên và số điện thoại liên hệ khẩn cấp còn thiếu." }, 400);
-  if (error?.code === "22023") return reply({ error: "Bổ sung ngày sinh để hoàn tất hồ sơ." }, 400);
-  if (error?.code === "PGRST202") return reply({ error: "Môi trường này chưa chạy migration lưu form Tracking." }, 503);
-  if (error) return reply({ error: "Chưa lưu được thông tin chuyến đi. Hãy thử lại." }, 503);
-  if (!slot) return reply({ error: representative
-    ? "Không thể gửi hồ sơ người đại diện. Nếu đã xác nhận, hãy quay lại danh sách khách để xem."
-    : "Đơn này không còn suất trống để điền thông tin." }, 409);
-  return reply({ slot });
+  if (input.action !== "verify-slot") return documentsAction(client, key, ticket, input);
+  const parameters = slotParameters(ticket, input);
+  if (!parameters) return reply({ error: "Chọn một khách và nhập đúng số điện thoại đã lưu." }, 400);
+  const { data, error } = await client.rpc("nexa_tracking_view_slot", parameters);
+  const failure = trackingError(data, error);
+  if (failure) return failure;
+  const profile = Object.fromEntries(Object.keys(limits).map((field) => [field, data.profile[field] ?? ""]));
+  return reply({ profile, version: data.version, readOnly: data.readOnly !== false, documents: data.documents });
 }
