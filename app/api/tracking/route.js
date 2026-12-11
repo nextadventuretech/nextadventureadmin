@@ -52,7 +52,7 @@ function validDate(date) {
 }
 
 function readProfile(input, editing = false) {
-  if (input?.accepted !== true || !input.profile || typeof input.profile !== "object") return null;
+  if (!input.profile || typeof input.profile !== "object") return null;
   const profile = {};
   for (const [key, limit] of Object.entries(limits)) {
     const value = input.profile[key] ?? "";
@@ -166,7 +166,7 @@ async function documentsAction(client, key, ticket, input) {
       if (data.version !== input.version) return trackingError({ error: "changed" });
       if (data.documents) return trackingError({ error: "signed" });
       if (documentsOnly) {
-        const saved = readProfile({ accepted: true, profile: data.profile }, true);
+        const saved = readProfile({ profile: data.profile }, true);
         if (!data.readOnly || JSON.stringify(saved) !== JSON.stringify(profile)) {
           return trackingError({ error: "changed" });
         }
@@ -197,7 +197,7 @@ async function documentsAction(client, key, ticket, input) {
     p_submission: input.submission, p_context: preview.context,
     ...(!documentsOnly && { p_profile: profile }),
     p_documents: { ...documents, signature,
-      consent: { contract: true, waiver: true, privacy: true }, photo: false, source: "tracking" },
+      consent: { contract: true, waiver: true }, photo: false, source: "tracking" },
   });
   return trackingError(data, error) || reply({ slot: data.slot });
 }

@@ -169,14 +169,12 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     if (sending || !leader || !profileForm.current?.reportValidity()) return null;
     const fields = new FormData(profileForm.current);
     const documentsOnly = edit?.readOnly === true;
-    const accepted = fields.get("accepted") === "on";
-    fields.delete("accepted");
     submission.current ??= crypto.randomUUID();
     setSending(true);
     setSubmitError("");
     try {
       const request = {
-        submission: submission.current, profile: documentsOnly ? edit.profile : Object.fromEntries(fields), accepted, documentsOnly,
+        submission: submission.current, profile: documentsOnly ? edit.profile : Object.fromEntries(fields), documentsOnly,
         ...(edit && { slot: chosenSlot, phone: editPhone, version: edit.version }),
       };
       const result = await trackingRequest("preview-documents", request);
@@ -360,12 +358,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
               <fieldset disabled={sending || edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>
             </div>
-            {!edit?.documents && <label className="tracking-check"><input type="checkbox" name="accepted" required disabled={sending} onChange={invalidateReview} /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
             <DocumentReview key={reviewRevision} documents={edit?.documents} guestName={edit?.profile.name}
-              sending={sending} error={submitError} onPreview={previewProfile} onSign={signDocuments} />
-            <div className="tracking-actions">
-              <button type="button" className="tracking-secondary" disabled={sending} onClick={() => chooseProfile()}>Quay lại</button>
-            </div>
+              sending={sending} error={submitError} onPreview={previewProfile} onSign={signDocuments}
+              onBack={() => chooseProfile()} />
           </form>}
 
           {step === 2 && <div className="tracking-complete">

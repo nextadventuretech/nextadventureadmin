@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 const titles = { contract: "Hợp đồng dịch vụ du lịch", waiver: "Biên bản cam kết và xác nhận" };
 
-function DocumentPaper({ title, source, signature, guestName }) {
+function DocumentPaper({ title, source, signature, draftPath, guestName }) {
   const name = source.match(/^Họ và tên · (.+)$/m)?.[1] ?? guestName;
   const blocks = source.trim().split(/\n\s*\n/);
   const sections = [];
@@ -29,19 +29,23 @@ function DocumentPaper({ title, source, signature, guestName }) {
       <div><strong>{parties[0]}</strong></div>
       <div className="tracking-paper-customer">
         <strong>{parties[1]}</strong>
-        {signature && <img src={signature} alt="Chữ ký khách hàng đã lưu" />}
+        {signature ? <img src={signature} alt="Chữ ký khách hàng đã lưu" /> : draftPath &&
+          <svg viewBox="0 0 1000 350" role="img" aria-label="Chữ ký vừa vẽ">
+            <path d={draftPath} fill="none" stroke="#172618" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>}
         {name && <span>{name}</span>}
       </div>
     </footer>
   </article>;
 }
 
-export default function DocumentReview({ documents, guestName, sending, error, onPreview, onSign }) {
+export default function DocumentReview({ documents, guestName, sending, error, onPreview, onSign, onBack }) {
   const readOnly = Boolean(documents);
   const [active, setActive] = useState(null);
   const [opened, setOpened] = useState({});
   const [accepted, setAccepted] = useState({});
   const [hasInk, setHasInk] = useState(false);
+  const [draftPath, setDraftPath] = useState("");
   const dialog = useRef(null);
   const canvas = useRef(null);
   const signature = useRef([]);
@@ -94,7 +98,10 @@ export default function DocumentReview({ documents, guestName, sending, error, o
   }
 
   function stop(event) {
-    if (pointer.current === event.pointerId) pointer.current = null;
+    if (pointer.current !== event.pointerId) return;
+    pointer.current = null;
+    setDraftPath(signature.current.filter((stroke) => stroke.length > 1)
+      .map((stroke) => "M" + stroke.map((point) => point.join(" ")).join("L")).join(" "));
   }
 
   function clear() {
@@ -103,6 +110,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
     pointer.current = null;
     count.current = 0;
     setHasInk(false);
+    setDraftPath("");
   }
 
   return <section className="tracking-form tracking-document-review" aria-label="Điều khoản và chữ ký">
@@ -135,16 +143,17 @@ export default function DocumentReview({ documents, guestName, sending, error, o
         <button type="button" className="tracking-secondary" onClick={() => dialog.current.close()} autoFocus>Đóng</button>
       </header>
       <div className="tracking-paper-scroll" tabIndex={0}>
-        {active && <DocumentPaper {...active} signature={documents?.signature} guestName={guestName} />}
+        {active && <DocumentPaper {...active} signature={documents?.signature} draftPath={draftPath} guestName={guestName} />}
       </div>
     </dialog>
     {sending && !hasInk && <p className="tracking-helper" role="status">Đang chuẩn bị văn bản…</p>}
     {error && <p className="tracking-helper" role="alert">{error}</p>}
-    {!readOnly && <div className="tracking-actions">
-      <button className="tracking-primary" type="button" disabled={sending || !accepted.contract || !accepted.waiver || !hasInk}
+    <div className="tracking-actions">
+      <button className="tracking-secondary" type="button" disabled={sending} onClick={onBack}>Quay lại</button>
+      {!readOnly && <button className="tracking-primary" type="button" disabled={sending || !accepted.contract || !accepted.waiver || !hasInk}
         onClick={() => onSign({ contract: true, waiver: true, signature: signature.current })}>
         {sending ? "Đang lưu…" : "Xác nhận và ký"}
-      </button>
-    </div>}
+      </button>}
+    </div>
   </section>;
 }

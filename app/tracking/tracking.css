@@ -145,7 +145,7 @@
 
 .tracking-document-item { display: flex; align-items: baseline; gap: .55rem; margin: .65rem 0; }
 .tracking-document-item input { flex: 0 0 auto; }
-.tracking-document-link { color: #815500; font-weight: 650; text-decoration: underline var(--amber) 2px; text-underline-offset: .18em; }
+.tracking-document-link { color: #815500; font-weight: 650; text-decoration: none; }
 .tracking-document-link:hover { color: #5f3e00; }
 .tracking-signature-label { margin: 1rem 0 .4rem; font-weight: 600; }
 .tracking-signature {
@@ -204,5 +204,5 @@
   text-align: center;
 }
 .tracking-paper-customer { grid-column: 2; display: grid; justify-items: center; gap: .45rem; }
-.tracking-paper-customer img { width: min(100%, 12rem); height: auto; }
+.tracking-paper-customer :is(img, svg) { width: min(100%, 12rem); height: auto; }
 .tracking-paper-customer span { font-weight: 600; }
