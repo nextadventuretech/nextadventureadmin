@@ -724,11 +724,13 @@ function openOrderDateFilter(button) {
 }
 
 function orderListStatus(cancelled, hasReserve, activeCount, total, due) {
-  const order = cancelled ? "Đã hủy" : hasReserve ? (activeCount ? "Có khách bảo lưu" : "Bảo lưu") : "Xác nhận";
+  const [order, orderTone] = cancelled ? ["Đã hủy", "cancelled"]
+    : hasReserve ? (activeCount ? ["Có khách bảo lưu", "partly-reserved"] : ["Bảo lưu", "reserved"])
+      : ["Xác nhận", "confirmed"];
   const [payment, tone] = cancelled || !activeCount ? ["—", ""]
     : !total ? ["Không phải thu", "neutral"] : due <= 0 ? ["Đã thanh toán đủ", "paid"]
       : due >= total ? ["Chưa thanh toán", "unpaid"] : ["Thanh toán một phần", "partial"];
-  return { order, payment, tone };
+  return { order, orderTone, payment, tone };
 }
 
 const orderCreatedFormatter = new Intl.DateTimeFormat("vi-VN", {
@@ -788,7 +790,7 @@ function orderListRows() {
       <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
       <td>${esc(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
-      <td>${esc(order.status.order)}</td><td>${order.status.tone
+      <td><span class="order-status-pill order-status-pill-${order.status.orderTone}">${esc(order.status.order)}</span></td><td>${order.status.tone
         ? `<span class="payment-pill payment-pill-${order.status.tone}">${esc(order.status.payment)}</span>`
         : esc(order.status.payment)}</td>
       <td class="order-created-at">${esc(orderCreatedLabel(order.createdAt))}</td>

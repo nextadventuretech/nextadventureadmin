@@ -621,7 +621,8 @@ dialog:has(.participation-confirmation) {
   gap: 8px;
   margin-bottom: 0;
 }
-.payment-pill {
+.payment-pill,
+.order-status-pill {
   display: inline-block;
   padding: 4px 9px;
   border-radius: 999px;
@@ -630,10 +631,11 @@ dialog:has(.participation-confirmation) {
   line-height: 1.35;
   white-space: nowrap;
 }
-.payment-pill-paid { color: #14532d; background: #dcfce7; }
-.payment-pill-partial { color: #713f12; background: #fef3c7; }
-.payment-pill-unpaid { color: #991b1b; background: #fee2e2; }
+.payment-pill-paid, .order-status-pill-confirmed { color: #14532d; background: #dcfce7; }
+.payment-pill-partial, .order-status-pill-partly-reserved { color: #713f12; background: #fef3c7; }
+.payment-pill-unpaid, .order-status-pill-cancelled { color: #991b1b; background: #fee2e2; }
 .payment-pill-neutral { color: #334155; background: #e2e8f0; }
+.order-status-pill-reserved { color: #1e3a8a; background: #dbeafe; }
 .order-list table {
   min-width: 1040px;
   margin: 0;
