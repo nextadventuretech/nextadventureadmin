@@ -135,6 +135,7 @@ let staffOrders = [];
 let sharedRoster = [];
 let sharedCustomerDirectory = [];
 let customerDirectoryState = "idle";
+let customerOrdersState = "loading";
 let operationsReady = false;
 let operationsFailed = false;
 let operationsRefresh = null;
@@ -394,7 +395,7 @@ function go(p, orderId = null, historyMode = "push", initial = false) {
   if (!allowed().includes(p)) return;
   if (p === "Danh sách Cung") priceRoute = "";
   selectedOrderId = p === "Đơn hàng" ? orderId : null;
-  expandedCustomerId = null;
+  if (!initial || page !== "Khách hàng" || p !== page) expandedCustomerId = null;
   if (p === "Điều hành") {
     operationsReady = false;
     operationsFailed = false;
@@ -454,10 +455,15 @@ async function refreshSharedRoster(view, { refreshDirectory = true } = {}) {
         online: true, order: { id: order.id, tour: order.nexa_departures.tour, date: order.nexa_departures.departure_date },
       };
     });
+    if (view === "Khách hàng") customerOrdersState = "ready";
     if (page === view && view === "Khách hàng") customers();
     else if (page === view && !$("main").contains(document.activeElement) && !$("dlg").open) render();
     return true;
   } catch {
+    if (view === "Khách hàng") {
+      customerOrdersState = "error";
+      if (page === view) customers();
+    }
     if (page === view) workspaceStatus("Chưa tải được danh sách khách chung từ Supabase.");
   }
 }
@@ -472,6 +478,11 @@ async function refreshCustomerDirectory() {
     if (!Array.isArray(customersFromSupabase)) throw new Error();
     sharedCustomerDirectory = customersFromSupabase;
     customerDirectoryState = "ready";
+    if (!workspacePermissions && window.parent !== window && requestedWorkspacePage()?.page === "Khách hàng") {
+      page = "Khách hàng";
+      renderCustomerList();
+      return;
+    }
   } catch {
     customerDirectoryState = "error";
   }
@@ -587,6 +598,10 @@ function monthlyOverview() {
 
 function render() {
   renderNavigation();
+  if (page === "Khách hàng") {
+    renderCustomerList();
+    return;
+  }
   let m = $("main");
   const expandedRoutes = new Set([...m.querySelectorAll("[data-operations-route][open]")]
     .map((route) => route.dataset.operationsRoute));
@@ -629,13 +644,6 @@ function render() {
     for (const button of m.querySelectorAll("[data-edit-detail-guest]")) renderDetailGuestDraft(button);
     updateDetailSave();
   }
-  if (page === "Khách hàng")
-    ((m.innerHTML += `<section class="panel order-list customer-list"><div class="order-list-toolbar">
-      <label for="search">Tìm khách hàng</label>
-      <input id="search" type="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"></div>
-      <div class="scroll"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
-        <th scope="col">Số đơn</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th></tr></thead><tbody id="results"></tbody></table></div></section>`),
-      customers());
   if (page === "Bảo lưu")
     m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
   if (page === "Danh sách Cung") {
@@ -1563,6 +1571,18 @@ function orderWithGuests(id) {
 
 let expandedCustomerId = null;
 
+function renderCustomerList() {
+  const main = $("main");
+  if (!main.querySelector(".customer-list")) {
+    main.innerHTML = `<h2>Khách hàng</h2><section class="panel order-list customer-list"><div class="order-list-toolbar">
+      <label for="search">Tìm khách hàng</label>
+      <input id="search" type="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"></div>
+      <div class="scroll"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
+        <th scope="col">Số đơn</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th></tr></thead><tbody id="results"></tbody></table></div></section>`;
+  }
+  customers();
+}
+
 function customers() {
   const results = $("results");
   if (!results) return;
@@ -1594,6 +1614,9 @@ function customers() {
     ...db.fields.map(({key, label}) => [key, label]),
   ];
   const canOpenOrder = allowed().includes("Đơn hàng");
+  const ordersReady = Boolean(workspacePermissions) && customerOrdersState === "ready";
+  const ordersStatus = customerOrdersState === "error" ? "Chưa tải được đơn hàng liên kết."
+    : "Đang tải đơn hàng liên kết…";
   results.innerHTML = sharedCustomerDirectory.map((customer) => {
     const orders = [...(ordersByCustomer.get(customer.id)?.values() ?? [])]
       .sort((a, b) => (b.order.date ?? "").localeCompare(a.order.date ?? "") || a.order.id.localeCompare(b.order.id));
@@ -1611,14 +1634,14 @@ function customers() {
     return `<tr data-customer-id="${esc(customer.id)}">
       <th scope="row"><button type="button" class="order-code" data-customer-detail="${esc(customer.id)}"
         aria-controls="${esc(detailsId)}" aria-expanded="${expanded}">${esc(guestName)}</button></th>
-      <td>${esc(customer.phone)}</td><td class="order-count">${orders.length}</td>
+      <td>${esc(customer.phone)}</td><td class="order-count">${ordersReady ? orders.length : "—"}</td>
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="5">
       ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
-      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}">Sửa thông tin khách</button></div>
+      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
       ${customerDetails([["full_name", "Họ và tên"], ["phone", "Số điện thoại"], ...fixedFields],
         { ...profile, full_name: guestName, phone: customer.phone })}
-      <h3>Đơn hàng đã liên kết (${orders.length})</h3>
+      ${!ordersReady ? `<p class="muted" role="status">${ordersStatus}</p>` : `<h3>Đơn hàng đã liên kết (${orders.length})</h3>
       ${orders.map(({ order, bookings }) => `<article class="customer-linked-order">
         <p>${canOpenOrder
           ? `<button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button>`
@@ -1631,7 +1654,7 @@ function customers() {
             ? `<button type="button" class="alt" data-guest-form-order="${esc(order.id)}">Form khách hàng</button>`
             : `<button type="button" class="alt" data-edit-customer-order="${esc(order.id)}" data-edit-customer-booking="${esc(booking.id)}">Sửa thông tin</button>`}
         </details>`).join("")}
-      </article>`).join("") || '<p class="muted">Khách này chưa có đơn hàng liên kết.</p>'}` : ""}
+      </article>`).join("") || '<p class="muted">Khách này chưa có đơn hàng liên kết.</p>'}`}` : ""}
     </td></tr>`;
   }).join("") || '<tr><td colspan="5">Không tìm thấy khách hàng.</td></tr>';
   if (focusedName) results.querySelector(`[data-customer-detail="${CSS.escape(focusedName)}"]`)?.focus();
