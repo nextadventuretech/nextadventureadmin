@@ -37,7 +37,9 @@ export async function middleware(request) {
   }
   if (!validAdminSession(session, credentials) && !(allowedOwner && await canOpenOwnerWorkspace(ownerToken))) {
     if (path === "/workspace.html" && request.headers.get("sec-fetch-dest") === "iframe") {
-      return new NextResponse("Chưa xác thực được phiên quản trị.", { status: 401, headers });
+      return new NextResponse("<!doctype html><html lang=\"vi\"><title>Nexa</title></html>", {
+        status: 401, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
+      });
     }
     if (request.method === "GET" && ["/workspace.html", "/accounts"].includes(path)) {
       return new NextResponse(null, { status: 307, headers: { ...headers, Location: "/login" } });

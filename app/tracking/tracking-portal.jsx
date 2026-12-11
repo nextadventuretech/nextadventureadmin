@@ -156,7 +156,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
 
   async function submitProfile(event) {
     event.preventDefault();
-    if (sending || !leader) return;
+    if (sending || !leader || edit?.readOnly) return;
     const fields = new FormData(event.currentTarget);
     const accepted = fields.get("accepted") === "on";
     fields.delete("accepted");
@@ -301,7 +301,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
           {step === 1 && !profileMode && <form className="tracking-form" onSubmit={verifySlot}>
             <p className="tracking-summary"><strong>{route.name}</strong> · {dateLabel(date)} <span>Người đại diện {leader.name}</span></p>
             {slots === null && sending && <p role="status">Đang tải danh sách khách…</p>}
-            {slots?.length > 0 && <fieldset><legend>Chọn khách cần sửa</legend>
+            {slots?.length > 0 && <fieldset><legend>Chọn khách để mở hồ sơ</legend>
               <div className="tracking-slots">{slots.map(({ slot, name }) => <label className="tracking-check tracking-slot" key={slot}>
                 <input type="checkbox" checked={chosenSlot === slot} disabled={sending} onChange={(event) => {
                   setChosenSlot(event.target.checked ? slot : null);
@@ -328,14 +328,16 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
 
           {step === 1 && profileMode && <form className="tracking-form tracking-profile" onSubmit={submitProfile}>
             <p className="tracking-summary"><strong>{route.name}</strong> · {dateLabel(date)} <span>Người đại diện {leader.name}</span></p>
-            {edit ? <p className="tracking-helper">Đang sửa hồ sơ Khách {chosenSlot}.</p> : leader.singleGuest
+            {edit ? <p className="tracking-helper">{edit.readOnly
+              ? "Hồ sơ đã được xác nhận và chỉ có thể xem lại."
+              : `Bổ sung thông tin cho Khách ${chosenSlot}.`}</p> : leader.singleGuest
               ? <p className="tracking-helper">Đơn này có một khách. Form sẽ lưu vào hồ sơ người đại diện (Khách 1).</p>
               : <label className="tracking-check"><input type="checkbox" checked={representative} disabled={sending}
                   onChange={(event) => {
                     setRepresentative(event.target.checked); setSubmitError(""); submission.current = null;
                   }} /> Tôi là người đại diện</label>}
             <div className="tracking-form" key={edit ? chosenSlot : representative ? "representative" : "guest"}>
-              <fieldset><legend>Hồ sơ khách</legend>
+              <fieldset disabled={edit?.readOnly}><legend>Hồ sơ khách</legend>
                 {!edit && representative && <>
                   <div className="tracking-fields">
                     <label>Họ và tên<input value={leader.name} readOnly /></label>
@@ -347,14 +349,14 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
                   lockPhone={Boolean(edit)} requiredByDefault={Boolean(edit) || !representative} />
                 {!edit && !representative && <p className="tracking-helper">Nếu bạn đã đi cùng Nexa, dùng đúng họ tên và SĐT đã đăng ký để dùng lại thông tin hồ sơ khi lưu.</p>}
               </fieldset>
-              <fieldset><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
-              <fieldset><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit && !representative} /></fieldset>
+              <fieldset disabled={edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
+              <fieldset disabled={edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit && !representative} /></fieldset>
             </div>
-            <label className="tracking-check"><input type="checkbox" name="accepted" required /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>
+            {!edit?.readOnly && <label className="tracking-check"><input type="checkbox" name="accepted" required /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
             {submitError && <p className="tracking-helper" role="alert">{submitError}</p>}
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" disabled={sending} onClick={() => chooseProfile()}>Quay lại</button>
-              <button className="tracking-primary" disabled={sending}>{sending ? "Đang lưu…" : "Xác nhận"} <span aria-hidden="true">→</span></button>
+              {!edit?.readOnly && <button className="tracking-primary" disabled={sending}>{sending ? "Đang lưu…" : "Xác nhận"} <span aria-hidden="true">→</span></button>}
             </div>
           </form>}
 

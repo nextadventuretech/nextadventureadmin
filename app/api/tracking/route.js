@@ -113,12 +113,13 @@ async function editSlot(client, ticket, input) {
   if (error || !data) return reply({ error: "Chưa xử lý được hồ sơ. Hãy thử lại." }, 503);
   if (data.error === "limited") return reply({ error: "Đã thử quá nhiều lần. Vui lòng thử lại sau 15 phút." }, 429);
   if (data.error === "mismatch") return reply({ error: "Số điện thoại không khớp với hồ sơ đã chọn." }, 403);
+  if (data.error === "locked") return reply({ error: "Hồ sơ đã được xác nhận và chỉ có thể xem lại." }, 409);
   if (data.error === "signed") return reply({ error: "Hồ sơ đã ký văn bản. Liên hệ Nexa để cập nhật." }, 409);
   if (data.error === "changed") return reply({ error: "Hồ sơ vừa thay đổi. Hãy quay lại và xác minh số điện thoại lần nữa." }, 409);
   if (data.error) return reply({ error: "Thông tin hồ sơ không hợp lệ." }, 400);
   if (data.profile) {
     const profile = Object.fromEntries(Object.keys(limits).map((key) => [key, data.profile[key] ?? ""]));
-    return reply({ profile, version: data.version });
+    return reply({ profile, version: data.version, readOnly: data.readOnly !== false });
   }
   return reply({ slot: data.slot });
 }
@@ -161,7 +162,7 @@ export async function POST(request) {
   if (error?.code === "PGRST202") return reply({ error: "Môi trường này chưa chạy migration lưu form Tracking." }, 503);
   if (error) return reply({ error: "Chưa lưu được thông tin chuyến đi. Hãy thử lại." }, 503);
   if (!slot) return reply({ error: representative
-    ? "Hồ sơ người đại diện đã được điền hoặc đang dùng form riêng. Liên hệ Nexa nếu cần cập nhật."
+    ? "Không thể gửi hồ sơ người đại diện. Nếu đã xác nhận, hãy quay lại danh sách khách để xem."
     : "Đơn này không còn suất trống để điền thông tin." }, 409);
   return reply({ slot });
 }
