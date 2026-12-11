@@ -44,9 +44,27 @@ export async function updateCustomerDirectory(client, input) {
     || typeof input.expectedPhone !== "string") {
     return reply({ error: "Nhập tên và số điện thoại hợp lệ." }, 400);
   }
-  const { data, error } = await client.rpc("nexa_update_customer_directory", {
+  const profile = {};
+  for (const [field, limit] of Object.entries({ dob: 10, gender: 50, identity: 40, address: 300, email: 254 })) {
+    if (typeof input[field] !== "string" || input[field].length > limit) {
+      return reply({ error: "Kiểm tra lại thông tin hồ sơ khách." }, 400);
+    }
+    profile[field] = input[field].trim();
+  }
+  if (!input.expectedProfile || typeof input.expectedProfile !== "object" || Array.isArray(input.expectedProfile)
+    || (profile.dob && !/^\d{4}-\d{2}-\d{2}$/.test(profile.dob))
+    || (profile.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email))) {
+    return reply({ error: "Kiểm tra ngày sinh và email." }, 400);
+  }
+  if (profile.dob) {
+    const date = new Date(profile.dob);
+    if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== profile.dob) {
+      return reply({ error: "Ngày sinh không hợp lệ." }, 400);
+    }
+  }
+  const { data, error } = await client.rpc("nexa_update_customer_details", {
     p_id: input.id, p_expected_name: input.expectedName, p_expected_phone: input.expectedPhone,
-    p_name: name, p_phone: phone,
+    p_name: name, p_phone: phone, p_expected_profile: input.expectedProfile, p_profile: profile,
   });
   if (error?.code === "23505") return reply({ error: "Số điện thoại này đã thuộc hồ sơ khách khác." }, 409);
   if (error?.code === "40001") return reply({ error: "Hồ sơ vừa thay đổi. Đóng cửa sổ và mở lại hồ sơ trước khi sửa." }, 409);

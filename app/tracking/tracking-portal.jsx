@@ -37,12 +37,12 @@ function normalize(value) {
   return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "").replaceAll("đ", "d").trim();
 }
 
-function Fields({ fields, requiredByDefault = true, values, lockPhone = false }) {
+function Fields({ fields, requiredByDefault = true, values, lockPhone = false, phoneEvents }) {
   return <div className="tracking-fields">{fields.map(([key, label, type, required, autoComplete]) =>
     <label key={key} className={type === "textarea" ? "tracking-wide" : undefined}>{label}{requiredByDefault && required && " *"}
       {type === "textarea" ? <textarea name={key} rows={3} maxLength={500} defaultValue={values?.[key]} />
         : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
-          defaultValue={values?.[key]} readOnly={lockPhone && key === "phone"}
+          defaultValue={values?.[key]} readOnly={lockPhone && key === "phone"} {...(key === "phone" ? phoneEvents : {})}
           min={type === "number" ? 1 : undefined} step={type === "number" ? "any" : undefined}
           maxLength={type === "tel" ? 24 : 120} />}
     </label>
@@ -60,6 +60,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const [review, setReview] = useState(null);
   const [reviewRevision, setReviewRevision] = useState(0);
   const profileForm = useRef(null);
+  const prefilled = useRef(null);
+  const requestedPhone = useRef("");
+  const [prefillMessage, setPrefillMessage] = useState("");
   const [matches, setMatches] = useState(null);
   const [looking, setLooking] = useState(false);
   const [lookupError, setLookupError] = useState("");
@@ -108,6 +111,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   }
 
   function chooseProfile(mode = null) {
+    prefilled.current = null;
+    requestedPhone.current = "";
+    setPrefillMessage("");
     submission.current = null;
     setSubmitError("");
     setProfileMode(mode);
@@ -155,6 +161,55 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       setSubmitError(error.message || "Chưa xác minh được số điện thoại.");
     } finally {
       setSending(false);
+    }
+  }
+
+  function prefillPhone(value) {
+    return value.replace(/\D/g, "").replace(/^(?:00)?84(?=\d{9}$)/, "0");
+  }
+
+  function clearPrefill(event) {
+    const phone = prefillPhone(event.target.value);
+    if (phone === requestedPhone.current) return;
+    requestedPhone.current = "";
+    setPrefillMessage("");
+    if (!prefilled.current) return;
+    for (const [name, value] of Object.entries(prefilled.current)) {
+      const field = profileForm.current?.elements.namedItem(name);
+      if (field?.value === value) field.value = "";
+    }
+    prefilled.current = null;
+  }
+
+  async function prefillCustomer(event) {
+    const form = profileForm.current;
+    const phone = prefillPhone(event.target.value);
+    if (!/^\d{8,15}$/.test(phone) || phone === requestedPhone.current) return;
+    requestedPhone.current = phone;
+    setPrefillMessage("Đang tìm hồ sơ theo số điện thoại…");
+    try {
+      const { profile } = await trackingRequest("customer-prefill", { phone });
+      if (!form?.isConnected || requestedPhone.current !== phone) return;
+      if (!profile) {
+        setPrefillMessage("");
+        return;
+      }
+      const applied = {};
+      for (const name of ["name", "dob", "gender", "identity", "email", "address"]) {
+        const field = form.elements.namedItem(name);
+        if (!field.value && profile[name]) {
+          field.value = profile[name];
+          applied[name] = field.value;
+        }
+      }
+      prefilled.current = applied;
+      invalidateReview();
+      setPrefillMessage("Đã điền thông tin từ hồ sơ khách. Bạn kiểm tra lại và nhập tên huy chương cho chuyến này.");
+    } catch (error) {
+      if (form?.isConnected && requestedPhone.current === phone) {
+        requestedPhone.current = "";
+        setPrefillMessage(error.message || "Chưa tải được hồ sơ. Bạn vẫn có thể điền thông tin.");
+      }
     }
   }
 
@@ -354,7 +409,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               disabled={sending} onClick={() => { chooseProfile(); setChosenSlot(1); }}>Tôi là người đại diện</button>}
             <div className="tracking-form" onChange={invalidateReview}>
               <fieldset disabled={sending || edit?.readOnly}><legend>Hồ sơ khách</legend>
-                <Fields fields={personal} values={edit?.profile} lockPhone={Boolean(edit)} />
+                <Fields fields={personal} values={edit?.profile} lockPhone={Boolean(edit)}
+                  phoneEvents={edit ? undefined : { onChange: clearPrefill, onBlur: prefillCustomer }} />
+                {prefillMessage && <p className="tracking-helper" role="status">{prefillMessage}</p>}
               </fieldset>
               <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
               <fieldset disabled={sending || edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>

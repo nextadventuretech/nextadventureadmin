@@ -1663,7 +1663,7 @@ function customers() {
     const expanded = expandedCustomerId === customer.id;
     const profile = { ...customer.profile };
     for (const [key] of profileFields.slice(2)) {
-      profile[key] = bookings.find((booking) => booking.profile?.[key])?.profile[key] ?? profile[key];
+      profile[key] ??= bookings.find((booking) => booking.profile?.[key])?.profile[key];
     }
     if (profile.dob) profile.dob = calendarDateLabel(profile.dob);
     return `<tr data-customer-id="${esc(customer.id)}">
@@ -1674,7 +1674,7 @@ function customers() {
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="6">
       ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
-      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
+      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" data-current-profile="${esc(JSON.stringify({ ...profile, dob: profile.dob ? profile.dob.split("/").reverse().join("-") : "" }))}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
       ${customerDetails(profileFields, { ...profile, full_name: guestName, phone: customer.phone }, { showEmpty: true })}
       ${!ordersReady ? `<p class="muted" role="status">${ordersStatus}</p>` : `<h3>Đơn hàng đã liên kết (${orders.length})</h3>
       ${orders.map(({ order, bookings }) => `<article class="customer-linked-order">
@@ -1697,13 +1697,18 @@ function customers() {
 }
 
 
-function editCustomerProfile(id) {
+function editCustomerProfile(id, displayedProfile) {
   const customer = sharedCustomerDirectory.find((profile) => profile.id === id);
   if (page !== "Khách hàng" || !customer) return;
   const dialog = $("dlg");
   dialog.innerHTML = `<h3>Sửa thông tin khách</h3><form id="customerProfileForm">
     <label>Họ và tên<input name="name" value="${esc(customer.full_name ?? "")}" required maxlength="120"></label>
     <label>Số điện thoại<input name="phone" type="tel" value="${esc(customer.phone)}" required maxlength="24"></label>
+    <label>Ngày sinh<input name="dob" type="date" value="${esc(displayedProfile.dob ?? "")}"></label>
+    <label>Giới tính<input name="gender" maxlength="50" value="${esc(displayedProfile.gender ?? "")}"></label>
+    <label>CCCD / Hộ chiếu<input name="identity" maxlength="40" value="${esc(displayedProfile.identity ?? "")}"></label>
+    <label>Email<input name="email" type="email" maxlength="254" value="${esc(displayedProfile.email ?? "")}"></label>
+    <label>Địa chỉ<input name="address" maxlength="300" value="${esc(displayedProfile.address ?? "")}"></label>
     <p role="status"></p>
     <button type="submit" class="gold">Lưu</button>
     <button type="button" class="alt" data-close-customer-profile>Đóng</button></form>`;
@@ -1725,7 +1730,7 @@ function editCustomerProfile(id) {
       const response = await workspaceFetch("/api/admin/workspace?customerDirectory=1", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "edit_customer", id, expectedName: customer.full_name ?? null,
-          expectedPhone: customer.phone, ...Object.fromEntries(new FormData(form)) }),
+          expectedPhone: customer.phone, expectedProfile: customer.profile ?? {}, ...Object.fromEntries(new FormData(form)) }),
       });
       const updated = await response.json();
       if (!response.ok) throw new Error(updated.error);
@@ -4047,7 +4052,7 @@ $("main").addEventListener("click", (event) => {
     if (!$("dlg").open) $("dlg").showModal();
   }
   const editProfile = event.target.closest("[data-edit-customer-profile]");
-  if (editProfile) editCustomerProfile(editProfile.dataset.editCustomerProfile);
+  if (editProfile) editCustomerProfile(editProfile.dataset.editCustomerProfile, JSON.parse(editProfile.dataset.currentProfile));
   const customer = event.target.closest("[data-customer-detail]");
   if (customer) {
     const customerId = customer.dataset.customerDetail;
