@@ -14,15 +14,16 @@ const personal = [
   ["name", "Họ và tên", "text", true, "name"],
   ["phone", "Số điện thoại", "tel", true, "tel"],
   ["dob", "Ngày sinh", "date", true, "bday"],
-  ["gender", "Giới tính", "text"],
-  ["identity", "CCCD / Hộ chiếu", "text"],
+  ["gender", "Giới tính", "text", true],
+  ["identity", "CCCD / Hộ chiếu", "text", true],
   ["email", "Email", "email", false, "email"],
-  ["address", "Địa chỉ", "text"],
+  ["address", "Địa chỉ", "text", true],
+  ["medal", "Tên in trên huy chương", "text", true],
 ];
 const tripFields = [
   ["pickup", "Điểm đón", "text"], ["dropoff", "Điểm trả", "text"],
   ["height", "Chiều cao (cm)", "number"], ["weight", "Cân nặng (kg)", "number"],
-  ["medal", "Tên in trên huy chương", "text"], ["diet", "Chế độ ăn", "text"],
+  ["diet", "Chế độ ăn", "text"],
   ["allergy", "Dị ứng", "text"], ["experience", "Kinh nghiệm trekking", "text"],
   ["health", "Thông tin sức khỏe", "text"], ["notes", "Ghi chú", "textarea"],
 ];

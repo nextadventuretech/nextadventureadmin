@@ -153,7 +153,9 @@ async function documentsAction(client, key, ticket, input) {
   if (!profile || !uuid.test(input.submission ?? "") || (existing && (!slot || !/^[a-f0-9]{32}$/.test(input.version ?? "")))) {
     return reply({ error: "Kiểm tra lại thông tin và số điện thoại trước khi ký." }, 400);
   }
-  if (!existing && !profile.dob) return reply({ error: "Bổ sung ngày sinh để hoàn tất hồ sơ." }, 400);
+  if (!documentsOnly && ["dob", "gender", "identity", "address", "medal"].some((field) => !profile[field])) {
+    return reply({ error: "Điền ngày sinh, giới tính, CCCD hoặc hộ chiếu, địa chỉ và tên in trên huy chương trước khi ký." }, 400);
+  }
   const order = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot?.p_slot ?? null };
   const binding = createHash("sha256").update(JSON.stringify([ticket.order, ticket.departure, order.p_slot,
     input.version ?? null, input.submission, profile, documentsOnly])).digest("hex");
