@@ -2172,8 +2172,8 @@ async function addPrice(event) {
     if (priceRoute === name && $("priceSaveStatus")) $("priceSaveStatus").textContent = message;
   }
 }
-function orderCustomerField(id, label, type, { name, value, canSuggest = true } = {}) {
-  const attributes = name ? `name="${name}" value="${esc(value)}" maxlength="${type === "tel" ? 24 : 120}" required` : "";
+function orderCustomerField(id, label, type, { name, value, canSuggest = true, required = true } = {}) {
+  const attributes = name ? `name="${name}" value="${esc(value)}" maxlength="${type === "tel" ? 24 : 120}" ${required ? "required" : ""}` : "";
   const input = `id="${id}" type="${type}" ${attributes}`;
   if (!canSuggest) return `<label>${label}<input ${input}></label>`;
   return `<div class="order-customer-picker"><label for="${id}">${label}</label>
@@ -2292,9 +2292,10 @@ function drawRows() {
   $("rows").innerHTML = draft.rows
     .map(
       (g, i) =>
-        `<div class="panel"><b>Khách ${i + 1}</b><div class="grid">${[
-          ["name", "Họ tên", "text"],
-          ["phone", "Điện thoại", "text"],
+        `<div class="panel"><b>Khách ${i + 1}</b><div class="grid">
+          ${orderCustomerField("draft-guest-name-" + i, "Họ tên", "text", { name: "name", value: g.name, required: false })}
+          ${orderCustomerField("draft-guest-phone-" + i, "Điện thoại", "tel", { name: "phone", value: g.phone, required: false })}
+          ${[
           ["discount", "Giảm cá nhân (đ)", "money"],
           ["deposit", "Cọc yêu cầu", "money"],
         ]
@@ -2307,6 +2308,16 @@ function drawRows() {
           )}<div><label>Gói</label><select id="service${i}" onchange="change(${i},'service',this.value)"></select></div><div><label>Mã bảo lưu (nếu có)</label><select id="credit${i}" onchange="change(${i},'credit',this.value)"></select></div></div><p id="line${i}"></p></div>`,
     )
     .join("");
+  draft.rows.forEach((guest, index) => {
+    const name = $("draft-guest-name-" + index);
+    const phone = $("draft-guest-phone-" + index);
+    name.addEventListener("input", () => change(index, "name", name.value));
+    phone.addEventListener("input", () => change(index, "phone", phone.value));
+    bindOrderCustomerFields(name, phone, () => {
+      guest.name = name.value;
+      change(index, "phone", phone.value);
+    });
+  });
   drawDraftAlloc();
   reprice();
 }
