@@ -8,7 +8,6 @@ import lomburr from "./assets/lomburr.webp";
 import bugiamap from "./assets/bugiamap.webp";
 
 const routePhotos = new Map([["langbiang", langbiang], ["lomburr", lomburr], ["bugiamap", bugiamap]]);
-const site = "https://www.nextadventure.vn";
 const steps = ["Tìm chuyến", "Điền thông tin", "Hoàn tất"];
 const personal = [
   ["name", "Họ và tên", "text", true, "name"],
@@ -70,6 +69,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const submission = useRef(null);
   const [confirmedSlot, setConfirmedSlot] = useState(null);
   const heading = useRef(null);
+  const panelBody = useRef(null);
   const routeList = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   const route = routes.find(({ name }) => name === routeId);
@@ -181,8 +181,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   }
 
   useEffect(() => {
-    if (step > 0) heading.current?.focus();
-  }, [step]);
+    if (panelBody.current) panelBody.current.scrollTop = 0;
+    if (step > 0) heading.current?.focus({ preventScroll: true });
+  }, [step, profileMode]);
 
   function measureRoutes() {
     const list = routeList.current;
@@ -224,22 +225,12 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   }
 
   return <div className="tracking" style={{ "--tracking-landscape": "url(" + mountains.src + ")" }}>
-    <header className="tracking-header">
-      <a href={site} className="tracking-logo" aria-label="Trang chủ Nexa"><img src={logo.src} width="90" height="40" alt="NEXA" /></a>
-      <nav aria-label="Menu chính">
-        <a href={site + "/cung-duong"}>Cung đường</a>
-        <a href={site + "/lich-trinh"}>Lịch trình</a>
-        <a href={site + "/lien-he"}>Liên hệ</a>
-      </nav>
-      <span aria-current="page" className="tracking-current">Tracking</span>
-    </header>
-
     <main className="tracking-main">
-      <section className="tracking-intro" aria-labelledby="tracking-title">
-        <p className="tracking-kicker">NEXA <span aria-hidden="true">/</span> THÔNG TIN CHUYẾN ĐI</p>
+      <div className="tracking-intro">
+        <img className="tracking-logo" src={logo.src} width="90" height="40" alt="NEXA" />
         <h1 id="tracking-title">Hẹn gặp bạn<br /> <em>trên cung đường.</em></h1>
         <p className="tracking-lead">Tìm chuyến đã đặt và gửi thông tin tham gia cho đội ngũ Nexa.</p>
-      </section>
+      </div>
 
       <section className="tracking-panel" aria-labelledby="tracking-step-heading">
         <ol className="tracking-steps" aria-label="Các bước">
@@ -247,7 +238,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             <span aria-hidden="true">{index < step ? "✓" : index + 1}</span>{label}
           </li>)}
         </ol>
-        <div className="tracking-panel-body">
+        <div className="tracking-panel-body" ref={panelBody}>
           <h2 ref={heading} tabIndex={-1} id="tracking-step-heading">{["Tìm chuyến của bạn", "Thông tin tham gia", "Đã nhận thông tin"][step]}</h2>
 
           {step === 0 && <form className="tracking-form" onSubmit={(event) => { event.preventDefault(); if (leader) void openSlots(); }}>
@@ -370,6 +361,5 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
         </div>
       </section>
     </main>
-    <footer className="tracking-footer"><span>© Next Adventure</span><a href="https://zalo.me/0983477598">Hỗ trợ qua Zalo ↗</a></footer>
   </div>;
 }
