@@ -3725,9 +3725,9 @@ function printDoc(b) {
 function printDocuments(markup) {
   const printWindow = window.open("", "_blank");
   if (!printWindow) return;
-  const stylesheet = document.querySelector('link[rel="stylesheet"]').href;
+  const stylesheets = [document.querySelector('link[rel="stylesheet"]').href, $("legal-document-styles").href];
   printWindow.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8">
-    <title>Văn bản NEXA</title><link rel="stylesheet" href="${esc(stylesheet)}">
+    <title>Văn bản NEXA</title>${stylesheets.map((href) => `<link rel="stylesheet" href="${esc(href)}">`).join("")}
     </head><body class="legal-print">${markup}</body></html>`);
   printWindow.document.close();
   printWindow.print();

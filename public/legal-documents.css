@@ -1,0 +1,94 @@
+.legal-sheet {
+  padding: clamp(14px, 4vw, 38px);
+  border: 1px solid #dce5ef;
+  background: #fff;
+  color: #1b2430;
+  font: clamp(15px, 2vw, 18px)/1.6 "Times New Roman", serif;
+  overflow-wrap: anywhere;
+}
+
+.legal-sheet p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.legal-sheet > * + * {
+  margin-top: 20px;
+}
+
+.legal-letterhead {
+  border-bottom: 2px solid #0b315a;
+  padding-bottom: 14px;
+}
+
+.legal-letterhead strong,
+.legal-title h4,
+.legal-sheet h5 {
+  color: #0b315a;
+}
+
+.legal-sheet h4,
+.legal-sheet h5 {
+  margin: 0 0 6px;
+}
+
+.legal-sheet h5 {
+  font-size: 1rem;
+}
+
+.legal-title,
+.legal-sheet .legal-motto {
+  text-align: center;
+}
+
+.legal-title h4 {
+  font-size: clamp(1.2rem, 3vw, 1.9rem);
+  line-height: 1.25;
+}
+
+.legal-sheet .legal-motto,
+.legal-sheet .legal-basis,
+.legal-sheet > p {
+  margin-top: 20px;
+}
+
+.legal-motto {
+  font-weight: 700;
+}
+
+.legal-basis,
+.legal-party {
+  background: #eef4fa;
+  padding: clamp(10px, 2vw, 18px);
+  border-radius: 8px;
+}
+
+.legal-clause {
+  padding-top: 10px;
+  border-top: 1px solid #dce5ef;
+}
+
+.legal-signatures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid #dce5ef;
+  text-align: center;
+  font-size: .9rem;
+}
+
+.legal-signatures img {
+  display: block;
+  width: min(100%, 230px);
+  margin: 8px auto 0;
+}
+
+
+.legal-motto::after {
+  content: "";
+  display: block;
+  width: 95px;
+  border-bottom: 1px solid currentColor;
+  margin: 8px auto 0;
+}

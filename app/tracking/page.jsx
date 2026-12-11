@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { isRoutePhoto } from "../route-photos";
 import TrackingPortal from "./tracking-portal";
+import "../../public/legal-documents.css";
 import "./tracking.css";
 
 export const metadata = {

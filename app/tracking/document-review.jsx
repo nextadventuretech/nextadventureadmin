@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import travelDocuments from "../../public/travel-documents";
 
 const titles = { contract: "Hợp đồng dịch vụ du lịch", waiver: "Biên bản cam kết và xác nhận" };
 
@@ -61,21 +62,24 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName }) 
   let parties = ["Đại diện Nexa", "Khách hàng"];
   for (const block of blocks) {
     const [heading, ...lines] = block.split("\n");
-    if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
+    if (sections.length === 0 && heading === travelDocuments.legalName && lines.length) {
+      sections.push(<header className="legal-letterhead" key={sections.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
+    } else if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       parties = heading.split(" · ");
       if (lines.length) sections.push(<p key={sections.length}>{lines.join("\n")}</p>);
     } else if (/^(ĐIỀU \d+\.|BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
-      sections.push(<section key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></section>);
+      sections.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
+        key={sections.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
     } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA)$/.test(heading)) {
-      sections.push(<div className="tracking-paper-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
+      sections.push(<div className="legal-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
     } else {
-      sections.push(<p className={sections.length === 0 ? "tracking-paper-letterhead" : heading.startsWith("CỘNG HÒA") ? "tracking-paper-motto" : undefined}
+      sections.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
         key={sections.length}>{block}</p>);
     }
   }
-  return <article className="tracking-document-paper" aria-label={title}>
+  return <article className="legal-sheet tracking-document-paper" aria-label={title}>
     {sections}
-    <footer className="tracking-paper-signatures">
+    <footer className="legal-signatures">
       <div><strong>{parties[0]}</strong></div>
       <div className="tracking-paper-customer">
         <strong>{parties[1]}</strong>
