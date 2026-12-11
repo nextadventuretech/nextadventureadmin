@@ -71,6 +71,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const [confirmedSlot, setConfirmedSlot] = useState(null);
   const heading = useRef(null);
   const panelBody = useRef(null);
+  const reviewSection = useRef(null);
   const routeList = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   const route = routes.find(({ name }) => name === routeId);
@@ -155,9 +156,15 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     }
   }
 
+  function invalidateReview() {
+    if (!review) return;
+    setReview(null);
+    setSubmitError("");
+  }
+
   async function previewProfile(event) {
     event.preventDefault();
-    if (sending || !leader || edit?.readOnly) return;
+    if (sending || !leader || edit?.readOnly || review) return;
     const fields = new FormData(event.currentTarget);
     const accepted = fields.get("accepted") === "on";
     fields.delete("accepted");
@@ -200,7 +207,11 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   useEffect(() => {
     if (panelBody.current) panelBody.current.scrollTop = 0;
     if (step > 0) heading.current?.focus({ preventScroll: true });
-  }, [step, profileMode, review]);
+  }, [step, profileMode]);
+
+  useEffect(() => {
+    if (review) reviewSection.current?.focus();
+  }, [review]);
 
   function measureRoutes() {
     const list = routeList.current;
@@ -256,7 +267,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
           </li>)}
         </ol>
         <div className="tracking-panel-body" ref={panelBody}>
-          <h2 ref={heading} tabIndex={-1} id="tracking-step-heading">{["Tìm chuyến của bạn", review ? "Xem và ký văn bản" : "Thông tin tham gia", "Đã nhận thông tin"][step]}</h2>
+          <h2 ref={heading} tabIndex={-1} id="tracking-step-heading">{["Tìm chuyến của bạn", "Thông tin tham gia", "Đã nhận thông tin"][step]}</h2>
 
           {step === 0 && <form className="tracking-form" onSubmit={(event) => { event.preventDefault(); if (leader) void openSlots(); }}>
             <fieldset className="tracking-routes">
@@ -334,31 +345,31 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             </div>
           </form>}
 
-          {step === 1 && profileMode && <form className="tracking-form tracking-profile" hidden={Boolean(review)} onSubmit={previewProfile}>
+          {step === 1 && profileMode && <form className="tracking-form tracking-profile" onSubmit={previewProfile}>
             <p className="tracking-summary"><strong>{route.name}</strong> · {dateLabel(date)} <span>Người đại diện {leader.name}</span></p>
             {edit && <p className="tracking-helper">{edit.readOnly
               ? "Hồ sơ đã được xác nhận và chỉ có thể xem lại."
               : `Bổ sung thông tin cho Khách ${chosenSlot}.`}</p>}
             {!edit && slots?.some(({ slot }) => slot === 1) && <button type="button" className="tracking-secondary"
-              onClick={() => { chooseProfile(); setChosenSlot(1); }}>Tôi là người đại diện</button>}
-            <div className="tracking-form">
-              <fieldset disabled={edit?.readOnly}><legend>Hồ sơ khách</legend>
+              disabled={sending} onClick={() => { chooseProfile(); setChosenSlot(1); }}>Tôi là người đại diện</button>}
+            <div className="tracking-form" onChange={invalidateReview}>
+              <fieldset disabled={sending || edit?.readOnly}><legend>Hồ sơ khách</legend>
                 <Fields fields={personal} values={edit?.profile} lockPhone={Boolean(edit)} />
               </fieldset>
-              <fieldset disabled={edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
-              <fieldset disabled={edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>
+              <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
+              <fieldset disabled={sending || edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>
             </div>
             {edit?.readOnly && edit.documents && <DocumentReview documents={edit.documents} readOnly />}
-            {!edit?.readOnly && <label className="tracking-check"><input type="checkbox" name="accepted" required /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
-            {submitError && <p className="tracking-helper" role="alert">{submitError}</p>}
+            {!edit?.readOnly && <label className="tracking-check"><input type="checkbox" name="accepted" required disabled={sending} onChange={invalidateReview} /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
+            {review && <DocumentReview sectionRef={reviewSection} documents={review.documents}
+              sending={sending} error={submitError} onSign={signDocuments} />}
+            {!review && submitError && <p className="tracking-helper" role="alert">{submitError}</p>}
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" disabled={sending} onClick={() => chooseProfile()}>Quay lại</button>
-              {!edit?.readOnly && <button className="tracking-primary" disabled={sending}>{sending ? "Đang chuẩn bị…" : "Xem và ký văn bản"} <span aria-hidden="true">→</span></button>}
+              {!edit?.readOnly && !review && <button className="tracking-primary" disabled={sending}>{sending ? "Đang chuẩn bị…" : "Xem và ký văn bản"} <span aria-hidden="true">→</span></button>}
             </div>
           </form>}
 
-          {step === 1 && review && <DocumentReview documents={review.documents} sending={sending}
-            error={submitError} onBack={() => { setReview(null); setSubmitError(""); }} onSign={signDocuments} />}
           {step === 2 && <div className="tracking-complete">
             <p>Thông tin và hai văn bản đã ký đã được lưu vào suất <strong>Khách {confirmedSlot}</strong> của chuyến đi.</p>
             <div className="tracking-actions">

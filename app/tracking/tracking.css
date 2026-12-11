@@ -143,7 +143,6 @@
   .tracking-route { min-height: 80px; }
 }
 
-.tracking-profile[hidden] { display: none; }
 .tracking-document-item { display: grid; gap: .45rem; margin: .75rem 0; justify-items: start; }
 .tracking-document-item .tracking-secondary { text-align: left; }
 .tracking-signature-label { margin: 1rem 0 .4rem; font-weight: 600; }

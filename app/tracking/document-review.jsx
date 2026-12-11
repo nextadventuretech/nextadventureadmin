@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 const titles = { contract: "Hợp đồng dịch vụ du lịch", waiver: "Biên bản cam kết và xác nhận" };
 
-export default function DocumentReview({ documents, readOnly = false, sending, error, onBack, onSign }) {
+export default function DocumentReview({ documents, sectionRef, readOnly = false, sending, error, onSign }) {
   const [active, setActive] = useState("contract");
   const [opened, setOpened] = useState({});
   const [accepted, setAccepted] = useState({});
@@ -69,7 +69,7 @@ export default function DocumentReview({ documents, readOnly = false, sending, e
     setHasInk(false);
   }
 
-  return <section className="tracking-form tracking-document-review" aria-label="Điều khoản và chữ ký">
+  return <section ref={sectionRef} tabIndex={sectionRef ? -1 : undefined} className="tracking-form tracking-document-review" aria-label="Điều khoản và chữ ký">
     <fieldset>
       <legend>{readOnly ? "Văn bản đã ký" : "Điều khoản và chữ ký"}</legend>
       {!readOnly && <p className="tracking-helper">Kiểm tra thông tin trong từng văn bản, tích đồng ý và ký một lần cho cả hai.</p>}
@@ -101,7 +101,6 @@ export default function DocumentReview({ documents, readOnly = false, sending, e
     </dialog>
     {error && <p className="tracking-helper" role="alert">{error}</p>}
     {!readOnly && <div className="tracking-actions">
-      <button className="tracking-secondary" type="button" onClick={onBack} disabled={sending}>Quay lại sửa thông tin</button>
       <button className="tracking-primary" type="button" disabled={sending || !accepted.contract || !accepted.waiver || !hasInk}
         onClick={() => onSign({ contract: true, waiver: true, signature: signature.current })}>
         {sending ? "Đang lưu…" : "Xác nhận và ký"}
