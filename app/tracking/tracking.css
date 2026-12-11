@@ -204,5 +204,11 @@
   text-align: center;
 }
 .tracking-paper-customer { grid-column: 2; display: grid; justify-items: center; gap: .45rem; }
-.tracking-paper-customer :is(img, svg) { width: min(100%, 12rem); height: auto; }
+.tracking-paper-customer img {
+  width: 100%;
+  max-width: 15rem;
+  height: clamp(3.25rem, 9vw, 6rem);
+  object-fit: contain;
+  object-position: center;
+}
 .tracking-paper-customer span { font-weight: 600; }

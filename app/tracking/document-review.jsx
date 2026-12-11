@@ -1,10 +1,60 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const titles = { contract: "Hợp đồng dịch vụ du lịch", waiver: "Biên bản cam kết và xác nhận" };
 
-function DocumentPaper({ title, source, signature, draftPath, guestName }) {
+function cropSignature(canvas) {
+  const { width, height } = canvas;
+  const context = canvas.getContext("2d");
+  const { data } = context.getImageData(0, 0, width, height);
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      if (data[offset + 3] < 24 || Math.min(data[offset], data[offset + 1], data[offset + 2]) > 235) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left) return "";
+  const padding = Math.max(4, Math.ceil((right - left) * .04));
+  const cropped = document.createElement("canvas");
+  cropped.width = right - left + 1 + 2 * padding;
+  cropped.height = bottom - top + 1 + 2 * padding;
+  cropped.getContext("2d").drawImage(canvas, padding - left, padding - top);
+  return cropped.toDataURL("image/png");
+}
+
+function PaperSignature({ signature, draftSignature }) {
+  const [cropped, setCropped] = useState(null);
+  useEffect(() => {
+    if (!signature) return;
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1000 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      try {
+        const source = cropSignature(canvas);
+        if (source) setCropped({ original: signature, source });
+      } catch {
+        // Display the original image if its pixels cannot be read.
+      }
+    };
+    image.src = signature;
+    return () => { image.onload = null; };
+  }, [signature]);
+  const source = cropped?.original === signature ? cropped?.source : signature;
+  const preview = source || draftSignature;
+  return preview ? <img src={preview} alt={signature ? "Chữ ký khách hàng đã lưu" : "Chữ ký vừa vẽ"} /> : null;
+}
+
+function DocumentPaper({ title, source, signature, draftSignature, guestName }) {
   const name = source.match(/^Họ và tên · (.+)$/m)?.[1] ?? guestName;
   const blocks = source.trim().split(/\n\s*\n/);
   const sections = [];
@@ -29,10 +79,7 @@ function DocumentPaper({ title, source, signature, draftPath, guestName }) {
       <div><strong>{parties[0]}</strong></div>
       <div className="tracking-paper-customer">
         <strong>{parties[1]}</strong>
-        {signature ? <img src={signature} alt="Chữ ký khách hàng đã lưu" /> : draftPath &&
-          <svg viewBox="0 0 1000 350" role="img" aria-label="Chữ ký vừa vẽ">
-            <path d={draftPath} fill="none" stroke="#172618" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
-          </svg>}
+        <PaperSignature signature={signature} draftSignature={draftSignature} />
         {name && <span>{name}</span>}
       </div>
     </footer>
@@ -45,7 +92,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
   const [opened, setOpened] = useState({});
   const [accepted, setAccepted] = useState({});
   const [hasInk, setHasInk] = useState(false);
-  const [draftPath, setDraftPath] = useState("");
+  const [draftSignature, setDraftSignature] = useState("");
   const dialog = useRef(null);
   const canvas = useRef(null);
   const signature = useRef([]);
@@ -100,8 +147,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
   function stop(event) {
     if (pointer.current !== event.pointerId) return;
     pointer.current = null;
-    setDraftPath(signature.current.filter((stroke) => stroke.length > 1)
-      .map((stroke) => "M" + stroke.map((point) => point.join(" ")).join("L")).join(" "));
+    setDraftSignature(cropSignature(canvas.current));
   }
 
   function clear() {
@@ -110,7 +156,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
     pointer.current = null;
     count.current = 0;
     setHasInk(false);
-    setDraftPath("");
+    setDraftSignature("");
   }
 
   return <section className="tracking-form tracking-document-review" aria-label="Điều khoản và chữ ký">
@@ -143,7 +189,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
         <button type="button" className="tracking-secondary" onClick={() => dialog.current.close()} autoFocus>Đóng</button>
       </header>
       <div className="tracking-paper-scroll" tabIndex={0}>
-        {active && <DocumentPaper {...active} signature={documents?.signature} draftPath={draftPath} guestName={guestName} />}
+        {active && <DocumentPaper {...active} signature={documents?.signature} draftSignature={draftSignature} guestName={guestName} />}
       </div>
     </dialog>
     {sending && !hasInk && <p className="tracking-helper" role="status">Đang chuẩn bị văn bản…</p>}
