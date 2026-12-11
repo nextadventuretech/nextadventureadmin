@@ -1454,15 +1454,19 @@ async function openOrderContact(panel) {
     const contact = await response.json();
     if (!response.ok) throw new Error(contact.error);
     if (!panel.isConnected || selectedOrderId !== orderId) return;
+    const canSuggest = allowed().includes("Tạo đơn");
     panel.innerHTML = `<h3>Người đại diện</h3><form id="orderContactForm" data-detail-draft="contact" data-version="${esc(contact.version)}">
-      <label>Tên người đại diện<input name="name" value="${esc(contact.name)}" maxlength="120" required></label>
-      <label>Số điện thoại<input name="phone" type="tel" value="${esc(contact.phone)}" maxlength="24" required></label>
+      ${orderCustomerField("detail-rep", "Tên người đại diện", "text", { name: "name", value: contact.name, canSuggest })}
+      ${orderCustomerField("detail-phone", "Số điện thoại", "tel", { name: "phone", value: contact.phone, canSuggest })}
       <label>Nguồn khách<select name="source"><option value="">Chọn nguồn khách</option>
         ${[...new Set([...db.sources, ...(contact.source ? [contact.source] : [])])].map((source) =>
           `<option value="${esc(source)}" ${source === contact.source ? "selected" : ""}>${esc(source)}</option>`).join("")}</select></label>
     </form>`;
     const form = $("orderContactForm");
     restoreDetailDraft(form, orderId, "contact");
+    if (canSuggest) bindOrderCustomerFields($("detail-rep"), $("detail-phone"), () => {
+      for (const field of [form.elements.name, form.elements.phone]) field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     form.onsubmit = (event) => { event.preventDefault(); void saveOrderDetail(); };
   } catch (error) {
     panel.innerHTML = "<h3>Người đại diện</h3><p role='status'></p>";
@@ -2168,14 +2172,27 @@ async function addPrice(event) {
     if (priceRoute === name && $("priceSaveStatus")) $("priceSaveStatus").textContent = message;
   }
 }
-function orderCustomerField(id, label, type) {
+function orderCustomerField(id, label, type, { name, value, canSuggest = true } = {}) {
+  const attributes = name ? `name="${name}" value="${esc(value)}" maxlength="${type === "tel" ? 24 : 120}" required` : "";
+  const input = `id="${id}" type="${type}" ${attributes}`;
+  if (!canSuggest) return `<label>${label}<input ${input}></label>`;
   return `<div class="order-customer-picker"><label for="${id}">${label}</label>
-    <input id="${id}" type="${type}" autocomplete="off" role="combobox" aria-autocomplete="list"
+    <input ${input} autocomplete="off" role="combobox" aria-autocomplete="list"
       aria-controls="${id}-suggestions" aria-expanded="false" ${id === "phone" ? 'oninput="calc()"' : ""}>
     <div id="${id}-suggestions" class="order-customer-suggestions" role="listbox" aria-label="Khách hàng gợi ý" hidden></div></div>`;
 }
 
-function bindOrderCustomerSuggestions(input) {
+function bindOrderCustomerFields(name, phone, onSelection) {
+  const select = (customer) => {
+    name.value = customer.full_name;
+    phone.value = customer.phone;
+    onSelection();
+  };
+  bindOrderCustomerSuggestions(name, select);
+  bindOrderCustomerSuggestions(phone, select);
+}
+
+function bindOrderCustomerSuggestions(input, onSelection) {
   const list = $(input.id + "-suggestions");
   let matches = [];
   let selected = -1;
@@ -2195,16 +2212,14 @@ function bindOrderCustomerSuggestions(input) {
   function choose(index) {
     const customer = matches[index];
     if (!customer) return;
-    $("rep").value = customer.full_name;
-    $("phone").value = customer.phone;
+    onSelection(customer);
     close();
-    calc();
   }
 
   input.addEventListener("input", () => {
     close();
     const query = input.value.trim();
-    if (input.id === "phone" ? query.replace(/\D/g, "").length < 3 : query.length < 2) return;
+    if (document.activeElement !== input || (input.type === "tel" ? query.replace(/\D/g, "").length < 3 : query.length < 2)) return;
     const version = searchVersion;
     timer = setTimeout(async () => {
       try {
@@ -2253,8 +2268,7 @@ function form() {
   $("main").innerHTML +=
     `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid">${orderCustomerField("rep", "Người đại diện", "text")}${orderCustomerField("phone", "Điện thoại", "tel")}<div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="refreshOrderDates()">${db.routes.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><select id="date" required onchange="reprice()">${departureOptions(db.routes[0])}</select></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
   rows();
-  bindOrderCustomerSuggestions($("rep"));
-  bindOrderCustomerSuggestions($("phone"));
+  bindOrderCustomerFields($("rep"), $("phone"), calc);
 }
 function rows() {
   let n = Math.min(100, Math.max(1, Math.floor(num($("qty").value))));
