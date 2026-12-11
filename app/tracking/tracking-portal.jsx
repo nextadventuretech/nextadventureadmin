@@ -11,8 +11,8 @@ import bugiamap from "./assets/bugiamap.webp";
 const routePhotos = new Map([["langbiang", langbiang], ["lomburr", lomburr], ["bugiamap", bugiamap]]);
 const steps = ["Tìm chuyến", "Điền thông tin", "Hoàn tất"];
 const personal = [
-  ["name", "Họ và tên", "text", true, "name"],
   ["phone", "Số điện thoại", "tel", true, "tel"],
+  ["name", "Họ và tên", "text", true, "name"],
   ["dob", "Ngày sinh", "date", true, "bday"],
   ["gender", "Giới tính", "text", true],
   ["identity", "CCCD / Hộ chiếu", "text", true],
