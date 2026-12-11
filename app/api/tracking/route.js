@@ -265,15 +265,29 @@ export async function POST(request) {
   if (!ticket || !uuid.test(ticket.order) || !uuid.test(ticket.departure)) return reply({ error: "Phiên tra cứu đã hết hạn. Vui lòng chọn lại người đại diện." }, 400);
   if (input.action === "customer-prefill") {
     const phone = typeof input.phone === "string" && input.phone.length <= 24 ? customerPhone(input.phone) : "";
-    if (!phone) return reply({ profile: null });
+    if (!phone) return reply(input.matchOnly === true ? { match: null } : { profile: null });
+    if (input.selection) {
+      const selection = unseal(key, "customer-selection", input.selection, 8192);
+      if (selection?.order !== ticket.order || selection.departure !== ticket.departure || selection.phone !== phone) {
+        return reply({ error: "Vui lòng tìm lại hồ sơ theo số điện thoại." }, 409);
+      }
+      return reply({ profile: selection.profile });
+    }
     const { data, error } = await client.rpc("nexa_tracking_prefill_customer",
       { p_order: ticket.order, p_departure: ticket.departure, p_phone: phone });
     if (error) return trackingError(null, error);
     if (data?.error) return trackingError(data);
-    if (!data?.name) return reply({ profile: null });
+    if (!data?.name) return reply(input.matchOnly === true ? { match: null } : { profile: null });
     const fields = Object.fromEntries(reusableFields.filter((field) => typeof data[field] === "string")
       .map((field) => [field, data[field]]));
-    return reply({ profile: maskedProfile(fields) });
+    const profile = maskedProfile(fields);
+    if (input.matchOnly === true) {
+      const selection = seal(key, "customer-selection", {
+        order: ticket.order, departure: ticket.departure, phone, profile, expires: ticket.expires,
+      });
+      return reply({ match: { name: data.name, phone, selection } });
+    }
+    return reply({ profile });
   }
   if (input.action === "slots") {
     const { data, error } = await client.rpc("nexa_list_tracking_slots", { p_order: ticket.order, p_departure: ticket.departure });

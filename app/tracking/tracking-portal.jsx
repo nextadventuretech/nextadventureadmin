@@ -37,15 +37,18 @@ function normalize(value) {
   return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "").replaceAll("đ", "d").trim();
 }
 
-function Fields({ fields, requiredByDefault = true, values, lockPhone = false, phoneEvents }) {
+function Fields({ fields, requiredByDefault = true, values, lockPhone = false, phoneEvents, phoneSuggestion }) {
   return <div className="tracking-fields">{fields.map(([key, label, type, required, autoComplete]) =>
-    <label key={key} className={type === "textarea" ? "tracking-wide" : undefined}>{label}{requiredByDefault && required && " *"}
+    <div key={key} className={type === "textarea" ? "tracking-wide" : key === "phone" ? "tracking-profile-phone" : undefined}>
+      <label>{label}{requiredByDefault && required && " *"}
       {type === "textarea" ? <textarea name={key} rows={3} maxLength={500} defaultValue={values?.[key]} />
         : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
           defaultValue={values?.[key]} readOnly={lockPhone && key === "phone"} {...(key === "phone" ? phoneEvents : {})}
           min={type === "number" ? 1 : undefined} step={type === "number" ? "any" : undefined}
           maxLength={type === "tel" ? 24 : 120} />}
-    </label>
+      </label>
+      {key === "phone" && phoneSuggestion}
+    </div>
   )}</div>;
 }
 
@@ -62,6 +65,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const profileForm = useRef(null);
   const prefilled = useRef(null);
   const requestedPhone = useRef("");
+  const phoneTimer = useRef(null);
+  const [phoneMatch, setPhoneMatch] = useState(null);
   const [prefillMessage, setPrefillMessage] = useState("");
   const [matches, setMatches] = useState(null);
   const [looking, setLooking] = useState(false);
@@ -111,8 +116,10 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   }
 
   function chooseProfile(mode = null) {
+    clearTimeout(phoneTimer.current);
     prefilled.current = null;
     requestedPhone.current = "";
+    setPhoneMatch(null);
     setPrefillMessage("");
     submission.current = null;
     setSubmitError("");
@@ -172,6 +179,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     const phone = prefillPhone(event.target.value);
     if (phone === requestedPhone.current) return;
     requestedPhone.current = "";
+    setPhoneMatch(null);
     setPrefillMessage("");
     if (!prefilled.current) return;
     for (const [name, value] of Object.entries(prefilled.current)) {
@@ -181,19 +189,42 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     prefilled.current = null;
   }
 
-  async function prefillCustomer(event) {
+  function changePrefillPhone(event) {
+    clearTimeout(phoneTimer.current);
+    clearPrefill(event);
+    const value = event.target.value;
+    if (prefillPhone(value).length >= 10) {
+      phoneTimer.current = setTimeout(() => findCustomer(value), 330);
+    }
+  }
+
+  async function findCustomer(value) {
     const form = profileForm.current;
-    const phone = prefillPhone(event.target.value);
+    const phone = prefillPhone(value);
     if (!/^\d{8,15}$/.test(phone) || phone === requestedPhone.current) return;
     requestedPhone.current = phone;
     setPrefillMessage("Đang tìm hồ sơ theo số điện thoại…");
     try {
-      const { profile } = await trackingRequest("customer-prefill", { phone });
+      const { match } = await trackingRequest("customer-prefill", { phone, matchOnly: true });
       if (!form?.isConnected || requestedPhone.current !== phone) return;
-      if (!profile) {
-        setPrefillMessage("");
-        return;
+      setPhoneMatch(match);
+      setPrefillMessage("");
+    } catch (error) {
+      if (form?.isConnected && requestedPhone.current === phone) {
+        requestedPhone.current = "";
+        setPrefillMessage(error.message || "Chưa tải được hồ sơ. Bạn vẫn có thể điền thông tin.");
       }
+    }
+  }
+
+  async function selectPhoneMatch() {
+    const form = profileForm.current;
+    const phone = phoneMatch?.phone;
+    if (!phone || requestedPhone.current !== phone) return;
+    setPhoneMatch(null);
+    try {
+      const { profile } = await trackingRequest("customer-prefill", { phone, selection: phoneMatch.selection });
+      if (!form?.isConnected || requestedPhone.current !== phone || !profile) return;
       const applied = {};
       for (const name of ["name", "dob", "gender", "identity", "email", "address"]) {
         const field = form.elements.namedItem(name);
@@ -204,10 +235,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       }
       prefilled.current = applied;
       invalidateReview();
-      setPrefillMessage("Đã điền thông tin từ hồ sơ khách. Bạn kiểm tra lại và nhập tên huy chương cho chuyến này.");
+      setPrefillMessage("Đã điền thông tin từ hồ sơ khách. Bạn có thể chỉnh sửa trước khi xác nhận.");
     } catch (error) {
       if (form?.isConnected && requestedPhone.current === phone) {
-        requestedPhone.current = "";
         setPrefillMessage(error.message || "Chưa tải được hồ sơ. Bạn vẫn có thể điền thông tin.");
       }
     }
@@ -410,7 +440,13 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             <div className="tracking-form" onChange={invalidateReview}>
               <fieldset disabled={sending || edit?.readOnly}><legend>Hồ sơ khách</legend>
                 <Fields fields={personal} values={edit?.profile} lockPhone={Boolean(edit)}
-                  phoneEvents={edit ? undefined : { onChange: clearPrefill, onBlur: prefillCustomer }} />
+                  phoneEvents={edit ? undefined : { onChange: changePrefillPhone, onBlur: (event) => {
+                    clearTimeout(phoneTimer.current);
+                    void findCustomer(event.target.value);
+                  } }}
+                  phoneSuggestion={!edit && phoneMatch && <ul className="tracking-matches tracking-phone-suggestions" aria-label="Hồ sơ khớp số điện thoại">
+                    <li><button type="button" onClick={selectPhoneMatch}><strong>{phoneMatch.name}</strong><span>{phoneMatch.phone}</span></button></li>
+                  </ul>} />
                 {prefillMessage && <p className="tracking-helper" role="status">{prefillMessage}</p>}
               </fieldset>
               <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
