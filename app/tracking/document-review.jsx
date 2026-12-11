@@ -4,8 +4,41 @@ import { useRef, useState } from "react";
 
 const titles = { contract: "Hợp đồng dịch vụ du lịch", waiver: "Biên bản cam kết và xác nhận" };
 
-export default function DocumentReview({ documents, sectionRef, readOnly = false, sending, error, onSign }) {
-  const [active, setActive] = useState("contract");
+function DocumentPaper({ title, source, signature, guestName }) {
+  const name = source.match(/^Họ và tên · (.+)$/m)?.[1] ?? guestName;
+  const blocks = source.trim().split(/\n\s*\n/);
+  const sections = [];
+  let parties = ["Đại diện Nexa", "Khách hàng"];
+  for (const block of blocks) {
+    const [heading, ...lines] = block.split("\n");
+    if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
+      parties = heading.split(" · ");
+      if (lines.length) sections.push(<p key={sections.length}>{lines.join("\n")}</p>);
+    } else if (/^(ĐIỀU \d+\.|BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
+      sections.push(<section key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></section>);
+    } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA)$/.test(heading)) {
+      sections.push(<div className="tracking-paper-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
+    } else {
+      sections.push(<p className={sections.length === 0 ? "tracking-paper-letterhead" : heading.startsWith("CỘNG HÒA") ? "tracking-paper-motto" : undefined}
+        key={sections.length}>{block}</p>);
+    }
+  }
+  return <article className="tracking-document-paper" aria-label={title}>
+    {sections}
+    <footer className="tracking-paper-signatures">
+      <div><strong>{parties[0]}</strong></div>
+      <div className="tracking-paper-customer">
+        <strong>{parties[1]}</strong>
+        {signature && <img src={signature} alt="Chữ ký khách hàng đã lưu" />}
+        {name && <span>{name}</span>}
+      </div>
+    </footer>
+  </article>;
+}
+
+export default function DocumentReview({ documents, guestName, sending, error, onPreview, onSign }) {
+  const readOnly = Boolean(documents);
+  const [active, setActive] = useState(null);
   const [opened, setOpened] = useState({});
   const [accepted, setAccepted] = useState({});
   const [hasInk, setHasInk] = useState(false);
@@ -15,10 +48,13 @@ export default function DocumentReview({ documents, sectionRef, readOnly = false
   const pointer = useRef(null);
   const count = useRef(0);
 
-  function showDocument(key) {
-    setActive(key);
-    dialog.current.showModal();
-    dialog.current.querySelector("pre").scrollTop = 0;
+  async function showDocument(key) {
+    if (sending) return;
+    const content = documents ?? await onPreview();
+    if (!content?.[key] || !dialog.current) return;
+    setActive({ title: titles[key], source: content[key] });
+    if (!dialog.current.open) dialog.current.showModal();
+    dialog.current.querySelector(".tracking-paper-scroll").scrollTop = 0;
     setOpened((current) => ({ ...current, [key]: true }));
   }
 
@@ -69,24 +105,19 @@ export default function DocumentReview({ documents, sectionRef, readOnly = false
     setHasInk(false);
   }
 
-  return <section ref={sectionRef} tabIndex={sectionRef ? -1 : undefined} className="tracking-form tracking-document-review" aria-label="Điều khoản và chữ ký">
+  return <section className="tracking-form tracking-document-review" aria-label="Điều khoản và chữ ký">
     <fieldset>
       <legend>{readOnly ? "Văn bản đã ký" : "Điều khoản và chữ ký"}</legend>
-      {!readOnly && <p className="tracking-helper">Kiểm tra thông tin trong từng văn bản, tích đồng ý và ký một lần cho cả hai.</p>}
       {Object.entries(titles).map(([key, title]) => (
         <div className="tracking-document-item" key={key}>
-          <a href="#tracking-document-title" className="tracking-document-link" onClick={(event) => {
-            event.preventDefault();
-            showDocument(key);
-          }}>{title}</a>
-          {!readOnly && <label className="tracking-check">
-            <input type="checkbox" disabled={!opened[key] || sending} checked={Boolean(accepted[key])}
-              onChange={(event) => setAccepted({ ...accepted, [key]: event.target.checked })} />
-            Tôi đã đọc và đồng ý với {title.toLocaleLowerCase("vi")}
-          </label>}
+          {!readOnly && <input type="checkbox" aria-labelledby={`tracking-agreement-${key}`} disabled={!opened[key] || sending}
+            checked={Boolean(accepted[key])} onChange={(event) => setAccepted({ ...accepted, [key]: event.target.checked })} />}
+          <a id={`tracking-agreement-${key}`} href="#tracking-document-title" className="tracking-document-link"
+            onClick={(event) => { event.preventDefault(); void showDocument(key); }}>
+            {readOnly ? title : `Tôi đã đọc và đồng ý với ${title.toLocaleLowerCase("vi")}`}
+          </a>
         </div>
       ))}
-      {readOnly && documents.signature && <img className="tracking-saved-signature" src={documents.signature} alt="Chữ ký đã lưu" />}
       {!readOnly && <>
         <p id="tracking-signature-label" className="tracking-signature-label">Chữ ký của khách</p>
         <canvas ref={canvas} width={1000} height={350} className="tracking-signature"
@@ -97,11 +128,14 @@ export default function DocumentReview({ documents, sectionRef, readOnly = false
     </fieldset>
     <dialog ref={dialog} className="tracking-document-dialog" aria-labelledby="tracking-document-title">
       <header>
-        <h3 id="tracking-document-title">{titles[active]}</h3>
+        <h3 id="tracking-document-title">{active?.title}</h3>
         <button type="button" className="tracking-secondary" onClick={() => dialog.current.close()} autoFocus>Đóng</button>
       </header>
-      <pre tabIndex={0}>{documents[active]}</pre>
+      <div className="tracking-paper-scroll" tabIndex={0}>
+        {active && <DocumentPaper {...active} signature={documents?.signature} guestName={guestName} />}
+      </div>
     </dialog>
+    {sending && !hasInk && <p className="tracking-helper" role="status">Đang chuẩn bị văn bản…</p>}
     {error && <p className="tracking-helper" role="alert">{error}</p>}
     {!readOnly && <div className="tracking-actions">
       <button className="tracking-primary" type="button" disabled={sending || !accepted.contract || !accepted.waiver || !hasInk}

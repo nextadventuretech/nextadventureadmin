@@ -57,6 +57,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const [query, setQuery] = useState("");
   const [leader, setLeader] = useState(null);
   const [review, setReview] = useState(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
+  const profileForm = useRef(null);
   const [matches, setMatches] = useState(null);
   const [looking, setLooking] = useState(false);
   const [lookupError, setLookupError] = useState("");
@@ -71,7 +73,6 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const [confirmedSlot, setConfirmedSlot] = useState(null);
   const heading = useRef(null);
   const panelBody = useRef(null);
-  const reviewSection = useRef(null);
   const routeList = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   const route = routes.find(({ name }) => name === routeId);
@@ -159,13 +160,14 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   function invalidateReview() {
     if (!review) return;
     setReview(null);
+    setReviewRevision((revision) => revision + 1);
     setSubmitError("");
   }
 
-  async function previewProfile(event) {
-    event.preventDefault();
-    if (sending || !leader || edit?.documents || review) return;
-    const fields = new FormData(event.currentTarget);
+  async function previewProfile() {
+    if (review) return review.documents;
+    if (sending || !leader || !profileForm.current?.reportValidity()) return null;
+    const fields = new FormData(profileForm.current);
     const documentsOnly = edit?.readOnly === true;
     const accepted = fields.get("accepted") === "on";
     fields.delete("accepted");
@@ -179,6 +181,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       };
       const result = await trackingRequest("preview-documents", request);
       setReview({ ...result, request });
+      return result.documents;
     } catch (error) {
       setSubmitError(error.message || "Chưa tạo được văn bản.");
     } finally {
@@ -209,10 +212,6 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     if (panelBody.current) panelBody.current.scrollTop = 0;
     if (step > 0) heading.current?.focus({ preventScroll: true });
   }, [step, profileMode]);
-
-  useEffect(() => {
-    if (review) reviewSection.current?.focus();
-  }, [review]);
 
   function measureRoutes() {
     const list = routeList.current;
@@ -346,7 +345,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             </div>
           </form>}
 
-          {step === 1 && profileMode && <form className="tracking-form tracking-profile" onSubmit={previewProfile}>
+          {step === 1 && profileMode && <form ref={profileForm} className="tracking-form tracking-profile" onSubmit={(event) => event.preventDefault()}>
             <p className="tracking-summary"><strong>{route.name}</strong> · {dateLabel(date)} <span>Người đại diện {leader.name}</span></p>
             {edit && <p className="tracking-helper">{edit.readOnly
               ? edit.documents ? "Hồ sơ đã được xác nhận và chỉ có thể xem lại."
@@ -361,14 +360,11 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
               <fieldset disabled={sending || edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>
             </div>
-            {edit?.readOnly && edit.documents && <DocumentReview documents={edit.documents} readOnly />}
             {!edit?.documents && <label className="tracking-check"><input type="checkbox" name="accepted" required disabled={sending} onChange={invalidateReview} /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
-            {review && <DocumentReview sectionRef={reviewSection} documents={review.documents}
-              sending={sending} error={submitError} onSign={signDocuments} />}
-            {!review && submitError && <p className="tracking-helper" role="alert">{submitError}</p>}
+            <DocumentReview key={reviewRevision} documents={edit?.documents} guestName={edit?.profile.name}
+              sending={sending} error={submitError} onPreview={previewProfile} onSign={signDocuments} />
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" disabled={sending} onClick={() => chooseProfile()}>Quay lại</button>
-              {!edit?.documents && !review && <button className="tracking-primary" disabled={sending}>{sending ? "Đang chuẩn bị…" : "Xem và ký văn bản"} <span aria-hidden="true">→</span></button>}
             </div>
           </form>}
 

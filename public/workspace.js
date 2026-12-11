@@ -833,7 +833,7 @@ function renderOrderList() {
               ${!current.cancelled ? `<button type="button" class="alt" data-guest-form-order="${esc(current.id)}" aria-haspopup="dialog">Form khách hàng</button>` : ""}
             </div></div>
             <div data-expanded-guests></div>
-            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span></td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
+            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span>${contractNumberLabel(g.id)}</td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
           </section>
         </div>
         <div class="nexa-order-side">
@@ -1479,7 +1479,7 @@ async function loadStaffOrderDetail(panel) {
       <caption>Danh sách khách</caption>
       <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>${guests.map((guest) => `<tr>
-        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span></td>
+        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span>${contractNumberLabel(guest.id)}</td>
         <td data-label="Điện thoại" data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
         <td data-label="Gói" data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
         <td data-label="Giá" data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
@@ -3474,6 +3474,10 @@ function templateSettings() {
   });
 }
 
+function contractNumberLabel(bookingId) {
+  return `<small class="guest-contract-number">Mã hợp đồng <strong>${esc(bookingId)}</strong></small>`;
+}
+
 function documentsPage() {
   const orders = [...db.orders, ...staffOrders.map((order) => orderWithGuests(order.id))].filter((order) => order?.guests.length);
   $("main").insertAdjacentHTML("beforeend", orders.map((order) => {
@@ -3482,7 +3486,7 @@ function documentsPage() {
       <summary><strong>${esc(order.tour)}</strong> · ${esc(order.date)} · ${esc(order.id)} · ${signed}/${order.guests.length} đã ký thử</summary>
       <div class="order-details">${order.guests.map((guest) => `<p>
         ${esc(guest.name)} · ${db.documents[guest.id] ? "Đã ký thử" : "Chưa ký"}
-        <button type="button" class="alt" data-document-order="${esc(order.id)}" data-document-guest="${esc(guest.id)}">Xem hợp đồng</button>
+        <span class="guest-contract-number">Mã hợp đồng <button type="button" class="document-link" data-document-order="${esc(order.id)}" data-document-guest="${esc(guest.id)}">${esc(guest.id)}</button></span>
       </p>`).join("")}</div>
     </details>`;
   }).join("") || '<p class="panel">Chưa có văn bản theo khách.</p>');

@@ -143,7 +143,8 @@
   .tracking-route { min-height: 80px; }
 }
 
-.tracking-document-item { display: grid; gap: .45rem; margin: .75rem 0; justify-items: start; }
+.tracking-document-item { display: flex; align-items: baseline; gap: .55rem; margin: .65rem 0; }
+.tracking-document-item input { flex: 0 0 auto; }
 .tracking-document-link { color: #245865; font-weight: 650; text-decoration: underline; text-underline-offset: .18em; }
 .tracking-document-link:hover { color: #173d47; }
 .tracking-signature-label { margin: 1rem 0 .4rem; font-weight: 600; }
@@ -158,18 +159,50 @@
   cursor: crosshair;
   touch-action: none;
 }
-.tracking-saved-signature { display: block; width: min(100%, 21rem); height: auto; }
 .tracking-document-dialog {
   width: min(calc(100% - 1.5rem), 48rem);
   max-height: calc(100dvh - 1.5rem);
   padding: clamp(.8rem, 3vw, 1.6rem);
   color: #172618;
-  background: #fffefa;
+  background: #f0eee8;
   border: 1px solid #aeb7ad;
   border-radius: 12px;
 }
 .tracking-document-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .tracking-document-dialog::backdrop { background: #14251db3; }
-.tracking-document-dialog header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.tracking-document-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .tracking-document-dialog h3 { margin: 0; font-size: 1.1rem; }
-.tracking-document-dialog pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.55; }
+.tracking-paper-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  margin-top: .8rem;
+  padding: .25rem clamp(0px, 1.6vw, 1rem) .8rem;
+}
+.tracking-document-paper {
+  background: #fff;
+  border: 1px solid #dedbd2;
+  box-shadow: 0 4px 12px #302b1f12;
+  padding: clamp(.85rem, 4vw, 2.6rem);
+  color: #20251f;
+  font: clamp(.85rem, 1.4vw, 1rem)/1.6 "Times New Roman", serif;
+  overflow-wrap: anywhere;
+}
+.tracking-document-paper p { margin: 0 0 .9rem; white-space: pre-wrap; }
+.tracking-document-paper h4 { margin: 1rem 0 .35rem; font-size: 1em; }
+.tracking-paper-letterhead { border-bottom: 1px solid #dedbd2; padding-bottom: .65rem; }
+.tracking-paper-letterhead::first-line { font-weight: 700; color: #213f3e; }
+.tracking-paper-motto, .tracking-paper-title { text-align: center; }
+.tracking-paper-title h4 { font-size: clamp(1rem, 2.3vw, 1.35rem); }
+.tracking-paper-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(.5rem, 3vw, 1.6rem);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #dedbd2;
+  text-align: center;
+}
+.tracking-paper-customer { grid-column: 2; display: grid; justify-items: center; gap: .45rem; }
+.tracking-paper-customer img { width: min(100%, 12rem); height: auto; }
+.tracking-paper-customer span { font-weight: 600; }

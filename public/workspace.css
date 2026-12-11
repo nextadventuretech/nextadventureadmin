@@ -1292,3 +1292,22 @@ dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 
   background: transparent;
 }
 .operation-role-remove:hover, .operation-role-remove:focus-visible { background: #fdebee; }
+
+.guest-contract-number {
+  display: block;
+  margin-top: .25rem;
+  color: #486176;
+  font-size: .8rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.guest-contract-number .document-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
