@@ -1605,7 +1605,7 @@ function renderCustomerList() {
       <label for="search">Tìm khách hàng</label>
       <input id="search" type="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"></div>
       <p class="mobile-table-hint" id="customers-scroll-hint">Vuốt ngang để xem thêm cột</p>
-      <div class="scroll" tabindex="0" role="region" aria-label="Bảng khách hàng" aria-describedby="customers-scroll-hint"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
+      <div class="scroll" tabindex="0" role="region" aria-label="Bảng khách hàng" aria-describedby="customers-scroll-hint"><table><thead><tr><th scope="col">Mã khách hàng</th><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
         <th scope="col">Số đơn</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th></tr></thead><tbody id="results"></tbody></table></div></section>`;
   }
   customers();
@@ -1618,7 +1618,7 @@ function customers() {
     const message = customerDirectoryState === "error"
       ? "Chưa tải được danh sách khách hàng. Hãy mở lại mục Khách hàng."
       : "Đang tải danh sách khách hàng…";
-    results.innerHTML = `<tr><td colspan="5"><span role="status">${message}</span></td></tr>`;
+    results.innerHTML = `<tr><td colspan="6"><span role="status">${message}</span></td></tr>`;
     return;
   }
   const focusedName = document.activeElement?.dataset.customerDetail;
@@ -1660,11 +1660,12 @@ function customers() {
       profile[key] = bookings.find((booking) => booking.profile?.[key])?.profile[key] ?? profile[key];
     }
     return `<tr data-customer-id="${esc(customer.id)}">
+      <td class="customer-code"><code>${esc(customer.customer_code || "—")}</code></td>
       <th scope="row"><button type="button" class="order-code" data-customer-detail="${esc(customer.id)}"
         aria-controls="${esc(detailsId)}" aria-expanded="${expanded}">${esc(guestName)}</button></th>
       <td>${esc(customer.phone)}</td><td class="order-count">${ordersReady ? orders.length : "—"}</td>
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
-    </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="5">
+    </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="6">
       ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
       <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
       ${customerDetails([["full_name", "Họ và tên"], ["phone", "Số điện thoại"], ...fixedFields],
@@ -1684,7 +1685,7 @@ function customers() {
         </details>`).join("")}
       </article>`).join("") || '<p class="muted">Khách này chưa có đơn hàng liên kết.</p>'}`}` : ""}
     </td></tr>`;
-  }).join("") || '<tr><td colspan="5">Không tìm thấy khách hàng.</td></tr>';
+  }).join("") || '<tr><td colspan="6">Không tìm thấy khách hàng.</td></tr>';
   if (focusedName) results.querySelector(`[data-customer-detail="${CSS.escape(focusedName)}"]`)?.focus();
 }
 

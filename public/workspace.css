@@ -665,6 +665,8 @@ dialog:has(.participation-confirmation) {
   background: #edf3fa;
 }
 .customer-list table { min-width: 720px; }
+.customer-list .customer-code { max-width: 13rem; overflow-wrap: anywhere; }
+.customer-list .customer-code code { font-size: .8rem; }
 .customer-detail-row td { background: #f6f9fd; padding: 16px 18px; }
 .customer-detail-row h3:first-child { margin-top: 0; }
 .customer-linked-order + .customer-linked-order { margin-top: 12px; border-top: 1px solid #dce5ef; }
