@@ -1218,3 +1218,34 @@ dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+.order-customer-picker { position: relative; min-width: 0; }
+.order-customer-suggestions {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  z-index: 4;
+  max-height: 17rem;
+  overflow: auto;
+  padding: 3px;
+  background: #fff;
+  border: 1px solid #b9c9da;
+  border-radius: 7px;
+  box-shadow: 0 5px 16px #18304722;
+}
+.order-customer-suggestions button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  background: #fff;
+  color: #183047;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.order-customer-suggestions button:is(:hover,[aria-selected="true"]) { background: #edf4f8; }
+.order-customer-suggestions button span { color: #486176; white-space: nowrap; }

@@ -7,7 +7,7 @@ import { orderChange, validOrderChange, validOrderDetail } from "../../../order-
 import { validRoutePhotos } from "../../../route-photos";
 import { validOperationRoles, validOperationsPeople, validRouteSchedules } from "../../../scoped-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
-import { readCustomerDirectory, readCustomerProfile, updateCustomerDirectory } from "../../../customer-directory";
+import { readCustomerDirectory, readCustomerProfile, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -30,12 +30,14 @@ async function storage(request, required = []) {
 
 export async function GET(request) {
   const params = request.nextUrl.searchParams;
-  const required = params.has("customerProfile") ? ["customer_service", "customers"]
+  const required = params.has("customerSuggest") ? ["customer_service"]
+    : params.has("customerProfile") ? ["customer_service", "customers"]
     : params.has("editOrder") ? ["customer_service", "operations"]
     : params.has("orderChanges") ? ["customer_service", "operations", "customers", "accounting"]
       : params.has("orderId") ? ["customer_service"] : [];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
+  if (params.has("customerSuggest")) return suggestOrderCustomers(client, params.get("customerSuggest"));
   if (params.has("customerProfile")) return readCustomerProfile(client, params.get("customerProfile"));
   if (params.get("customerDirectory") === "1") return readCustomerDirectory(client);
   if (request.nextUrl.searchParams.get("roster") === "1") {

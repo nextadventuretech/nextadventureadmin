@@ -19,6 +19,14 @@ export async function readCustomerDirectory(client) {
   }
 }
 
+export async function suggestOrderCustomers(client, query) {
+  const term = query.trim().replace(/\s+/g, " ");
+  if (term.length < 2 || term.length > 120) return reply([]);
+  const { data, error } = await client.rpc("nexa_suggest_order_customers", { p_query: term });
+  if (error || !Array.isArray(data)) return reply({ error: "Chưa tìm được khách hàng." }, 503);
+  return reply(data);
+}
+
 export async function readCustomerProfile(client, value) {
   const phone = customerPhone(value);
   if (!phone) return reply({ profile: null });

@@ -6,7 +6,7 @@ import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
-import { readCustomerDirectory, updateCustomerDirectory } from "../../../customer-directory";
+import { readCustomerDirectory, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
 
 async function session(request) {
   const scope = request.nextUrl.searchParams.get("module");
@@ -29,6 +29,11 @@ export async function GET(request) {
   const access = await session(request);
   if (access instanceof Response) return access;
   const { scopes, policy, client } = access;
+  const customerQuery = request.nextUrl.searchParams.get("customerSuggest");
+  if (customerQuery !== null) {
+    if (!scopes.includes("customer_service")) return reply({ error: "Bạn chưa được cấp quyền Tạo đơn." }, 403);
+    return suggestOrderCustomers(client, customerQuery);
+  }
   const operationsState = request.nextUrl.searchParams.get("operationsState") === "1";
   if (operationsState && !scopes.includes("operations")) {
     return reply({ error: "Bạn chưa được cấp module Cung đường." }, 403);

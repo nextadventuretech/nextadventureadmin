@@ -163,7 +163,7 @@ function workspaceStatus(message, tone = "") {
 
 async function workspaceFetch(path, options) {
   const workspaceSnapshot = path === "/api/admin/workspace" && (!options?.method || options.method === "PUT");
-  if (workspaceScope && (workspaceScope !== "staff" || workspaceSnapshot || path.includes("?roster=1") || path.includes("?customerDirectory=1"))
+  if (workspaceScope && (workspaceScope !== "staff" || workspaceSnapshot || path.startsWith("/api/admin/workspace?customerSuggest=") || path.includes("?roster=1") || path.includes("?customerDirectory=1"))
       && path.startsWith("/api/admin/workspace")) {
     const url = new URL(path, location.origin);
     url.pathname = "/api/staff/module-workspace";
@@ -2168,11 +2168,93 @@ async function addPrice(event) {
     if (priceRoute === name && $("priceSaveStatus")) $("priceSaveStatus").textContent = message;
   }
 }
+function orderCustomerField(id, label, type) {
+  return `<div class="order-customer-picker"><label for="${id}">${label}</label>
+    <input id="${id}" type="${type}" autocomplete="off" role="combobox" aria-autocomplete="list"
+      aria-controls="${id}-suggestions" aria-expanded="false" ${id === "phone" ? 'oninput="calc()"' : ""}>
+    <div id="${id}-suggestions" class="order-customer-suggestions" role="listbox" aria-label="Khách hàng gợi ý" hidden></div></div>`;
+}
+
+function bindOrderCustomerSuggestions(input) {
+  const list = $(input.id + "-suggestions");
+  let matches = [];
+  let selected = -1;
+  let timer;
+  let searchVersion = 0;
+  const close = () => {
+    clearTimeout(timer);
+    searchVersion++;
+    matches = [];
+    selected = -1;
+    list.hidden = true;
+    list.replaceChildren();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+
+  function choose(index) {
+    const customer = matches[index];
+    if (!customer) return;
+    $("rep").value = customer.full_name;
+    $("phone").value = customer.phone;
+    close();
+    calc();
+  }
+
+  input.addEventListener("input", () => {
+    close();
+    const query = input.value.trim();
+    if (input.id === "phone" ? query.replace(/\D/g, "").length < 3 : query.length < 2) return;
+    const version = searchVersion;
+    timer = setTimeout(async () => {
+      try {
+        const response = await workspaceFetch("/api/admin/workspace?customerSuggest=" + encodeURIComponent(query), { cache: "no-store" });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (version !== searchVersion || !input.isConnected || document.activeElement !== input || !result.length) return;
+        matches = result;
+        list.innerHTML = matches.map((customer, index) => `<button type="button" role="option" tabindex="-1"
+          id="${input.id}-suggestion-${index}" data-suggestion="${index}" aria-selected="false">
+          <strong>${esc(customer.full_name)}</strong><span>${esc(customer.phone)}</span></button>`).join("");
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+      } catch { /* Manual entry remains available. */ }
+    }, 220);
+  });
+  input.addEventListener("blur", () => close());
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-suggestion]");
+    if (option) choose(Number(option.dataset.suggestion));
+  });
+  input.addEventListener("keydown", (event) => {
+    if (list.hidden) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "Enter" && selected >= 0) {
+      event.preventDefault();
+      choose(selected);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      selected = selected < 0 ? (delta === 1 ? 0 : matches.length - 1)
+        : (selected + delta + matches.length) % matches.length;
+      [...list.children].forEach((option, index) => option.setAttribute("aria-selected", String(index === selected)));
+      const option = list.children[selected];
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
 function form() {
   draft = { rows: [] };
   $("main").innerHTML +=
-    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid"><div><label>Người đại diện</label><input id="rep"></div><div><label>Điện thoại</label><input id="phone" oninput="calc()"></div><div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="refreshOrderDates()">${db.routes.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><select id="date" required onchange="reprice()">${departureOptions(db.routes[0])}</select></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
+    `<div class="panel"><h3>Thông tin đơn hàng</h3><div class="grid">${orderCustomerField("rep", "Người đại diện", "text")}${orderCustomerField("phone", "Điện thoại", "tel")}<div><label>Nguồn khách</label><select id="source">${db.sources.map((x) => `<option>${esc(x)}</option>`).join("")}</select></div><div><label>Chiến dịch</label><input id="campaign"></div><div><label>Cung</label><select id="tour" onchange="refreshOrderDates()">${db.routes.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div><div><label>Ngày khởi hành</label><select id="date" required onchange="reprice()">${departureOptions(db.routes[0])}</select></div><div><label>Số khách</label><input id="qty" type="number" min="1" max="100" value="1" onchange="rows()"></div><div><label>Giảm giá nhóm (%)</label><input id="disc" type="number" min="0" max="100" value="0" oninput="calc()"></div></div></div><div class="panel"><h3>Chi tiết từng khách</h3><div id="rows"></div><div id="totals"></div></div><div class="panel"><h3>Thanh toán nhóm — phân bổ từng khách</h3><label>Người thanh toán (để trống = đại diện)</label><input id="draftPayer"><label>Tổng tiền thực nhận (VNĐ)</label><input id="draftAmount" type="text" inputmode="numeric" data-money min="0" value="0" oninput="calc()"><label>Mã giao dịch / ghi chú</label><input id="draftRef"><p><button class="alt" onclick="draftAllocate(500000)">Cọc 500.000 đ/khách</button> <button class="alt" onclick="draftAllocate(1000000)">Cọc 1.000.000 đ/khách</button> <button class="alt" onclick="draftAllocate('equal')">Chia đều</button> <button class="alt" onclick="draftAllocate('full')">Thanh toán đủ</button></p><div id="draftAlloc" class="scroll"></div><p id="draftSummary"></p><button class="gold" onclick="create()">Lưu đơn hàng</button></div>`;
   rows();
+  bindOrderCustomerSuggestions($("rep"));
+  bindOrderCustomerSuggestions($("phone"));
 }
 function rows() {
   let n = Math.min(100, Math.max(1, Math.floor(num($("qty").value))));
