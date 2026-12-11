@@ -28,8 +28,10 @@ export default async function ManageEntry({ searchParams, workspace = false, pat
   const initialWorkspace = configured && query?.signedOut === undefined && token && token.length <= 3500
     && (mode === "staff" || mode === "owner") ? mode : null;
   if (workspace && !initialWorkspace) {
-    const queryString = typeof query?.order_id === "string" ? new URLSearchParams({ order_id: query.order_id }) : "";
-    const next = routes.destination(path + (queryString ? "?" + queryString : ""));
+    const queryString = new URLSearchParams();
+    if (typeof query?.order_id === "string") queryString.set("order_id", query.order_id);
+    if (typeof query?.contract_id === "string") queryString.set("contract_id", query.contract_id);
+    const next = routes.destination(path + (queryString.size ? "?" + queryString : ""));
     redirect(path === "/" ? "/login" : "/login?" + new URLSearchParams({ next }));
   }
   return <StaffWorkspace url={configured ? url : null} publishableKey={configured ? key : null}

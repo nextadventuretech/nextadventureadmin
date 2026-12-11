@@ -17,14 +17,25 @@ const manageRoutes = (() => {
   const pages = new Map(Object.entries(paths).map(([page, path]) => [path, page]));
   const orderIdPattern = /^(?:NX-ORD-\d{1,20}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
 
+  const contractIdPattern = /^(?:NX-BK-\d{1,20}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
+
   function parse(path, query) {
     const page = path === "/" ? "Tổng quan" : pages.get(path);
     if (!page) return null;
-    const id = path === "/order" ? new URLSearchParams(query).get("order_id") : null;
-    return { page, orderId: orderIdPattern.test(id ?? "") ? id : null };
+    const params = new URLSearchParams(query);
+    const orderId = params.get("order_id");
+    const validOrder = orderIdPattern.test(orderId ?? "") ? orderId : null;
+    if (path === "/contracts") {
+      const contractId = params.get("contract_id");
+      if (validOrder && contractIdPattern.test(contractId ?? "")) return { page, orderId: validOrder, contractId };
+    }
+    return { page, orderId: path === "/order" ? validOrder : null };
   }
 
-  function href(page, orderId) {
+  function href(page, orderId, contractId) {
+    if (page === "Hợp đồng" && orderId && contractId) {
+      return paths[page] + "?" + new URLSearchParams({ order_id: orderId, contract_id: contractId });
+    }
     return page === "Đơn hàng" && orderId
       ? paths[page] + "?" + new URLSearchParams({ order_id: orderId })
       : paths[page];
@@ -34,7 +45,7 @@ const manageRoutes = (() => {
     if (typeof value !== "string") return paths["Tổng quan"];
     const [path, query] = value.split("?");
     const route = parse(path, query);
-    return route ? href(route.page, route.orderId) : paths["Tổng quan"];
+    return route ? href(route.page, route.orderId, route.contractId) : paths["Tổng quan"];
   }
 
   return { parse, href, destination };

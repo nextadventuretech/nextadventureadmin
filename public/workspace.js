@@ -365,7 +365,7 @@ function toggleMobileMenu(open = !$("mobile-menu-toggle").closest("aside").class
 function syncWorkspacePath(mode) {
   if (window.parent === window) return;
   const { location, history } = window.parent;
-  const path = manageRoutes.href(page, selectedOrderId);
+  const path = manageRoutes.href(page, selectedContract?.orderId ?? selectedOrderId, selectedContract?.bookingId);
   if (path && location.pathname + location.search !== path) {
     if (mode === "replace") history.replaceState(null, "", path);
     else history.pushState(null, "", path);
@@ -390,7 +390,7 @@ function restoreWorkspacePage(initial = false) {
     render();
     return;
   }
-  go(destination, permitted ? route.orderId : null, "replace", initial);
+  go(destination, permitted ? route.orderId : null, "replace", initial, permitted ? route.contractId : null);
 }
 
 window.addEventListener("message", (event) => {
@@ -398,11 +398,17 @@ window.addEventListener("message", (event) => {
       event.data?.type === "nexa:restore-page" && workspacePermissions) restoreWorkspacePage();
 });
 
-function go(p, orderId = null, historyMode = "push", initial = false) {
+function go(p, orderId = null, historyMode = "push", initial = false, contractId = null) {
   if (!allowed().includes(p)) return;
   if ($("mobile-menu-toggle")) toggleMobileMenu(false);
   if (p === "Danh sách Cung") priceRoute = "";
+  if (selectedContract && $("dlg").open) {
+    $("dlg").querySelector(".document-reader[open]")?.close();
+    $("dlg").close();
+  }
   selectedOrderId = p === "Đơn hàng" ? orderId : null;
+  selectedContract = p === "Hợp đồng" && orderId && contractId ? { orderId, bookingId: contractId } : null;
+  pendingContractOpen = Boolean(selectedContract);
   if (!initial || page !== "Khách hàng" || p !== page) expandedCustomerId = null;
   if (p === "Điều hành") {
     operationsReady = false;
@@ -465,7 +471,7 @@ async function refreshSharedRoster(view, { refreshDirectory = true } = {}) {
     });
     if (view === "Khách hàng") customerOrdersState = "ready";
     if (page === view && view === "Khách hàng") customers();
-    else if (page === view && !$("main").contains(document.activeElement) && !$("dlg").open) render();
+    else if (page === view && !$("dlg").open && (pendingContractOpen || !$("main").contains(document.activeElement))) render();
     return true;
   } catch {
     if (view === "Khách hàng") {
@@ -664,6 +670,8 @@ function render() {
   if (page === "Điều hành") operationsPage(expandedRoutes);
 }
 let selectedOrderId = null;
+let selectedContract = null;
+let pendingContractOpen = false;
 let orderSearch = "";
 let orderTourFilter = "";
 let orderDateFilter = "";
@@ -833,7 +841,7 @@ function renderOrderList() {
               ${!current.cancelled ? `<button type="button" class="alt" data-guest-form-order="${esc(current.id)}" aria-haspopup="dialog">Form khách hàng</button>` : ""}
             </div></div>
             <div data-expanded-guests></div>
-            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span>${contractNumberLabel(g.id)}</td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
+            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span>${contractNumberLabel(o.id, g.id)}</td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
           </section>
         </div>
         <div class="nexa-order-side">
@@ -1479,7 +1487,7 @@ async function loadStaffOrderDetail(panel) {
       <caption>Danh sách khách</caption>
       <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>${guests.map((guest) => `<tr>
-        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span>${contractNumberLabel(guest.id)}</td>
+        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span>${contractNumberLabel(data.id, guest.id)}</td>
         <td data-label="Điện thoại" data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
         <td data-label="Gói" data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
         <td data-label="Giá" data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
@@ -3474,8 +3482,13 @@ function templateSettings() {
   });
 }
 
-function contractNumberLabel(bookingId) {
-  return `<small class="guest-contract-number">Mã hợp đồng <strong>${esc(bookingId)}</strong></small>`;
+function contractNumberLabel(orderId, bookingId) {
+  const number = esc(bookingId);
+  const code = allowed().includes("Hợp đồng")
+    ? `<a class="document-link" href="${esc(manageRoutes.href("Hợp đồng", orderId, bookingId))}" target="_top"
+        data-open-contract data-order-id="${esc(orderId)}" data-booking-id="${number}">${number}</a>`
+    : `<strong>${number}</strong>`;
+  return `<small class="guest-contract-number">Mã hợp đồng ${code}</small>`;
 }
 
 function documentsPage() {
@@ -3490,6 +3503,13 @@ function documentsPage() {
       </p>`).join("")}</div>
     </details>`;
   }).join("") || '<p class="panel">Chưa có văn bản theo khách.</p>');
+  if (pendingContractOpen && selectedContract &&
+    orders.some((order) => order.id === selectedContract.orderId &&
+      order.guests.some((guest) => guest.id === selectedContract.bookingId))) {
+    pendingContractOpen = false;
+    docView(selectedContract.orderId, selectedContract.bookingId);
+    $("read-contract")?.click();
+  }
 }
 
 const nexaLegalName = travelDocuments.legalName;
@@ -3898,6 +3918,12 @@ $("main").addEventListener("click", (event) => {
     settingsSection = settingsTab.dataset.settingsSection;
     render();
     $("main").querySelector('button[data-settings-section][aria-pressed="true"]')?.focus();
+  }
+  const contractLink = event.target.closest("a[data-open-contract]");
+  if (contractLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    go("Hợp đồng", contractLink.dataset.orderId, "push", false, contractLink.dataset.bookingId);
+    return;
   }
   const documentButton = event.target.closest("button[data-document-order]");
   if (documentButton && allowed().includes("Hợp đồng")) {
