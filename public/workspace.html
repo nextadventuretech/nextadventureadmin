@@ -4,11 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>NEXA Management</title>
-    <link rel="stylesheet" href="./workspace.css?v=nexa-save-status" />
+    <link rel="stylesheet" href="./workspace.css?v=nexa-sidebar-logo" />
   </head>
   <body>
     <aside>
-      <header class="workspace-brand"><span class="workspace-brand-mark" aria-hidden="true">N</span><h1>NEXA</h1></header>
+      <header class="workspace-brand">
+        <span class="workspace-brand-mark" aria-hidden="true"><img src="/nexa-brand.png" alt=""></span>
+        <h1>NEXA</h1>
+        <div class="workspace-identity" id="workspace-identity" hidden>
+          <strong data-workspace-role></strong>
+          <span data-workspace-email></span>
+        </div>
+      </header>
       <button type="button" class="gold nav-create-order" id="nav-create-order" aria-label="Tạo đơn nhanh"
         title="Tạo đơn nhanh" onclick="go('Tạo đơn')" hidden><span class="nav-create-icon" aria-hidden="true">+</span>
         <span class="nav-label">Tạo đơn</span></button>

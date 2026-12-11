@@ -18,6 +18,14 @@ function enterWorkspace() {
   }
 }
 
+function showWorkspaceIdentity(frame, identity) {
+  const badge = frame?.contentDocument?.getElementById("workspace-identity");
+  if (!badge || !identity) return;
+  badge.querySelector("[data-workspace-role]").textContent = identity.role === "owner" ? "Admin" : "Nhân viên";
+  badge.querySelector("[data-workspace-email]").textContent = identity.email;
+  badge.hidden = false;
+}
+
 function ownerSession(intent, token, scope) {
   return fetch("/api/admin/session", {
     method: "POST",
@@ -37,6 +45,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
   const ownerActive = useRef(false);
   const workspaceScope = useRef(initialWorkspace === "staff" ? "staff" : null);
   const ownerFrame = useRef(null);
+  const workspaceIdentity = useRef(null);
   const recoveringFrame = useRef(false);
   const refreshedOwnerToken = useRef(null);
   const ownerRefresh = useRef(null);
@@ -79,6 +88,8 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
     const { role } = await response.json();
     if (generation !== sessionGeneration.current) return;
     workspaceScope.current = role === "owner" ? null : "staff";
+    workspaceIdentity.current = { role, email: session.user.email ?? "" };
+    showWorkspaceIdentity(ownerFrame.current, workspaceIdentity.current);
     ownerActive.current = true;
     refreshedOwnerToken.current = session.access_token;
     setWorkspaceMode(role === "owner" ? "owner" : "staff");
@@ -100,6 +111,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
         ownerActive.current = false;
         workspaceScope.current = null;
         refreshedOwnerToken.current = null;
+        workspaceIdentity.current = null;
         setWorkspaceMode(null);
         setEntryPath("/login");
         void ownerSession("close-workspace").catch(() => {});
@@ -128,6 +140,8 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
           if (digest && Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") === initialSessionDigest) {
             ownerActive.current = true;
             refreshedOwnerToken.current = token;
+            workspaceIdentity.current = { role: initialWorkspace, email: data.session.user.email ?? "" };
+            showWorkspaceIdentity(ownerFrame.current, workspaceIdentity.current);
             enterWorkspace();
             const frame = ownerFrame.current?.contentDocument;
             if (frame?.readyState === "complete" && frame.location?.pathname === "/workspace.html"
@@ -212,6 +226,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
     const frame = ownerFrame.current;
     if (!frame) return;
     if (frame.contentDocument?.getElementById("main")) {
+      showWorkspaceIdentity(frame, workspaceIdentity.current);
       recoveringFrame.current = false;
       return;
     }
