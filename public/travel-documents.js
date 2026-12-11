@@ -8,7 +8,7 @@ const formatMoney = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumF
 const money = (value) => formatMoney.format(value || 0) + ' đ';
 function build(o, g, templates, date, { showPayment = true } = {}) {
   const profile = g.profile || {};
-  const tour = `${o.tour} · Khởi hành ${o.date} · Mã đơn ${o.id} · Mã khách ${g.id}`;
+  const tour = `${o.tour} · Khởi hành ${o.date}`;
   const company = `${nexaLegalName}
 Trụ sở · ${nexaRegisteredAddress}
 Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
@@ -23,7 +23,7 @@ CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
 
 HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA
-Số tham chiếu: ${g.id}
+Số: ${g.id}
 TP. Hồ Chí Minh, ngày ${date.replace(/^(..)\/(..)\/(....)$/, "$1 tháng $2 năm $3")}
 Mẫu thử nghiệm
 
@@ -83,7 +83,7 @@ Mẫu thử nghiệm · Ngày lập ${date}
 THÔNG TIN KHÁCH HÀNG
 ${guest}
 Ngày sinh · ${profile.dob || "Chưa cung cấp"}
-${tour}
+${tour} · Mã đơn ${o.id} · Mã khách ${g.id}
 
 Biên bản ghi nhận việc khách tự nguyện tham gia chương trình và các nguyên tắc phối hợp an toàn trước và trong hành trình.
 
