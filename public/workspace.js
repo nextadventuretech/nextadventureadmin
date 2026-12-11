@@ -355,6 +355,13 @@ function toggleSidebar() {
   toggle.firstElementChild.textContent = compact ? "⇥" : "⇤";
 }
 
+function toggleMobileMenu(open = !$("mobile-menu-toggle").closest("aside").classList.contains("mobile-menu-open")) {
+  const toggle = $("mobile-menu-toggle");
+  toggle.closest("aside").classList.toggle("mobile-menu-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.querySelector("span").textContent = open ? "Đóng menu" : "Menu";
+}
+
 function syncWorkspacePath(mode) {
   if (window.parent === window) return;
   const { location, history } = window.parent;
@@ -393,6 +400,7 @@ window.addEventListener("message", (event) => {
 
 function go(p, orderId = null, historyMode = "push", initial = false) {
   if (!allowed().includes(p)) return;
+  if ($("mobile-menu-toggle")) toggleMobileMenu(false);
   if (p === "Danh sách Cung") priceRoute = "";
   selectedOrderId = p === "Đơn hàng" ? orderId : null;
   if (!initial || page !== "Khách hàng" || p !== page) expandedCustomerId = null;
@@ -541,7 +549,7 @@ function renderNavigation() {
     const visible = targets.filter((target) => pages.includes(target));
     if (!visible.length) return "";
     return `<details class="nav-group" data-nav-group="${name}" ${openGroups.has(name) ? "open" : ""}>
-      <summary title="${name}" onclick="if (document.body.classList.contains('compact-sidebar')) { event.preventDefault(); toggleSidebar(); this.parentElement.open = true; }"
+      <summary title="${name}" onclick="if (matchMedia('(min-width: 701px)').matches && document.body.classList.contains('compact-sidebar')) { event.preventDefault(); toggleSidebar(); this.parentElement.open = true; }"
         ${visible.includes(page) ? 'class="active"' : ""}>${label(name)}</summary>
       <div class="nav-children">${visible.map(button).join("")}</div>
     </details>`;
@@ -632,6 +640,9 @@ function render() {
   if (page === "Tạo đơn") form();
   if (page === "Kế toán") accounting();
   if (page === "Marketing") marketing();
+  if (page === "Chi phí & P&L") expensePage();
+  if (page === "Hợp đồng") documentsPage();
+  if (page === "Hoàn tiền") refundPage();
   if (page === "Cài đặt") settings();
   if (page === "Đơn hàng") {
     m.insertAdjacentHTML("beforeend", renderOrderList());
@@ -656,6 +667,7 @@ let selectedOrderId = null;
 let orderSearch = "";
 let orderTourFilter = "";
 let orderDateFilter = "";
+let orderFiltersExpanded = false;
 
 function orderListFilterOptions() {
   const tours = [...db.routes].sort((a, b) => a.localeCompare(b, "vi"));
@@ -842,18 +854,23 @@ function renderOrderList() {
   }
   const filters = orderListFilterOptions();
   return `<section class="panel order-list">
-    <div class="order-list-toolbar">
+    <div class="order-list-toolbar order-search-toolbar">
       <label for="order-search">Tìm đơn hàng</label>
       <input type="search" id="order-search" placeholder="Mã đơn, khách hàng, số điện thoại hoặc cung" value="${esc(orderSearch)}">
       <button type="button" class="gold" onclick="go('Tạo đơn')">+ Tạo đơn</button>
-      <div class="order-list-filters">
+      <button type="button" class="alt order-filters-toggle" aria-expanded="${orderFiltersExpanded}"
+        aria-controls="order-list-filters" onclick="orderFiltersExpanded = !orderFiltersExpanded; this.setAttribute('aria-expanded', String(orderFiltersExpanded))">
+        Bộ lọc
+      </button>
+      <div class="order-list-filters" id="order-list-filters">
         <label>Cung<select id="order-tour-filter">${filters.tours}</select></label>
         <div class="order-calendar-filter"><span id="order-date-label">Ngày khởi hành</span>
           <button type="button" class="alt" id="order-date-filter" aria-haspopup="dialog" aria-labelledby="order-date-label order-date-filter"
             >${orderDateFilter ? esc(calendarDateLabel(orderDateFilter)) : "Tất cả ngày"}</button></div>
       </div>
     </div>
-    <div class="scroll"><table>
+    <p class="mobile-table-hint" id="orders-scroll-hint">Vuốt ngang để xem thêm cột</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Bảng đơn hàng" aria-describedby="orders-scroll-hint"><table>
       <thead><tr><th scope="col">Mã đơn</th><th scope="col" class="order-customer">Khách hàng</th><th scope="col">Cung</th>
         <th scope="col">Ngày khởi hành</th><th scope="col">Số khách</th><th scope="col">Giá trị đơn</th>
         <th scope="col">Tình trạng đơn hàng</th><th scope="col">Tình trạng thanh toán</th><th scope="col">Thời gian tạo đơn</th><th scope="col">Người tạo đơn</th></tr></thead>
@@ -1577,7 +1594,8 @@ function renderCustomerList() {
     main.innerHTML = `<h2>Khách hàng</h2><section class="panel order-list customer-list"><div class="order-list-toolbar">
       <label for="search">Tìm khách hàng</label>
       <input id="search" type="search" placeholder="Tìm tên hoặc số điện thoại" oninput="customers()"></div>
-      <div class="scroll"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
+      <p class="mobile-table-hint" id="customers-scroll-hint">Vuốt ngang để xem thêm cột</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Bảng khách hàng" aria-describedby="customers-scroll-hint"><table><thead><tr><th scope="col">Khách hàng</th><th scope="col">Số điện thoại</th>
         <th scope="col">Số đơn</th><th scope="col">Cung gần nhất</th><th scope="col">Ngày khởi hành</th></tr></thead><tbody id="results"></tbody></table></div></section>`;
   }
   customers();
@@ -2898,7 +2916,8 @@ function profitReport() {
       <label>VAT ước tính (%)<input type="number" min="0" max="100" value="${rate}"
         onchange="db.vatRate=Math.max(0,Math.min(100,num(this.value)));save();render()"></label>
     </div>
-    <div class="scroll"><table>
+    <p class="mobile-table-hint" id="profit-scroll-hint">Vuốt ngang để xem thêm cột</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Bảng lãi lỗ theo chuyến" aria-describedby="profit-scroll-hint"><table>
       <thead><tr><th>Cung</th><th>Ngày khởi hành</th><th>Khách</th><th>Booking gồm VAT</th><th>Booking chưa VAT</th><th>Dự toán chi</th><th>Chi thực tế</th><th>Lãi/lỗ gộp</th><th>Thao tác</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td>${esc(row.tour)}</td><td>${esc(row.date)}</td><td>${row.guests}</td>
         ${[row.gross, row.net, row.plan, row.actual, row.profit].map(value => `<td>${money(value)}</td>`).join("")}<td><button type="button" class="alt" data-expense-trip="${esc(row.tour + " / " + row.date)}" onclick="openExpense(this.dataset.expenseTrip)">Nhập chi phí</button></td></tr>`).join("") ||
@@ -3116,9 +3135,14 @@ function expensePage() {
   $("main").insertAdjacentHTML("beforeend", profitReport());
 }
 
+const options = (values) => values.map((value) => `<option>${esc(value)}</option>`).join("");
+
 function openExpense(selectedTrip) {
   if (!allowed().includes("Chi phí & P&L")) return;
-  const keys = departures().sort((a, b) => a.localeCompare(b, "vi"));
+  const keys = [...new Set([
+    ...db.orders.map((order) => order.tour + " / " + order.date),
+    ...staffOrders.map((order) => order.tour + " / " + order.departure_date),
+  ])].sort((a, b) => a.localeCompare(b, "vi"));
   const dialog = $("dlg");
   dialog.innerHTML = `<h3>Chi phí theo chuyến</h3>${keys.length ? `
     <form id="expenseForm">

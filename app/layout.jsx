@@ -1,4 +1,7 @@
-export const metadata = { title: "NEXA Management System V5 – Test" };
+export const metadata = {
+  title: "Quản lý | Next Adventure",
+  icons: { icon: "/nexa-mountain.png" },
+};
 export default function Layout({ children }) {
   return (
     <html lang="vi">

@@ -7,7 +7,7 @@ import routes from "./public/manage-routes";
 const ownerWorkspacePaths = new Set([
   "/workspace.html", "/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
-const workspaceAssets = new Set(["/workspace.css", "/workspace.js", "/workspace-xlsx.js", "/manage-routes.js", "/nexa-brand.png"]);
+const workspaceAssets = new Set(["/workspace.css", "/workspace.js", "/workspace-xlsx.js", "/manage-routes.js", "/nexa-brand.png", "/nexa-mountain.png"]);
 
 export async function middleware(request) {
   const headers = {
