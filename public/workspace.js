@@ -134,7 +134,7 @@ let db = normalizeWorkspace({});
 let staffOrders = [];
 let sharedRoster = [];
 let sharedCustomerDirectory = [];
-let customerDirectoryState = "loading";
+let customerDirectoryState = "idle";
 let operationsReady = false;
 let operationsFailed = false;
 let operationsRefresh = null;
@@ -364,12 +364,16 @@ function syncWorkspacePath(mode) {
   }
 }
 
-function restoreWorkspacePage(initial = false) {
+function requestedWorkspacePage() {
   const { pathname, search } = window.parent.location;
   const target = pathname === "/login"
     ? new URL(manageRoutes.destination(new URLSearchParams(search).get("next")), location.origin)
     : window.parent.location;
-  const route = manageRoutes.parse(target.pathname, target.search);
+  return manageRoutes.parse(target.pathname, target.search);
+}
+
+function restoreWorkspacePage(initial = false) {
+  const route = requestedWorkspacePage();
   const permitted = route && allowed().includes(route.page);
   const destination = permitted ? route.page : allowed()[0];
   if (initial && destination === "Tổng quan") {
@@ -378,7 +382,7 @@ function restoreWorkspacePage(initial = false) {
     render();
     return;
   }
-  go(destination, permitted ? route.orderId : null, "replace");
+  go(destination, permitted ? route.orderId : null, "replace", initial);
 }
 
 window.addEventListener("message", (event) => {
@@ -386,7 +390,7 @@ window.addEventListener("message", (event) => {
       event.data?.type === "nexa:restore-page" && workspacePermissions) restoreWorkspacePage();
 });
 
-function go(p, orderId = null, historyMode = "push") {
+function go(p, orderId = null, historyMode = "push", initial = false) {
   if (!allowed().includes(p)) return;
   if (p === "Danh sách Cung") priceRoute = "";
   selectedOrderId = p === "Đơn hàng" ? orderId : null;
@@ -412,7 +416,9 @@ function go(p, orderId = null, historyMode = "push") {
     });
   }
   if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
-  if (["Khách hàng", "Kế toán", "Hợp đồng", "Đơn hàng"].includes(p)) void refreshSharedRoster(p);
+  if (["Khách hàng", "Kế toán", "Hợp đồng", "Đơn hàng"].includes(p)) {
+    void refreshSharedRoster(p, { refreshDirectory: !initial || customerDirectoryState !== "ready" });
+  }
 }
 
 async function refreshOperationsState() {
@@ -434,8 +440,8 @@ async function refreshOperationsState() {
   }
 }
 
-async function refreshSharedRoster(view) {
-  if (view === "Khách hàng") void refreshCustomerDirectory();
+async function refreshSharedRoster(view, { refreshDirectory = true } = {}) {
+  if (view === "Khách hàng" && refreshDirectory) void refreshCustomerDirectory();
   try {
     const response = await workspaceFetch("/api/admin/workspace?roster=1");
     if (!response.ok) throw new Error();
@@ -475,6 +481,13 @@ async function refreshCustomerDirectory() {
 window.addEventListener("focus", () => {
   if (page === "Khách hàng" && allowed().includes("Khách hàng")) void refreshCustomerDirectory();
 });
+
+function prefetchCustomerDirectory(event) {
+  if (customerDirectoryState === "idle" && allowed().includes("Khách hàng")
+      && event.target.closest('button[title="Khách hàng"], summary[title="Khách hàng"]')) {
+    void refreshCustomerDirectory();
+  }
+}
 
 async function refreshSharedOrders() {
   try {
@@ -1554,8 +1567,9 @@ function customers() {
   const results = $("results");
   if (!results) return;
   if (!sharedCustomerDirectory.length && customerDirectoryState !== "ready") {
-    const message = customerDirectoryState === "loading" ? "Đang tải danh sách khách hàng…"
-      : "Chưa tải được danh sách khách hàng. Hãy mở lại mục Khách hàng.";
+    const message = customerDirectoryState === "error"
+      ? "Chưa tải được danh sách khách hàng. Hãy mở lại mục Khách hàng."
+      : "Đang tải danh sách khách hàng…";
     results.innerHTML = `<tr><td colspan="5"><span role="status">${message}</span></td></tr>`;
     return;
   }
@@ -3967,4 +3981,9 @@ $("main").addEventListener("click", (event) => {
 });
 
 workspaceStatus("Đang tải dữ liệu Nexa…");
+$("nav").addEventListener("pointerover", prefetchCustomerDirectory);
+$("nav").addEventListener("focusin", prefetchCustomerDirectory);
+if (window.parent !== window && requestedWorkspacePage()?.page === "Khách hàng") {
+  void refreshCustomerDirectory();
+}
 void loadWorkspace();
