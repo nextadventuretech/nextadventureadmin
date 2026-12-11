@@ -164,8 +164,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
 
   async function previewProfile(event) {
     event.preventDefault();
-    if (sending || !leader || edit?.readOnly || review) return;
+    if (sending || !leader || edit?.documents || review) return;
     const fields = new FormData(event.currentTarget);
+    const documentsOnly = edit?.readOnly === true;
     const accepted = fields.get("accepted") === "on";
     fields.delete("accepted");
     submission.current ??= crypto.randomUUID();
@@ -173,7 +174,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     setSubmitError("");
     try {
       const request = {
-        submission: submission.current, profile: Object.fromEntries(fields), accepted,
+        submission: submission.current, profile: documentsOnly ? edit.profile : Object.fromEntries(fields), accepted, documentsOnly,
         ...(edit && { slot: chosenSlot, phone: editPhone, version: edit.version }),
       };
       const result = await trackingRequest("preview-documents", request);
@@ -348,7 +349,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
           {step === 1 && profileMode && <form className="tracking-form tracking-profile" onSubmit={previewProfile}>
             <p className="tracking-summary"><strong>{route.name}</strong> · {dateLabel(date)} <span>Người đại diện {leader.name}</span></p>
             {edit && <p className="tracking-helper">{edit.readOnly
-              ? "Hồ sơ đã được xác nhận và chỉ có thể xem lại."
+              ? edit.documents ? "Hồ sơ đã được xác nhận và chỉ có thể xem lại."
+                : "Hồ sơ đã xác nhận. Bạn có thể xem và ký văn bản ở cuối form."
               : `Bổ sung thông tin cho Khách ${chosenSlot}.`}</p>}
             {!edit && slots?.some(({ slot }) => slot === 1) && <button type="button" className="tracking-secondary"
               disabled={sending} onClick={() => { chooseProfile(); setChosenSlot(1); }}>Tôi là người đại diện</button>}
@@ -360,13 +362,13 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               <fieldset disabled={sending || edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>
             </div>
             {edit?.readOnly && edit.documents && <DocumentReview documents={edit.documents} readOnly />}
-            {!edit?.readOnly && <label className="tracking-check"><input type="checkbox" name="accepted" required disabled={sending} onChange={invalidateReview} /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
+            {!edit?.documents && <label className="tracking-check"><input type="checkbox" name="accepted" required disabled={sending} onChange={invalidateReview} /> Tôi đồng ý gửi thông tin cho Nexa để chuẩn bị chuyến đi.</label>}
             {review && <DocumentReview sectionRef={reviewSection} documents={review.documents}
               sending={sending} error={submitError} onSign={signDocuments} />}
             {!review && submitError && <p className="tracking-helper" role="alert">{submitError}</p>}
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" disabled={sending} onClick={() => chooseProfile()}>Quay lại</button>
-              {!edit?.readOnly && !review && <button className="tracking-primary" disabled={sending}>{sending ? "Đang chuẩn bị…" : "Xem và ký văn bản"} <span aria-hidden="true">→</span></button>}
+              {!edit?.documents && !review && <button className="tracking-primary" disabled={sending}>{sending ? "Đang chuẩn bị…" : "Xem và ký văn bản"} <span aria-hidden="true">→</span></button>}
             </div>
           </form>}
 

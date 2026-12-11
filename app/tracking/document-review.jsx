@@ -75,7 +75,10 @@ export default function DocumentReview({ documents, sectionRef, readOnly = false
       {!readOnly && <p className="tracking-helper">Kiểm tra thông tin trong từng văn bản, tích đồng ý và ký một lần cho cả hai.</p>}
       {Object.entries(titles).map(([key, title]) => (
         <div className="tracking-document-item" key={key}>
-          <button type="button" className="tracking-secondary" onClick={() => showDocument(key)}>{title}</button>
+          <a href="#tracking-document-title" className="tracking-document-link" onClick={(event) => {
+            event.preventDefault();
+            showDocument(key);
+          }}>{title}</a>
           {!readOnly && <label className="tracking-check">
             <input type="checkbox" disabled={!opened[key] || sending} checked={Boolean(accepted[key])}
               onChange={(event) => setAccepted({ ...accepted, [key]: event.target.checked })} />

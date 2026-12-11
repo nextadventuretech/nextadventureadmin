@@ -144,7 +144,8 @@
 }
 
 .tracking-document-item { display: grid; gap: .45rem; margin: .75rem 0; justify-items: start; }
-.tracking-document-item .tracking-secondary { text-align: left; }
+.tracking-document-link { color: #245865; font-weight: 650; text-decoration: underline; text-underline-offset: .18em; }
+.tracking-document-link:hover { color: #173d47; }
 .tracking-signature-label { margin: 1rem 0 .4rem; font-weight: 600; }
 .tracking-signature {
   display: block;

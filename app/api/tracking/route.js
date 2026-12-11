@@ -147,6 +147,7 @@ function documentDigest(documents) {
 
 async function documentsAction(client, key, ticket, input) {
   const existing = input.slot != null;
+  const documentsOnly = existing && input.documentsOnly === true;
   const slot = existing ? slotParameters(ticket, input) : null;
   const profile = readProfile(slot ? { ...input, profile: input.profile && { ...input.profile, phone: slot.p_phone } } : input, existing);
   if (!profile || !uuid.test(input.submission ?? "") || (existing && (!slot || !/^[a-f0-9]{32}$/.test(input.version ?? "")))) {
@@ -155,15 +156,23 @@ async function documentsAction(client, key, ticket, input) {
   if (!existing && !profile.dob) return reply({ error: "Bổ sung ngày sinh để hoàn tất hồ sơ." }, 400);
   const order = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot?.p_slot ?? null };
   const binding = createHash("sha256").update(JSON.stringify([ticket.order, ticket.departure, order.p_slot,
-    input.version ?? null, input.submission, profile])).digest("hex");
+    input.version ?? null, input.submission, profile, documentsOnly])).digest("hex");
 
   if (input.action === "preview-documents") {
     if (slot) {
-      const { data, error } = await client.rpc("nexa_edit_tracking_slot", slot);
+      const { data, error } = await client.rpc("nexa_tracking_view_slot", slot);
       const failure = trackingError(data, error);
       if (failure) return failure;
-      if (data.readOnly !== false) return trackingError({ error: "locked" });
       if (data.version !== input.version) return trackingError({ error: "changed" });
+      if (data.documents) return trackingError({ error: "signed" });
+      if (documentsOnly) {
+        const saved = readProfile({ accepted: true, profile: data.profile }, true);
+        if (!data.readOnly || JSON.stringify(saved) !== JSON.stringify(profile)) {
+          return trackingError({ error: "changed" });
+        }
+      } else if (data.readOnly !== false) {
+        return trackingError({ error: "locked" });
+      }
     }
     const { data: context, error } = await client.rpc("nexa_tracking_document_context", order);
     if (error) return trackingError(null, error);
@@ -182,9 +191,11 @@ async function documentsAction(client, key, ticket, input) {
   }
   const documents = buildDocuments(preview.context, profile, preview.date, existing);
   if (documentDigest(documents) !== preview.digest) return trackingError({ error: "changed" });
-  const { data, error } = await client.rpc("nexa_tracking_sign_documents", {
+  const rpc = documentsOnly ? "nexa_tracking_sign_existing_documents" : "nexa_tracking_sign_documents";
+  const { data, error } = await client.rpc(rpc, {
     ...order, p_phone: slot?.p_phone ?? null, p_version: existing ? input.version : null,
-    p_submission: input.submission, p_profile: profile, p_context: preview.context,
+    p_submission: input.submission, p_context: preview.context,
+    ...(!documentsOnly && { p_profile: profile }),
     p_documents: { ...documents, signature,
       consent: { contract: true, waiver: true, privacy: true }, photo: false, source: "tracking" },
   });
