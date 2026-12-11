@@ -112,10 +112,13 @@ export default function DocumentReview({ documents, guestName, sending, error, o
         <div className="tracking-document-item" key={key}>
           {!readOnly && <input type="checkbox" aria-labelledby={`tracking-agreement-${key}`} disabled={!opened[key] || sending}
             checked={Boolean(accepted[key])} onChange={(event) => setAccepted({ ...accepted, [key]: event.target.checked })} />}
-          <a id={`tracking-agreement-${key}`} href="#tracking-document-title" className="tracking-document-link"
-            onClick={(event) => { event.preventDefault(); void showDocument(key); }}>
-            {readOnly ? title : `Tôi đã đọc và đồng ý với ${title.toLocaleLowerCase("vi")}`}
-          </a>
+          <span id={`tracking-agreement-${key}`}>
+            {!readOnly && "Tôi đã đọc và đồng ý với "}
+            <a href="#tracking-document-title" className="tracking-document-link"
+              onClick={(event) => { event.preventDefault(); void showDocument(key); }}>
+              {key === "contract" ? "Hợp đồng du lịch" : title}
+            </a>
+          </span>
         </div>
       ))}
       {!readOnly && <>

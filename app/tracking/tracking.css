@@ -145,8 +145,8 @@
 
 .tracking-document-item { display: flex; align-items: baseline; gap: .55rem; margin: .65rem 0; }
 .tracking-document-item input { flex: 0 0 auto; }
-.tracking-document-link { color: #245865; font-weight: 650; text-decoration: underline; text-underline-offset: .18em; }
-.tracking-document-link:hover { color: #173d47; }
+.tracking-document-link { color: #815500; font-weight: 650; text-decoration: underline var(--amber) 2px; text-underline-offset: .18em; }
+.tracking-document-link:hover { color: #5f3e00; }
 .tracking-signature-label { margin: 1rem 0 .4rem; font-weight: 600; }
 .tracking-signature {
   display: block;
