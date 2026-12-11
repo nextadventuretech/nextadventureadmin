@@ -47,7 +47,7 @@ function validDate(date) {
   return Number.isFinite(timestamp.valueOf()) && timestamp.toISOString().slice(0, 10) === date;
 }
 
-function readProfile(input, representative) {
+function readProfile(input, representative, editing = false) {
   if (input?.accepted !== true || !input.profile || typeof input.profile !== "object") return null;
   const profile = {};
   for (const [key, limit] of Object.entries(limits)) {
@@ -63,8 +63,10 @@ function readProfile(input, representative) {
     return profile;
   }
   profile.phone = customerPhone(profile.phone);
-  profile.emergencyPhone = customerPhone(profile.emergencyPhone);
-  if (!profile.name || !profile.phone || (profile.dob && !validDate(profile.dob)) || !profile.emergency || !profile.emergencyPhone) return null;
+  const emergencyPhone = customerPhone(profile.emergencyPhone);
+  if (!profile.name || !profile.phone || (profile.dob && !validDate(profile.dob))
+    || (profile.emergencyPhone && !emergencyPhone) || (!editing && (!profile.emergency || !emergencyPhone))) return null;
+  profile.emergencyPhone = emergencyPhone;
   return profile;
 }
 
@@ -93,6 +95,34 @@ async function lookup(client, key, input) {
   return reply({ matches });
 }
 
+async function editSlot(client, ticket, input) {
+  const { slot } = input;
+  const phone = typeof input.phone === "string" && input.phone.length <= 24 ? customerPhone(input.phone) : "";
+  if (!Number.isInteger(slot) || slot < 1 || !phone) {
+    return reply({ error: "Chọn một khách và nhập đúng số điện thoại đã lưu." }, 400);
+  }
+  const parameters = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot, p_phone: phone };
+  if (input.action === "save-edit") {
+    const profile = readProfile({ ...input, profile: input.profile && { ...input.profile, phone } }, false, true);
+    if (!profile || !uuid.test(input.submission ?? "") || !/^[a-f0-9]{32}$/.test(input.version ?? "")) {
+      return reply({ error: "Kiểm tra lại thông tin bắt buộc trước khi lưu." }, 400);
+    }
+    Object.assign(parameters, { p_version: input.version, p_profile: profile, p_submission: input.submission });
+  }
+  const { data, error } = await client.rpc("nexa_edit_tracking_slot", parameters);
+  if (error || !data) return reply({ error: "Chưa xử lý được hồ sơ. Hãy thử lại." }, 503);
+  if (data.error === "limited") return reply({ error: "Đã thử quá nhiều lần. Vui lòng thử lại sau 15 phút." }, 429);
+  if (data.error === "mismatch") return reply({ error: "Số điện thoại không khớp với hồ sơ đã chọn." }, 403);
+  if (data.error === "signed") return reply({ error: "Hồ sơ đã ký văn bản. Liên hệ Nexa để cập nhật." }, 409);
+  if (data.error === "changed") return reply({ error: "Hồ sơ vừa thay đổi. Hãy quay lại và xác minh số điện thoại lần nữa." }, 409);
+  if (data.error) return reply({ error: "Thông tin hồ sơ không hợp lệ." }, 400);
+  if (data.profile) {
+    const profile = Object.fromEntries(Object.keys(limits).map((key) => [key, data.profile[key] ?? ""]));
+    return reply({ profile, version: data.version });
+  }
+  return reply({ slot: data.slot });
+}
+
 export async function POST(request) {
   const source = request.headers.get("origin") ?? "";
   const origin = URL.canParse(source) ? new URL(source) : null;
@@ -105,11 +135,20 @@ export async function POST(request) {
   if (!url || !key) return reply({ error: "Chưa kết nối Supabase." }, 503);
   const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   if (input?.action === "lookup") return lookup(client, key, input);
-  if (input?.action !== "submit" || typeof input.submission !== "string" || !uuid.test(input.submission)) {
+  if (!["slots", "verify-slot", "save-edit", "submit"].includes(input?.action)) {
     return reply({ error: "Yêu cầu không hợp lệ." }, 400);
   }
   const ticket = readToken(key, input.token);
   if (!ticket) return reply({ error: "Phiên tra cứu đã hết hạn. Vui lòng chọn lại người đại diện." }, 400);
+  if (input.action === "slots") {
+    const { data, error } = await client.rpc("nexa_list_tracking_slots", { p_order: ticket.order, p_departure: ticket.departure });
+    if (error?.code === "PGRST202") {
+      return reply({ error: "Tính năng xem và sửa hồ sơ chưa được bật. Bạn vẫn có thể điền thông tin mới." }, 503);
+    }
+    return error ? reply({ error: "Chưa tải được danh sách khách. Hãy thử lại." }, 503) : reply({ slots: data });
+  }
+  if (input.action !== "submit") return editSlot(client, ticket, input);
+  if (typeof input.submission !== "string" || !uuid.test(input.submission)) return reply({ error: "Yêu cầu không hợp lệ." }, 400);
   const representative = input.representative === true;
   const profile = readProfile(input, representative);
   if (!profile) return reply({ error: "Kiểm tra lại thông tin bắt buộc và số điện thoại." }, 400);
