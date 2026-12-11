@@ -1576,10 +1576,10 @@ function customerPhone(value) {
   return /^\d{8,15}$/.test(digits) && !/^0+$/.test(digits) ? digits : "";
 }
 
-function customerDetails(fields, profile) {
-  const filled = fields.filter(([key]) => String(profile?.[key] ?? "").trim());
-  return filled.length ? `<dl class="guest-roster-fields">${filled.map(([key, label]) =>
-    `<div><dt>${esc(label)}</dt><dd>${esc(profile[key])}</dd></div>`).join("")}</dl>` :
+function customerDetails(fields, profile, { showEmpty = false } = {}) {
+  const visible = showEmpty ? fields : fields.filter(([key]) => String(profile?.[key] ?? "").trim());
+  return visible.length ? `<dl class="guest-roster-fields">${visible.map(([key, label]) =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(String(profile?.[key] ?? "").trim() || "—")}</dd></div>`).join("")}</dl>` :
     '<p class="muted">Chưa có thông tin bổ sung.</p>';
 }
 
@@ -1638,11 +1638,13 @@ function customers() {
     if (!orders.has(guest.order.id)) orders.set(guest.order.id, { order: guest.order, bookings: [] });
     orders.get(guest.order.id).bookings.push(guest);
   }
-  const fixedFields = guestFormFields.filter(([key]) =>
-    reusableGuestFields.has(key) && !["name", "phone"].includes(key),
-  );
+  const profileFields = [
+    ["full_name", "Họ và tên"], ["phone", "Số điện thoại"],
+    ["dob", "Ngày sinh"], ["gender", "Giới tính"], ["identity", "CCCD / Hộ chiếu"],
+    ["email", "Email"], ["address", "Địa chỉ"],
+  ];
   const tripFields = [
-    ...guestFormFields.filter(([key]) => !reusableGuestFields.has(key) && key !== "identity"),
+    ...guestFormFields.filter(([key]) => !reusableGuestFields.has(key) && !["identity", "medal"].includes(key)),
     ...db.fields.map(({key, label}) => [key, label]),
   ];
   const canOpenOrder = allowed().includes("Đơn hàng");
@@ -1660,9 +1662,10 @@ function customers() {
     const detailsId = "customer-detail-" + customer.id;
     const expanded = expandedCustomerId === customer.id;
     const profile = { ...customer.profile };
-    for (const [key] of fixedFields) {
+    for (const [key] of profileFields.slice(2)) {
       profile[key] = bookings.find((booking) => booking.profile?.[key])?.profile[key] ?? profile[key];
     }
+    if (profile.dob) profile.dob = calendarDateLabel(profile.dob);
     return `<tr data-customer-id="${esc(customer.id)}">
       <td class="customer-code"><code>${esc(customer.customer_code || "—")}</code></td>
       <th scope="row"><button type="button" class="order-code" data-customer-detail="${esc(customer.id)}"
@@ -1672,8 +1675,7 @@ function customers() {
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="6">
       ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
       <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
-      ${customerDetails([["full_name", "Họ và tên"], ["phone", "Số điện thoại"], ...fixedFields],
-        { ...profile, full_name: guestName, phone: customer.phone })}
+      ${customerDetails(profileFields, { ...profile, full_name: guestName, phone: customer.phone }, { showEmpty: true })}
       ${!ordersReady ? `<p class="muted" role="status">${ordersStatus}</p>` : `<h3>Đơn hàng đã liên kết (${orders.length})</h3>
       ${orders.map(({ order, bookings }) => `<article class="customer-linked-order">
         <p>${canOpenOrder
@@ -1681,7 +1683,8 @@ function customers() {
           : `<strong>${esc(order.id)}</strong>`}
           · ${esc(order.tour || "—")} · ${order.date ? esc(calendarDateLabel(order.date)) : "—"}</p>
         ${bookings.map((booking) => `<details class="guest-roster-trip">
-          <summary>${esc(booking.name || guestName)} · ${esc(booking.status || "—")}</summary>
+          <summary>${esc(booking.name || guestName)} · ${esc(booking.status || "—")}
+            ${booking.profile?.medal ? `<span class="customer-trip-medal">Tên in trên huy chương: <strong>${esc(booking.profile.medal)}</strong></span>` : ""}</summary>
           ${customerDetails(tripFields, booking.profile)}
           ${booking.online
             ? `<button type="button" class="alt" data-guest-form-order="${esc(order.id)}">Form khách hàng</button>`

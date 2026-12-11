@@ -1249,3 +1249,5 @@ dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 
 }
 .order-customer-suggestions button:is(:hover,[aria-selected="true"]) { background: #edf4f8; }
 .order-customer-suggestions button span { color: #486176; white-space: nowrap; }
+
+.customer-trip-medal { display: block; margin-block-start: 4px; color: #486176; font-size: .85rem; }
