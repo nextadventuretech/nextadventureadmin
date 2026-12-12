@@ -57,6 +57,7 @@ function PaperSignature({ signature, draftSignature }) {
 
 function DocumentPaper({ title, source, signature, draftSignature, guestName }) {
   const name = source.match(/^(?:Họ và tên ·|Ông\/Bà:) (.+)$/m)?.[1] ?? guestName;
+  const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = source.trim().split(/\n\s*\n/);
   const sections = [];
   let parties = ["Đại diện Nexa", "Khách hàng"];
@@ -72,12 +73,14 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName }) 
         key={sections.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
     } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
       sections.push(<div className="legal-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
+    } else if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
+      sections.push(<p key={sections.length}><strong>{block}</strong></p>);
     } else {
       sections.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
         key={sections.length}>{block}</p>);
     }
   }
-  return <article className="legal-sheet tracking-document-paper" aria-label={title}>
+  return <article className={`legal-sheet tracking-document-paper${isWaiver ? " legal-waiver" : ""}`} aria-label={title}>
     {sections}
     <footer className="legal-signatures">
       <div><strong>{parties[0]}</strong></div>

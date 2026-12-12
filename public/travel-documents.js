@@ -245,6 +245,9 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
   return { ...signed, waiver };
 }
 
-return { build, withCurrentWaiver, legalName: nexaLegalName };
+const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
+const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
+
+return { build, withCurrentWaiver, waiverTitle, waiverPersonalLine, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;

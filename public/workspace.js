@@ -3645,6 +3645,7 @@ function documentCard(title, key, consentId, signed) {
 }
 
 function documentLayout(source, signature = "") {
+  const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = source.trim().split(/\n\s*\n/);
   let hasSignatureBlock = false;
   const sections = blocks.map((block, index) => {
@@ -3670,13 +3671,16 @@ function documentLayout(source, signature = "") {
         <div><strong>${esc(customer)}</strong>${signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : ""}</div>
       </footer>`;
     }
+    if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
+      return `<p><strong>${esc(block)}</strong></p>`;
+    }
     const tone = heading.startsWith("Căn cứ ") ? "legal-basis" :
       heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : "";
     return `<p class="${tone}">${esc(block)}</p>`;
   });
   const archivedSignature = signature && !hasSignatureBlock ?
     `<footer class="legal-signatures"><div><img src="${esc(signature)}" alt="Chữ ký khách hàng"></div></footer>` : "";
-  return `<article class="legal-sheet">${sections.join("")}${archivedSignature}</article>`;
+  return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${sections.join("")}${archivedSignature}</article>`;
 }
 
 function bindDocumentReader(container, documents, signed) {
