@@ -240,7 +240,7 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
   if (!signed?.waiver || signed.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n")) return signed;
   const waiver = build(order, guest, templates, date, options).waiver.replace(
     "\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG",
-    "\nBản dùng để kiểm thử nội bộ. Chữ ký bên dưới lấy từ biên bản cũ.\n\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG (CHỮ KÝ TỪ BIÊN BẢN CŨ)",
+    "\nBản dùng để kiểm thử nội bộ. Chữ ký bên dưới lấy từ biên bản cũ.\n\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG",
   );
   return { ...signed, waiver };
 }
