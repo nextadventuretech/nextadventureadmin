@@ -1665,7 +1665,6 @@ function customers() {
     for (const [key] of profileFields.slice(2)) {
       profile[key] ??= bookings.find((booking) => booking.profile?.[key])?.profile[key];
     }
-    if (profile.dob) profile.dob = calendarDateLabel(profile.dob);
     return `<tr data-customer-id="${esc(customer.id)}">
       <td class="customer-code"><code>${esc(customer.customer_code || "—")}</code></td>
       <th scope="row"><button type="button" class="order-code" data-customer-detail="${esc(customer.id)}"
@@ -1674,8 +1673,8 @@ function customers() {
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="6">
       ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
-      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" data-current-profile="${esc(JSON.stringify({ ...profile, dob: profile.dob ? profile.dob.split("/").reverse().join("-") : "" }))}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
-      ${customerDetails(profileFields, { ...profile, full_name: guestName, phone: customer.phone }, { showEmpty: true })}
+      <button type="button" class="alt" data-edit-customer-profile="${esc(customer.id)}" data-current-profile="${esc(JSON.stringify(profile))}" ${workspacePermissions ? "" : "disabled"}>Sửa thông tin khách</button></div>
+      ${customerDetails(profileFields, { ...profile, dob: travelDocuments.formatBirthDate(profile.dob), full_name: guestName, phone: customer.phone }, { showEmpty: true })}
       ${!ordersReady ? `<p class="muted" role="status">${ordersStatus}</p>` : `<h3>Đơn hàng đã liên kết (${orders.length})</h3>
       ${orders.map(({ order, bookings }) => `<article class="customer-linked-order">
         <p>${canOpenOrder
@@ -1697,6 +1696,21 @@ function customers() {
 }
 
 
+function normalizeBirthDateForSave(profile, form, status) {
+  if (!profile.dob?.trim()) {
+    profile.dob = "";
+    return true;
+  }
+  const iso = travelDocuments.parseBirthDate(profile.dob);
+  if (!iso) {
+    status.textContent = "Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.";
+    form.elements.dob.focus();
+    return false;
+  }
+  profile.dob = iso;
+  return true;
+}
+
 function editCustomerProfile(id, displayedProfile) {
   const customer = sharedCustomerDirectory.find((profile) => profile.id === id);
   if (page !== "Khách hàng" || !customer) return;
@@ -1704,7 +1718,7 @@ function editCustomerProfile(id, displayedProfile) {
   dialog.innerHTML = `<h3>Sửa thông tin khách</h3><form id="customerProfileForm">
     <label>Họ và tên<input name="name" value="${esc(customer.full_name ?? "")}" required maxlength="120"></label>
     <label>Số điện thoại<input name="phone" type="tel" value="${esc(customer.phone)}" required maxlength="24"></label>
-    <label>Ngày sinh<input name="dob" type="date" value="${esc(displayedProfile.dob ?? "")}"></label>
+    <label>Ngày sinh<input name="dob" type="text" placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday" value="${esc(travelDocuments.formatBirthDate(displayedProfile.dob))}"></label>
     <label>Giới tính<input name="gender" maxlength="50" value="${esc(displayedProfile.gender ?? "")}"></label>
     <label>CCCD / Hộ chiếu<input name="identity" maxlength="40" value="${esc(displayedProfile.identity ?? "")}"></label>
     <label>Email<input name="email" type="email" maxlength="254" value="${esc(displayedProfile.email ?? "")}"></label>
@@ -1724,13 +1738,15 @@ function editCustomerProfile(id, displayedProfile) {
       status.textContent = "Chờ dữ liệu đang lưu rồi thử lại.";
       return;
     }
+    const profile = Object.fromEntries(new FormData(form));
+    if (!normalizeBirthDateForSave(profile, form, status)) return;
     submit.disabled = close.disabled = true;
     status.textContent = "Đang lưu…";
     try {
       const response = await workspaceFetch("/api/admin/workspace?customerDirectory=1", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "edit_customer", id, expectedName: customer.full_name ?? null,
-          expectedPhone: customer.phone, expectedProfile: customer.profile ?? {}, ...Object.fromEntries(new FormData(form)) }),
+          expectedPhone: customer.phone, expectedProfile: customer.profile ?? {}, ...profile }),
       });
       const updated = await response.json();
       if (!response.ok) throw new Error(updated.error);
@@ -2648,7 +2664,7 @@ async function openGuestForms(orderId) {
 const guestFormFields = [
   ["name", "Họ tên", "text"],
   ["phone", "Điện thoại", "tel"],
-  ["dob", "Ngày sinh", "date"],
+  ["dob", "Ngày sinh", "text"],
   ["gender", "Giới tính", "text"],
   ["height", "Chiều cao (cm)", "number"],
   ["weight", "Cân nặng (kg)", "number"],
@@ -2693,7 +2709,8 @@ function openForm(k, b) {
     const value = g.profile?.[key] ?? (reusableGuestFields.has(key) ? reusable[key] : undefined) ?? defaultValue;
     return `<div><label>${label}<input name="${key}" type="${type}" ${type === "number" ? 'step="any"' : ""}
       ${["name", "phone", "dob", "emergency", "emergencyPhone"].includes(key) ? "required" : ""}
-      value="${esc(value)}"></label></div>`;
+      ${key === "dob" ? 'placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday"' : ""}
+      value="${esc(key === "dob" ? travelDocuments.formatBirthDate(value) : value)}"></label></div>`;
   };
   const isProfile = ([key]) => reusableGuestFields.has(key) || key === "identity";
   $("dlg").innerHTML = `<h3>NEXA | Thông tin tham gia</h3>
@@ -2729,7 +2746,7 @@ function openForm(k, b) {
       if (!form.isConnected || lookup !== lookupRevision || submit.disabled || !profile) return;
       for (const key of reusableGuestFields) {
         if (key === "phone" || !profile[key] || form.elements[key].value.trim()) continue;
-        form.elements[key].value = profile[key];
+        form.elements[key].value = key === "dob" ? travelDocuments.formatBirthDate(profile[key]) : profile[key];
         prefilled.set(key, form.elements[key].value);
       }
     } catch {
@@ -2747,7 +2764,7 @@ function openForm(k, b) {
         for (const [key] of guestFormFields) {
           const field = form.elements[key];
           if ((field.value === field.defaultValue || field.value === prefilled.get(key)) && typeof result.profile[key] === "string") {
-            field.value = result.profile[key];
+            field.value = key === "dob" ? travelDocuments.formatBirthDate(result.profile[key]) : result.profile[key];
             prefilled.delete(key);
           }
         }
@@ -2759,6 +2776,7 @@ function openForm(k, b) {
     event.preventDefault();
     if (submit.disabled || savingWorkspace || pendingWorkspace) return;
     const profile = Object.fromEntries(new FormData(form));
+    if (!normalizeBirthDateForSave(profile, form, status)) return;
     if (normalize(profile.phone) !== normalize(g.phone) && db.credits.some((credit) =>
       credit.booking === b || (normalize(credit.phone) === normalize(g.phone) && balance(credit) > 0))) {
       status.textContent = "Có bảo lưu liên quan. Đối soát danh tính trước khi đổi SĐT.";
@@ -3646,7 +3664,7 @@ function documentCard(title, key, consentId, signed) {
 
 function documentLayout(source, signature = "") {
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = source.trim().split(/\n\s*\n/);
+  const blocks = travelDocuments.formatDocumentBirthDate(source).trim().split(/\n\s*\n/);
   let hasSignatureBlock = false;
   const sections = blocks.map((block, index) => {
     const [heading, ...lines] = block.split("\n");

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import DocumentReview from "./document-review";
+import travelDocuments from "../../public/travel-documents";
 import mountains from "./assets/mountains.webp";
 import logo from "./assets/nexa-logo.webp";
 import langbiang from "./assets/langbiang.webp";
@@ -13,7 +14,7 @@ const steps = ["Tìm chuyến", "Điền thông tin", "Hoàn tất"];
 const personal = [
   ["phone", "Số điện thoại", "tel", true, "tel"],
   ["name", "Họ và tên", "text", true, "name"],
-  ["dob", "Ngày sinh", "date", true, "bday"],
+  ["dob", "Ngày sinh", "text", true, "bday"],
   ["gender", "Giới tính", "text", true],
   ["identity", "CCCD / Hộ chiếu", "text", true],
   ["email", "Email", "email", false, "email"],
@@ -43,9 +44,11 @@ function Fields({ fields, requiredByDefault = true, values, lockPhone = false, p
       <label>{label}{requiredByDefault && required && " *"}
       {type === "textarea" ? <textarea name={key} rows={3} maxLength={500} defaultValue={values?.[key]} />
         : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
-          defaultValue={values?.[key]} readOnly={lockPhone && key === "phone"} {...(key === "phone" ? phoneEvents : {})}
+          defaultValue={key === "dob" ? travelDocuments.formatBirthDate(values?.[key]) : values?.[key]}
+          placeholder={key === "dob" ? "DD/MM/YYYY" : undefined}
+          readOnly={lockPhone && key === "phone"} {...(key === "phone" ? phoneEvents : {})}
           min={type === "number" ? 1 : undefined} step={type === "number" ? "any" : undefined}
-          maxLength={type === "tel" ? 24 : 120} />}
+          maxLength={key === "dob" ? 10 : type === "tel" ? 24 : 120} />}
       </label>
       {key === "phone" && phoneSuggestion}
     </div>
@@ -229,7 +232,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       for (const name of ["name", "dob", "gender", "identity", "email", "address"]) {
         const field = form.elements.namedItem(name);
         if (!field.value && profile[name]) {
-          field.value = profile[name];
+          field.value = name === "dob" ? travelDocuments.formatBirthDate(profile[name]) : profile[name];
           applied[name] = field.value;
         }
       }
@@ -255,6 +258,15 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     if (sending || !leader || !profileForm.current?.reportValidity()) return null;
     const fields = new FormData(profileForm.current);
     const documentsOnly = edit?.readOnly === true;
+    if (!documentsOnly) {
+      const dob = travelDocuments.parseBirthDate(String(fields.get("dob") ?? ""));
+      if (!dob) {
+        setSubmitError("Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.");
+        profileForm.current.elements.namedItem("dob").focus();
+        return null;
+      }
+      fields.set("dob", dob);
+    }
     submission.current ??= crypto.randomUUID();
     setSending(true);
     setSubmitError("");

@@ -6,6 +6,23 @@ const nexaPolicy = "https://www.nextadventure.vn/chinh-sach";
 
 const formatMoney = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumFractionDigits: 20 });
 const money = (value) => formatMoney.format(value || 0) + ' đ';
+function formatBirthDate(value) {
+  return String(value ?? "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
+}
+
+function parseBirthDate(value) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const iso = `${match[3]}-${match[2]}-${match[1]}`;
+  const date = new Date(iso);
+  return match[3] !== "0000" && Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
+function formatDocumentBirthDate(source) {
+  return source.replace(/^(Ngày sinh(?:\s*·|:) *)(\d{4}-\d{2}-\d{2})$/gm,
+    (_, label, date) => label + formatBirthDate(date));
+}
+
 function build(o, g, templates, date, { showPayment = true, maskIdentity = false } = {}) {
   const profile = g.profile || {};
   const tour = `${o.tour} · Khởi hành ${o.date}`;
@@ -93,7 +110,7 @@ BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR
 
 Ông/Bà: ${profile.name || g.name || "Chưa cung cấp"}
 
-Ngày sinh: ${profile.dob || "Chưa cung cấp"}
+Ngày sinh: ${formatBirthDate(profile.dob) || "Chưa cung cấp"}
 
 Số CMND / Hộ chiếu / CCCD: ${identity}
 
@@ -248,6 +265,6 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, withCurrentWaiver, waiverTitle, waiverPersonalLine, legalName: nexaLegalName };
+return { build, withCurrentWaiver, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;
