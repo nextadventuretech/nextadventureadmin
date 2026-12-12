@@ -3653,7 +3653,7 @@ function documentLayout(source, signature = "") {
     if (index === 0 && heading === nexaLegalName && lines.length) {
       return `<header class="legal-letterhead"><strong>${esc(heading)}</strong><p>${body}</p></header>`;
     }
-    if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA)$/.test(heading)) {
+    if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
       return `<div class="legal-title"><h4>${esc(heading)}</h4><p>${body}</p></div>`;
     }
     if (/^(BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
@@ -3724,7 +3724,7 @@ function docView(k, b) {
   const guest = order?.guests.find((item) => item.id === b);
   if (!guest) return;
   const signed = db.documents[b];
-  const text = signed || docText(order, guest);
+  const text = signed ? currentSignedDocuments(signed, order, guest) : docText(order, guest);
   const dialog = $("dlg");
 
   const documents = {
@@ -3753,7 +3753,7 @@ function docView(k, b) {
     </dialog>
     ${signed ? `<p>Đã ký thử ${esc(signed.at)}</p>
       <img class="signed-preview" src="${esc(signed.signature)}" alt="Chữ ký đã lưu">
-      <p><button onclick="printDoc('${b}')">In / lưu PDF</button></p>` : guest.status !== "Xác nhận" ? "" : `
+      <p><button onclick="printDoc('${k}', '${b}')">In / lưu PDF</button></p>` : guest.status !== "Xác nhận" ? "" : `
       <div class="confirmation-privacy">
         <label class="confirmation-consent">
           <input id="acceptPrivacy" type="checkbox">
@@ -3832,8 +3832,15 @@ function signDoc(k, b, text) {
   save();
   docView(k, b);
 }
-function printDoc(b) {
-  const signed = db.documents[b];
+function currentSignedDocuments(signed, order, guest) {
+  return travelDocuments.withCurrentWaiver(signed, order, guest, db.templates,
+    vietnamDate.format(new Date()).split("-").reverse().join("/"));
+}
+function printDoc(k, b) {
+  const order = orderWithGuests(k);
+  const guest = order?.guests.find((item) => item.id === b);
+  if (!guest || !db.documents[b]) return;
+  const signed = currentSignedDocuments(db.documents[b], order, guest);
   printDocuments(documentLayout(signed.contract, signed.signature) +
     documentLayout(signed.waiver, signed.signature));
 }

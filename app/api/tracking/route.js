@@ -138,7 +138,7 @@ const documentDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_M
 function buildDocuments(context, profile, date, verified) {
   return travelDocuments.build({ id: context.order, tour: context.tour, date: context.date.split("-").reverse().join("/") },
     { id: context.booking, profile, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
-    context.templates, date, { showPayment: verified });
+    context.templates, date, { showPayment: verified, maskIdentity: true });
 }
 
 function documentDigest(documents) {
@@ -305,7 +305,17 @@ export async function POST(request) {
   const profile = Object.fromEntries(Object.keys(limits).map((field) => [field, data.profile[field] ?? ""]));
   try {
     const current = await verifiedProfile(client, profile, parameters.p_phone);
-    return reply({ profile: maskedProfile(current), version: data.version, readOnly: data.readOnly !== false, documents: data.documents });
+    const safeProfile = maskedProfile(current);
+    let documents = data.documents;
+    if (documents?.waiver && !documents.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n")) {
+      const { data: departure, error: departureError } = await client.from("nexa_departures")
+        .select("tour,departure_date").eq("id", ticket.departure).maybeSingle();
+      if (departureError || !departure) return reply({ error: "Chưa tải được biên bản cam kết." }, 503);
+      documents = travelDocuments.withCurrentWaiver(documents,
+        { tour: departure.tour, date: departure.departure_date.split("-").reverse().join("/") },
+        { profile: current }, {}, documentDate.format(new Date()), { maskIdentity: true });
+    }
+    return reply({ profile: safeProfile, version: data.version, readOnly: data.readOnly !== false, documents });
   } catch {
     return reply({ error: "Chưa tải được hồ sơ khách." }, 503);
   }

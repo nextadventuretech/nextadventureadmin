@@ -56,7 +56,7 @@ function PaperSignature({ signature, draftSignature }) {
 }
 
 function DocumentPaper({ title, source, signature, draftSignature, guestName }) {
-  const name = source.match(/^Họ và tên · (.+)$/m)?.[1] ?? guestName;
+  const name = source.match(/^(?:Họ và tên ·|Ông\/Bà:) (.+)$/m)?.[1] ?? guestName;
   const blocks = source.trim().split(/\n\s*\n/);
   const sections = [];
   let parties = ["Đại diện Nexa", "Khách hàng"];
@@ -70,7 +70,7 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName }) 
     } else if (/^(ĐIỀU \d+\.|BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
       sections.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
         key={sections.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
-    } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA)$/.test(heading)) {
+    } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
       sections.push(<div className="legal-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
     } else {
       sections.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}

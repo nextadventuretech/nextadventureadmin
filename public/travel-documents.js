@@ -6,7 +6,7 @@ const nexaPolicy = "https://www.nextadventure.vn/chinh-sach";
 
 const formatMoney = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumFractionDigits: 20 });
 const money = (value) => formatMoney.format(value || 0) + ' đ';
-function build(o, g, templates, date, { showPayment = true } = {}) {
+function build(o, g, templates, date, { showPayment = true, maskIdentity = false } = {}) {
   const profile = g.profile || {};
   const tour = `${o.tour} · Khởi hành ${o.date}`;
   const company = `${nexaLegalName}
@@ -15,6 +15,15 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
   const guest = `Họ và tên · ${profile.name || g.name}
 Điện thoại · ${profile.phone || g.phone || "Chưa cung cấp"}
 Địa chỉ · ${profile.address || "Chưa cung cấp"}`;
+
+  const rawIdentity = String(profile.identity || "").trim();
+  const identity = rawIdentity && maskIdentity
+    ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
+    : rawIdentity || "Chưa cung cấp";
+  const isBgm = /(?:^|\s)bu gia map(?:$|\s)/.test(String(o.tour || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase());
+  const guestCount = Array.isArray(o.guests) && o.guests.length
+    ? o.guests.length + " người"
+    : "Theo xác nhận đặt tour";
 
   return {
     contract: `${company}
@@ -75,50 +84,167 @@ Khi áp dụng chính thức, hình thức giao kết điện tử, việc xác 
 
 ĐẠI DIỆN BÊN A · XÁC NHẬN CỦA BÊN B
 ${templates.contract || ""}`,
-    waiver: `${company}
+    waiver: `${nexaLegalName}
+Địa chỉ: Lầu 3, số 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh
+Mã số thuế: 0319637178 Điện thoại: 0902580375
 
-BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA
-Mẫu thử nghiệm · Ngày lập ${date}
+BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR
+“Biên bản cam kết và xác nhận” này được lập và thực hiện vào ngày ${date}, bởi Công ty Cổ phần Thương mại và Dịch vụ Du lịch Next Adventure (sau đây gọi là “NEXA”), và:
 
-THÔNG TIN KHÁCH HÀNG
-${guest}
-Ngày sinh · ${profile.dob || "Chưa cung cấp"}
-${tour} · Mã đơn ${o.id} · Mã khách ${g.id}
+Ông/Bà: ${profile.name || g.name || "Chưa cung cấp"}
 
-Biên bản ghi nhận việc khách tự nguyện tham gia chương trình và các nguyên tắc phối hợp an toàn trước và trong hành trình.
+Ngày sinh: ${profile.dob || "Chưa cung cấp"}
+
+Số CMND / Hộ chiếu / CCCD: ${identity}
+
+(sau đây được gọi là “Khách hàng”).
+
+Xét rằng: NEXA hoạt động kinh doanh du lịch mạo hiểm, bao gồm dịch vụ vận chuyển, lưu trú, leo núi, cắm trại và các hoạt động khám phá hang động, hiking, trekking mạo hiểm cho khách hàng;
+
+Xét rằng: Khách hàng có nhu cầu sử dụng một hoặc nhiều loại hình dịch vụ du lịch mạo hiểm do NEXA cung cấp;
+
+Và xét rằng: NEXA sẵn sàng cung cấp dịch vụ du lịch cho khách hàng kèm theo các điều khoản và điều kiện cụ thể dưới đây:
 
 ĐIỀU 1. CAM KẾT VỀ SỨC KHỎE
-Khách tự đánh giá khả năng tham gia theo yêu cầu của cung đường. Khách khai báo trung thực tình trạng sức khỏe, dị ứng hoặc yếu tố có thể ảnh hưởng đến an toàn và báo ngay khi có thay đổi. Nếu cần, khách tham khảo ý kiến nhân viên y tế trước khi tham gia.
+Khách hàng hiểu và xác nhận rằng Tour bao gồm hoạt động hiking, trekking và các hoạt động ngoài trời khác có yêu cầu nhất định về sức khỏe và thể lực. Khách hàng cam kết tự đánh giá và tự chịu trách nhiệm về việc bảo đảm tình trạng sức khỏe, thể lực của mình phù hợp để tham gia Tour một cách an toàn.
 
-ĐIỀU 2. NHẬN BIẾT RỦI RO
-Hoạt động ngoài trời có thể gặp thời tiết thay đổi, địa hình trơn dốc, côn trùng, trượt ngã, mất nước, kiệt sức hoặc chấn thương. NEXA phổ biến rủi ro cụ thể của chương trình và thực hiện biện pháp an toàn phù hợp. Xác nhận của khách không loại trừ trách nhiệm pháp lý của NEXA.
+Khách hàng cam kết các thông tin liên quan đến tình trạng sức khỏe do mình cung cấp (nếu có) là trung thực, đầy đủ và chính xác. Trường hợp Khách hàng mắc bệnh nền, dị ứng hoặc có tình trạng sức khỏe có thể ảnh hưởng đến việc tham gia Tour, NEXA khuyến nghị Khách hàng cân nhắc không tham gia Tour hoặc chỉ tham gia sau khi đã tham khảo ý kiến của bác sĩ hoặc người có chuyên môn y tế phù hợp.
 
-ĐIỀU 3. TUÂN THỦ HƯỚNG DẪN
-Khách đi đúng lộ trình, giữ liên lạc với đoàn, chỉ tách đoàn hoặc đổi lộ trình khi được hướng dẫn viên đồng ý, sử dụng trang bị theo hướng dẫn và giữ gìn môi trường. NEXA có thể dừng hoạt động của khách khi có nguy cơ mất an toàn và phối hợp phương án rời hành trình phù hợp. Hoạt động đu dây Chư Bluk áp dụng thêm biên bản riêng tại điểm tổ chức.
+Khách hàng tự chịu trách nhiệm đối với mọi hậu quả phát sinh do việc cố ý che giấu hoặc cung cấp thông tin không trung thực, không đầy đủ hoặc không chính xác về tình trạng sức khỏe của mình, bao gồm cả thiệt hại đối với bản thân hoặc người khác.
 
-ĐIỀU 4. SƠ CỨU, CẤP CỨU VÀ BẢO HIỂM
-Khi có sự cố, NEXA có thể hỗ trợ sơ cứu, liên hệ người được chỉ định, gọi cấp cứu hoặc hỗ trợ di chuyển đến cơ sở y tế. Quyết định chuyên môn thuộc về người có thẩm quyền. Quyền lợi bảo hiểm theo hợp đồng bảo hiểm của chuyến và quy định áp dụng.
+ĐIỀU 2. XÁC NHẬN VÀ CHẤP NHẬN CÁC RỦI RO
+Hoạt động hiking, trekking và các hoạt động ngoài trời khác luôn tiềm ẩn những rủi ro khách quan vốn có, bao gồm nhưng không giới hạn ở điều kiện thời tiết thay đổi, địa hình hiểm trở hoặc trơn trượt, côn trùng, động vật, cây đổ, đá rơi, té ngã, va chạm, mất nước, kiệt sức, chấn thương, các vấn đề sức khỏe phát sinh trong quá trình tham gia hoặc các sự kiện khách quan khác nằm ngoài khả năng kiểm soát hợp lý của NEXA. Mặc dù NEXA đã và sẽ áp dụng các biện pháp hợp lý nhằm bảo đảm an toàn phù hợp với tính chất của Tour, NEXA không thể loại bỏ hoàn toàn mọi rủi ro hoặc bảo đảm không xảy ra sự cố, tai nạn hoặc thương tích trong quá trình tham gia.
 
-ĐIỀU 5. ĐIỀU CHỈNH, TẠM DỪNG HOẶC HỦY HOẠT ĐỘNG
-NEXA có thể thay đổi hoặc dừng hành trình khi điều kiện an toàn, thời tiết hoặc yêu cầu của cơ quan có thẩm quyền đòi hỏi. NEXA thông báo sớm nhất có thể. Đổi lịch, bảo lưu hoặc hoàn tiền theo hợp đồng, chính sách áp dụng và pháp luật.
+Trên cơ sở đã được cung cấp đầy đủ thông tin nêu trên, Khách hàng xác nhận đã hiểu rõ và cam kết tự chịu trách nhiệm đối với các rủi ro phát sinh (nếu có) khi tham gia Tour.
+
+ĐIỀU 3. TUÂN THỦ QUY ĐỊNH
+Khách hàng cam kết tuân thủ Cam kết này, Thông tin Tour và mọi hướng dẫn hợp pháp do NEXA hoặc hướng dẫn viên phổ biến trước và trong thời gian diễn ra Tour.
+
+Để bảo đảm an toàn cho toàn bộ đoàn, Khách hàng cam kết:
+
+• đi đúng lộ trình do NEXA quy định;
+• không tự ý tách đoàn hoặc thay đổi lộ trình khi chưa được NEXA chấp thuận;
+• tuân thủ hướng dẫn của NEXA;
+• không tham gia Tour trong tình trạng mất khả năng kiểm soát hành vi hoặc không đủ điều kiện sức khỏe;
+• không thực hiện các hành vi có thể gây nguy hiểm cho bản thân hoặc Khách hàng khác;
+• không xả rác, phá hoại môi trường hoặc vi phạm quy định của khu vực tổ chức Tour.
+
+và các hành vi khác mà NEXA xác định là có nguy cơ ảnh hưởng đến an toàn của Tour, Khách hàng hoặc người khác.
+
+Trong trường hợp Khách hàng vi phạm các quy định nêu trên, NEXA có quyền từ chối cho Khách hàng tiếp tục tham gia hoặc yêu cầu Khách hàng rời khỏi Tour. Việc áp dụng biện pháp nêu trên nhằm bảo đảm an toàn cho Khách hàng và những người khác, không được xem là hành vi vi phạm nghĩa vụ của NEXA.
+
+Trường hợp Khách hàng bị chấm dứt quyền tham gia Tour theo quy định tại Điều này, Khách hàng tự chịu các chi phí phát sinh liên quan đến việc rời khỏi Tour và không có quyền yêu cầu NEXA bồi thường hoặc hoàn trả các khoản phí tham gia (nếu có).
+
+ĐIỀU 4. CHĂM SÓC Y TẾ, CẤP CỨU VÀ BẢO HIỂM
+Trong trường hợp xảy ra tai nạn, chấn thương hoặc các tình huống khẩn cấp ảnh hưởng đến sức khỏe hoặc tính mạng của Khách hàng trong thời gian diễn ra Tour, Khách hàng đồng ý để NEXA hỗ trợ thực hiện các biện pháp cần thiết nhằm bảo đảm an toàn, bao gồm nhưng không giới hạn việc sơ cứu ban đầu, liên hệ người thân, gọi dịch vụ cấp cứu hoặc đưa Khách hàng đến cơ sở y tế phù hợp.
+
+Khách hàng đồng ý rằng việc lựa chọn biện pháp xử lý sẽ do NEXA quyết định trên cơ sở điều kiện thực tế tại thời điểm xảy ra sự cố, nhằm ưu tiên bảo đảm an toàn cho Khách hàng. Khách hàng hiểu rằng mọi quyết định chuyên môn liên quan đến việc khám, cấp cứu hoặc điều trị sẽ do cơ sở y tế và nhân viên y tế có thẩm quyền thực hiện theo quy định của pháp luật.
+
+Khách hàng tự chịu trách nhiệm xem xét và quyết định việc tham gia các sản phẩm bảo hiểm phù hợp với nhu cầu của mình để bảo đảm quyền lợi trong quá trình tham gia Tour.
+
+ĐIỀU 5. ĐIỀU CHỈNH, TẠM DỪNG HOẶC HỦY TOUR TRONG TRƯỜNG HỢP BẤT KHẢ KHÁNG
+Nhằm bảo đảm an toàn cho Khách hàng hoặc để đáp ứng yêu cầu quản lý của cơ quan nhà nước có thẩm quyền, NEXA có quyền điều chỉnh, tạm dừng hoặc hủy toàn bộ hoặc một phần Tour trong các trường hợp sau đây:
+
+a) xảy ra thiên tai, thời tiết bất lợi hoặc các điều kiện tự nhiên không bảo đảm an toàn;
+
+b) xảy ra dịch bệnh, tình trạng khẩn cấp hoặc các sự kiện ảnh hưởng đến sức khỏe cộng đồng;
+
+c) có yêu cầu hoặc quyết định của cơ quan nhà nước có thẩm quyền;
+
+d) phát sinh sự kiện bất khả kháng hoặc các tình huống khác mà theo đánh giá hợp lý của NEXA có thể ảnh hưởng đến an toàn của Khách hàng hoặc việc tổ chức Tour.
+
+Trong các trường hợp nêu trên, NEXA sẽ thông báo cho Khách hàng trong phạm vi hợp lý và có thể áp dụng các biện pháp cần thiết, bao gồm nhưng không giới hạn ở việc điều chỉnh lịch trình, thay đổi cung đường, thay đổi địa điểm, thay đổi thời gian tổ chức hoặc hủy một phần/toàn bộ Tour.
+
+Việc điều chỉnh, tạm dừng hoặc hủy Tour theo Điều này không được xem là hành vi vi phạm nghĩa vụ của NEXA. Việc hoàn trả chi phí (nếu có) sẽ được thực hiện theo chính sách của NEXA được công bố tại thời điểm xử lý.
 
 ĐIỀU 6. TÀI SẢN CÁ NHÂN
-Khách chủ động bảo quản đồ cá nhân và báo hướng dẫn viên khi thất lạc. Trách nhiệm đối với tài sản được xác định theo thỏa thuận và pháp luật.
+NEXA khuyến nghị Khách hàng không mang theo tài sản có giá trị hoặc không cần thiết cho việc tham gia Tour.
 
-ĐIỀU 7. BẢO VỆ DỮ LIỆU CÁ NHÂN
-Thông tin định danh, liên hệ và thông tin cần thiết của chuyến được dùng theo mục đích đã thông báo, như tổ chức tour, bảo hiểm và hỗ trợ khẩn cấp. Thông tin sức khỏe chỉ dùng cho nhu cầu an toàn và hỗ trợ liên quan, với quyền truy cập giới hạn theo nhiệm vụ. Việc sử dụng hình ảnh nhận diện cho truyền thông có lựa chọn đồng ý riêng.
+Khách hàng tự quyết định việc mang theo, quản lý, bảo quản và sử dụng tài sản cá nhân trong suốt thời gian tham gia Tour. Mọi rủi ro phát sinh đối với tài sản cá nhân trong quá trình tham gia Tour thuộc trách nhiệm của Khách hàng. NEXA không chịu trách nhiệm đối với việc mất mát, thất lạc hoặc hư hỏng tài sản cá nhân, trừ trường hợp phát sinh từ lỗi của NEXA theo quy định của pháp luật.
 
-ĐIỀU 8. ỨNG XỬ VÀ PHẢN ÁNH
-Khách tôn trọng người tham gia, người dân địa phương và quyền riêng tư. Khách có thể phản ánh, khiếu nại hoặc cung cấp thông tin trung thực theo quy định pháp luật.
+ĐIỀU 7. DỮ LIỆU CÁ NHÂN
+Trong quá trình tổ chức Tour, NEXA có thể ghi hình, chụp ảnh, ghi âm và các hoạt động xử lý dữ liệu cá nhân khác của Khách hàng nhằm phục vụ việc tổ chức Tour, bảo đảm an toàn, xử lý các tình huống khẩn cấp, truyền thông, quảng bá hợp pháp cho Tour và thực hiện các nghĩa vụ khác theo quy định của pháp luật.
 
-ĐIỀU 9. XÁC NHẬN
-Khách đọc văn bản và thông tin chuyến, xác nhận đã hiểu các yêu cầu an toàn và tự nguyện tham gia trước khi ký. Thao tác ký trên bản thử nghiệm chỉ dùng để kiểm tra quy trình.
+Khách hàng đồng ý, cho phép NEXA xử lý dữ liệu cá nhân của mình cho các mục đích nêu trên theo Cam kết này và Chính sách bảo vệ dữ liệu cá nhân của NEXA.
 
-ĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG
+ĐIỀU 8. ỨNG XỬ VÀ PHÁT NGÔN
+Khách hàng cam kết không thực hiện các hành vi sau đây:
+
+a) đăng tải, phát tán hoặc cung cấp các thông tin sai sự thật, chưa được kiểm chứng;
+
+b) vu khống, xúc phạm danh dự, nhân phẩm, uy tín của tổ chức, cá nhân có liên quan;
+
+c) sử dụng hình ảnh, thông tin hoặc tài liệu liên quan đến Tour để thực hiện hành vi vi phạm pháp luật;
+
+d) thực hiện các hành vi khác vi phạm pháp luật hoặc xâm phạm quyền, lợi ích hợp pháp của NEXA hoặc tổ chức, cá nhân có liên quan đến Tour.
+
+ĐIỀU 9. HIỆU LỰC
+Trước khi tích chọn vào ô “Tôi đã đọc, hiểu và đồng ý với Cam kết tham gia Tour và Xác nhận chấp nhận rủi ro” + Ký và nhấn nút “Xác nhận/Gửi đơn đăng ký”, Khách hàng cần đọc kỹ Cam kết này và bảo đảm rằng mình:
+
+• đã đọc, hiểu đầy đủ nội dung của Cam kết này và Thông tin Tour được công bố trên website chính thức của NEXA tại thời điểm đăng ký;
+• đã tự đánh giá tình trạng sức khỏe, khả năng tham gia Tour và hiểu rõ các quyền, nghĩa vụ cũng như các rủi ro có thể phát sinh;
+• việc đăng ký tham gia Tour là tự nguyện, không được thực hiện do nhầm lẫn, lừa dối hoặc ép buộc.
+
+NEXA và Khách hàng cùng đồng ý thực hiện và ký tên (dưới hình thức online) và có hiệu lực từ thời điểm ký kết. Biên bản cam kết này được lưu online trên hệ thống của NEXA, khi cần thiết sẽ được in ra và sử dụng.
+
+${isBgm ? `PHỤ LỤC 01
+
+CHƯƠNG TRÌNH DU LỊCH
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+
+Tên tour / cung đường: ${o.tour}. Thời gian: ${o.date} đến ${o.endDate || o.date}. Số lượng khách: ${guestCount}.
+
+2. LỊCH TRÌNH TÓM TẮT
+
+- 00:00: Tập trung tại TP.HCM, check-in, phổ biến chương trình và khởi hành.
+- 05:00: Đến VQG Bù Gia Mập, tới Nhà Dài, vệ sinh cá nhân.
+- 05:45: Ăn sáng.
+- 06:30: Xuất phát trekking.
+- 08:30: Check-in Cây Đổ.
+- 09:30: Zipline vượt suối.
+- 10:30: Tắm suối nguyên sinh.
+- 11:30: Ăn trưa picnic bên suối.
+- 12:30: Trekking trở ra, về Trạm 2.
+- 15:30: Về Trạm 2, tắm rửa, thay đồ và nghỉ ngơi.
+- 17:00: Ăn tối đặc sản địa phương.
+- 18:00: Khởi hành về TP.HCM.
+- Khoảng 22:30: Về đến TP.HCM, kết thúc hành trình.
+
+3. DỊCH VỤ BAO GỒM
+
+- Xe đưa đón khứ hồi TP.HCM ↔ Vườn quốc gia.
+- 3 bữa ăn (sáng – trưa – tối).
+- Trưởng đoàn NEXA và kiểm lâm địa phương dẫn đường.
+- Vé vào Vườn quốc gia.
+- Gậy trekking – áo phao cứu hộ – nước uống 1,5 lít/khách.
+- Bộ dụng cụ sơ cứu dã ngoại chuyên dụng.
+- Bảo hiểm du lịch dã ngoại – thuế VAT.
+- Cameraman suốt hành trình.
+- Huy chương NEXA.
+
+4. DỊCH VỤ KHÔNG BAO GỒM
+
+- Chi phí cá nhân ngoài chương trình.
+- Tip tự nguyện cho hướng dẫn viên và đội hỗ trợ.
+- Thuốc cá nhân và chi phí y tế ngoài phạm vi bảo hiểm.
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+` : ""}ĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG
 ${templates.waiver || ""}`,
   };
 }
 
-return { build, legalName: nexaLegalName };
+function withCurrentWaiver(signed, order, guest, templates, date, options) {
+  if (!signed?.waiver || signed.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n")) return signed;
+  const waiver = build(order, guest, templates, date, options).waiver.replace(
+    "\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG",
+    "\nBản dùng để kiểm thử nội bộ. Chữ ký bên dưới lấy từ biên bản cũ.\n\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG (CHỮ KÝ TỪ BIÊN BẢN CŨ)",
+  );
+  return { ...signed, waiver };
+}
+
+return { build, withCurrentWaiver, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;
