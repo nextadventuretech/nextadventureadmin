@@ -3689,6 +3689,12 @@ function documentLayout(source, signature = "") {
         <div><strong>${esc(customer)}</strong>${signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : ""}</div>
       </footer>`;
     }
+    if (isWaiver && heading === "PHỤ LỤC 01") {
+      return `<section class="legal-title legal-appendix"><h4>${esc(heading)}</h4><p>${body}</p></section>`;
+    }
+    if (isWaiver && /^[1-4]\. (?:THÔNG TIN CHƯƠNG TRÌNH|LỊCH TRÌNH TÓM TẮT|DỊCH VỤ)/.test(heading) && lines.length) {
+      return `<section class="legal-appendix-section"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
+    }
     if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
       return `<p><strong>${esc(block)}</strong></p>`;
     }

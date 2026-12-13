@@ -73,6 +73,14 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName }) 
         key={sections.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
     } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
       sections.push(<div className="legal-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
+    } else if (isWaiver && heading === "PHỤ LỤC 01") {
+      sections.push(<section className="legal-title legal-appendix" key={sections.length}>
+        <h4>{heading}</h4><p>{lines.join("\n")}</p>
+      </section>);
+    } else if (isWaiver && /^[1-4]\. (?:THÔNG TIN CHƯƠNG TRÌNH|LỊCH TRÌNH TÓM TẮT|DỊCH VỤ)/.test(heading) && lines.length) {
+      sections.push(<section className="legal-appendix-section" key={sections.length}>
+        <h5>{heading}</h5><p>{lines.join("\n")}</p>
+      </section>);
     } else if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
       sections.push(<p key={sections.length}><strong>{block}</strong></p>);
     } else {

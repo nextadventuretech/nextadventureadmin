@@ -37,7 +37,7 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
   const identity = rawIdentity && maskIdentity
     ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
     : rawIdentity || "Chưa cung cấp";
-  const isBgm = /(?:^|\s)bu gia map(?:$|\s)/.test(String(o.tour || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase());
+  const isBgm = /\bbu[\s._-]+gia[\s._-]+map\b/.test(String(o.tour || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase());
   const guestCount = Array.isArray(o.guests) && o.guests.length
     ? o.guests.length + " người"
     : "Theo xác nhận đặt tour";
@@ -205,15 +205,14 @@ Trước khi tích chọn vào ô “Tôi đã đọc, hiểu và đồng ý v�
 NEXA và Khách hàng cùng đồng ý thực hiện và ký tên (dưới hình thức online) và có hiệu lực từ thời điểm ký kết. Biên bản cam kết này được lưu online trên hệ thống của NEXA, khi cần thiết sẽ được in ra và sử dụng.
 
 ${isBgm ? `PHỤ LỤC 01
-
 CHƯƠNG TRÌNH DU LỊCH
 
 1. THÔNG TIN CHƯƠNG TRÌNH
-
-Tên tour / cung đường: ${o.tour}. Thời gian: ${o.date} đến ${o.endDate || o.date}. Số lượng khách: ${guestCount}.
+Tên tour / cung đường: ${o.tour}.
+Thời gian: ${o.date} đến ${o.endDate || o.date}.
+Số lượng khách: ${guestCount}.
 
 2. LỊCH TRÌNH TÓM TẮT
-
 - 00:00: Tập trung tại TP.HCM, check-in, phổ biến chương trình và khởi hành.
 - 05:00: Đến VQG Bù Gia Mập, tới Nhà Dài, vệ sinh cá nhân.
 - 05:45: Ăn sáng.
@@ -229,7 +228,6 @@ Tên tour / cung đường: ${o.tour}. Thời gian: ${o.date} đến ${o.endDate
 - Khoảng 22:30: Về đến TP.HCM, kết thúc hành trình.
 
 3. DỊCH VỤ BAO GỒM
-
 - Xe đưa đón khứ hồi TP.HCM ↔ Vườn quốc gia.
 - 3 bữa ăn (sáng – trưa – tối).
 - Trưởng đoàn NEXA và kiểm lâm địa phương dẫn đường.
@@ -241,7 +239,6 @@ Tên tour / cung đường: ${o.tour}. Thời gian: ${o.date} đến ${o.endDate
 - Huy chương NEXA.
 
 4. DỊCH VỤ KHÔNG BAO GỒM
-
 - Chi phí cá nhân ngoài chương trình.
 - Tip tự nguyện cho hướng dẫn viên và đội hỗ trợ.
 - Thuốc cá nhân và chi phí y tế ngoài phạm vi bảo hiểm.
