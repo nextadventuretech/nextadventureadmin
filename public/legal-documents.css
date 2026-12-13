@@ -101,3 +101,9 @@
   border-bottom: 1px solid currentColor;
   margin: 8px auto 0;
 }
+
+@media print {
+  .legal-appendix {
+    break-before: page;
+  }
+}
