@@ -1358,14 +1358,14 @@ async function saveOrderDetail() {
     return;
   }
   const orderId = selectedOrderId;
-  const body = { action: "save_detail", orderId: orderDetailCatalog.get(orderId)?.id ?? orderId };
+  const body = { action: "save_detail", mergeFields: true, orderId: orderDetailCatalog.get(orderId)?.id ?? orderId };
   const versions = new Set();
   for (const kind of ["contact", "itinerary", "options"]) {
     if (!orderDetailDrafts.has(orderId + ":" + kind)) continue;
     const form = $("main").querySelector(`form[data-detail-draft="${kind}"]`);
     if (!form) return;
     if (!form.reportValidity()) return;
-    body[kind] = Object.fromEntries(new FormData(form));
+    body[kind] = Object.fromEntries(orderDetailDrafts.get(orderId + ":" + kind));
     versions.add(Number(form.dataset.version));
   }
   const guests = orderGuestDrafts.get(orderId);
@@ -1388,7 +1388,7 @@ async function saveOrderDetail() {
         .filter((key) => guest[key] !== undefined && guest[key] !== guest.original[key]).map((key) => [key, guest[key]]));
       if (Object.keys(extra).length) extraGuests[id] = extra;
       if (guest.name !== guest.original.name || guest.phone !== guest.original.phone) {
-        contacts[id] = { name: guest.name, phone: guest.phone };
+        contacts[id] = Object.fromEntries(["name", "phone"].filter((key) => guest[key] !== guest.original[key]).map((key) => [key, guest[key]]));
       }
       if (guest.service !== guest.original.service) services[id] = guest.service;
       if (guest.paid !== guest.original.paid) paid[id] = { before: guest.original.paid, amount: guest.paid };
@@ -1401,7 +1401,7 @@ async function saveOrderDetail() {
     if (Object.keys(services).length) {
       const form = $("main").querySelector('[data-detail-draft="itinerary"]');
       if (!form || !form.reportValidity()) return;
-      body.itinerary = { ...Object.fromEntries(new FormData(form)), services };
+      body.itinerary = { ...body.itinerary, services };
       versions.add(Number(form.dataset.version));
     }
   }
@@ -1414,11 +1414,13 @@ async function saveOrderDetail() {
   }
   if (body.itinerary && orderDetailCatalog.get(orderId)?.expanded) body.options ??= {};
   if (versions.size === 0) return;
-  if (versions.size !== 1) {
+  const protectedChange = body.paid || body.options?.receipts || body.options?.add?.length || body.options?.remove?.length ||
+    Object.values(body.options?.guests ?? {}).some((guest) => Object.hasOwn(guest, "credit"));
+  if (versions.size !== 1 && protectedChange) {
     workspaceStatus("Đơn vừa thay đổi ở thiết bị khác. Mở lại chi tiết trước khi lưu.", "error");
     return;
   }
-  [body.version] = versions;
+  body.version = Math.min(...versions);
   const inputs = $("main").querySelectorAll("[data-detail-draft] input, [data-detail-draft] select");
   savingOrderDetail = true;
   for (const input of inputs) input.disabled = true;

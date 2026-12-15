@@ -17,10 +17,67 @@ export function validOrderDetail(input) {
         .every((value) => Number.isSafeInteger(value) && value >= 0 && value < 1e15))))
     && (input.contact == null || (
       typeof input.contact === "object" && !Array.isArray(input.contact)
-      && (input.contact.name === undefined || ["name", "phone", "source"].every((key) => typeof input.contact[key] === "string"))
+      && (input.mergeFields === true
+        ? Object.entries(input.contact).every(([key, value]) =>
+          key === "guests" ? value && typeof value === "object" && !Array.isArray(value) &&
+            Object.values(value).every((guest) => guest && Object.keys(guest).length > 0 &&
+              Object.entries(guest).every(([field, val]) => ["name", "phone"].includes(field) && typeof val === "string"))
+            : ["name", "phone", "source"].includes(key) && typeof value === "string")
+        : input.contact.name === undefined || ["name", "phone", "source"].every((key) => typeof input.contact[key] === "string"))
       && (input.contact.guests === undefined || (typeof input.contact.guests === "object" && input.contact.guests !== null && !Array.isArray(input.contact.guests)))
     ))
-    && (input.itinerary == null || ["tour", "date"].every((key) => typeof input.itinerary[key] === "string"));
+    && (input.itinerary == null || (
+      typeof input.itinerary === "object" && !Array.isArray(input.itinerary) &&
+      ["tour", "date"].every((key) => input.mergeFields === true && input.itinerary[key] === undefined || typeof input.itinerary[key] === "string")
+    ));
+}
+
+function protectsOrderVersion(input) {
+  return Boolean(input.paid || input.options?.receipts || input.options?.add?.length || input.options?.remove?.length ||
+    Object.values(input.options?.guests ?? {}).some((guest) => guest && Object.hasOwn(guest, "credit")));
+}
+
+function saveOrderRpc(viewer, orderId, input) {
+  return viewer.rpc(input.options ? "nexa_save_order_expanded" : input.paid ? "nexa_save_order_detail_with_payments" : "nexa_save_order_detail", {
+    p_order: orderId, p_version: input.version, p_contact: input.contact ?? null, p_itinerary: input.itinerary ?? null,
+    ...((input.options || input.paid) && { p_paid: input.paid ?? null }),
+    ...(input.options && { p_options: input.options }),
+  });
+}
+
+async function saveOrderFields(viewer, orderId, input) {
+  if (input.mergeFields !== true) return saveOrderRpc(viewer, orderId, input);
+  const protectedChange = protectsOrderVersion(input);
+  const conflict = { error: { code: "40001" } };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [context, contacts] = await Promise.all([
+      viewer.rpc("nexa_order_changes", { p_order: orderId }),
+      input.contact ? viewer.rpc("nexa_order_detail_contacts", { p_order: orderId }) : null,
+    ]);
+    if (context.error || contacts?.error) return context.error ? context : contacts;
+    const current = context.data;
+    if (!current?.canChange || (input.contact && !contacts?.data)) return { error: { code: "42501" } };
+    if (!current.guests.some((guest) => guest.active) || (protectedChange && input.version !== current.version)) return conflict;
+    if (contacts && contacts.data.representative?.version !== current.version) continue;
+    const contact = input.contact ? { ...input.contact } : null;
+    if (contact) {
+      if (["name", "phone", "source"].some((key) => Object.hasOwn(contact, key))) {
+        for (const key of ["name", "phone", "source"]) contact[key] ??= contacts.data.representative[key] ?? "";
+      }
+      if (contact.guests) {
+        const guests = new Map(current.guests.filter((guest) => guest.active).map((guest) => [guest.id, guest]));
+        if (Object.keys(contact.guests).some((id) => !guests.has(id))) return conflict;
+        contact.guests = Object.fromEntries(Object.entries(contact.guests).map(([id, fields]) => [id, {
+          name: fields.name ?? guests.get(id).name ?? "",
+          phone: fields.phone ?? contacts.data.phones?.[id] ?? "",
+        }]));
+      }
+    }
+    const itinerary = input.itinerary ? { tour: current.tour, date: current.date, ...input.itinerary } : null;
+    const result = await saveOrderRpc(viewer, orderId, { ...input, version: current.version, contact, itinerary });
+    if (result.error?.code !== "40001" || protectedChange) return result;
+  }
+  return conflict;
 }
 
 export async function orderChange(request, client, orderKey, input) {
@@ -41,11 +98,7 @@ export async function orderChange(request, client, orderKey, input) {
     accessToken: async () => token,
   });
   const { data, error } = input?.action === "save_detail"
-    ? await viewer.rpc(input.options ? "nexa_save_order_expanded" : input.paid ? "nexa_save_order_detail_with_payments" : "nexa_save_order_detail", {
-      p_order: orderId, p_version: input.version, p_contact: input.contact ?? null, p_itinerary: input.itinerary ?? null,
-      ...((input.options || input.paid) && { p_paid: input.paid ?? null }),
-      ...(input.options && { p_options: input.options }),
-    })
+    ? await saveOrderFields(viewer, orderId, input)
     : input
     ? await viewer.rpc("nexa_save_order_change", {
       p_order: orderId, p_version: input.version, p_action: input.change, p_input: input.fields,
