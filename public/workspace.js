@@ -223,15 +223,16 @@ const mergeableWorkspaceFields = new Set([
 const sameWorkspaceValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const workspaceObject = (value) => value && typeof value === "object" && !Array.isArray(value);
 
-function mergeWorkspaceValue(before, proposed, current) {
+function mergeWorkspaceValue(before, proposed, current, field) {
   if (sameWorkspaceValue(before, proposed)) return current;
+  if (Array.isArray(proposed) && ["options", "pickup", "dropoff"].includes(field)) return proposed;
   if (workspaceObject(proposed) && (workspaceObject(before) || before === undefined)) {
     const result = { ...current };
     for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(proposed)])) {
       if (!Object.hasOwn(proposed, key)) {
         delete result[key];
       } else if (!sameWorkspaceValue(before?.[key], proposed[key])) {
-        Object.defineProperty(result, key, { value: mergeWorkspaceValue(before?.[key], proposed[key], current?.[key]),
+        Object.defineProperty(result, key, { value: mergeWorkspaceValue(before?.[key], proposed[key], current?.[key], key),
           writable: true, enumerable: true, configurable: true });
       }
     }
