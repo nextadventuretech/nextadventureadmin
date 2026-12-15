@@ -3732,25 +3732,11 @@ function documentLayout(source, signature = "", guestName = "") {
   const signatureImage = signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : "";
   const nameLabel = name ? `<span class="legal-signature-name">${esc(name)}</span>` : "";
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = travelDocuments.formatDocumentBirthDate(source).trim().split(/\n\s*\n/);
+  const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
   let hasSignatureBlock = false;
-  const appendix = [];
-  let inAppendix = false;
   const sections = blocks.map((block, index) => {
     const [heading, ...lines] = block.split("\n");
     const body = esc(lines.join("\n"));
-    if (isWaiver && heading === "PHỤ LỤC 01") inAppendix = true;
-    if (/^ĐẠI DIỆN NEXA · XÁC NHẬN/.test(heading)) inAppendix = false;
-    if (inAppendix) {
-      if (heading === "PHỤ LỤC 01") {
-        appendix.push(`<section class="legal-title legal-appendix"><h4>${esc(heading)}</h4><p>${body}</p></section>`);
-      } else if (/^[1-4]\. /.test(heading) && lines.length) {
-        appendix.push(`<section class="legal-appendix-section"><h5>${esc(heading)}</h5><p>${body}</p></section>`);
-      } else {
-        appendix.push(`<p>${esc(block)}</p>`);
-      }
-      return "";
-    }
     if (index === 0 && heading === nexaLegalName && lines.length) {
       return `<header class="legal-letterhead"><strong>${esc(heading)}</strong><p>${body}</p></header>`;
     }
@@ -3780,7 +3766,7 @@ function documentLayout(source, signature = "", guestName = "") {
   });
   const archivedSignature = signature && !hasSignatureBlock ?
     `<footer class="legal-signatures"><div></div><div>${signatureImage}${nameLabel}</div></footer>` : "";
-  return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${sections.join("")}${archivedSignature}${appendix.join("")}</article>`;
+  return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${sections.join("")}${archivedSignature}</article>`;
 }
 
 function bindDocumentReader(container, documents, signed, guestName) {

@@ -72,11 +72,6 @@
   border-top: 2px solid #72869d;
 }
 
-.legal-appendix {
-  padding-top: 16px;
-  border-top: 2px solid #72869d;
-}
-
 .legal-signatures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -106,10 +101,4 @@
   width: 95px;
   border-bottom: 1px solid currentColor;
   margin: 8px auto 0;
-}
-
-@media print {
-  .legal-appendix {
-    break-before: page;
-  }
 }

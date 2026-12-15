@@ -37,11 +37,6 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
   const identity = rawIdentity && maskIdentity
     ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
     : rawIdentity || "Chưa cung cấp";
-  const isBgm = /\bbu[\s._-]+gia[\s._-]+map\b/.test(String(o.tour || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase());
-  const guestCount = Array.isArray(o.guests) && o.guests.length
-    ? o.guests.length + " người"
-    : "Theo xác nhận đặt tour";
-
   return {
     contract: `${company}
 
@@ -204,48 +199,7 @@ Trước khi tích chọn vào ô “Tôi đã đọc, hiểu và đồng ý v�
 
 NEXA và Khách hàng cùng đồng ý thực hiện và ký tên (dưới hình thức online) và có hiệu lực từ thời điểm ký kết. Biên bản cam kết này được lưu online trên hệ thống của NEXA, khi cần thiết sẽ được in ra và sử dụng.
 
-${isBgm ? `PHỤ LỤC 01
-CHƯƠNG TRÌNH DU LỊCH
-
-1. THÔNG TIN CHƯƠNG TRÌNH
-Tên tour / cung đường: ${o.tour}.
-Thời gian: ${o.date} đến ${o.endDate || o.date}.
-Số lượng khách: ${guestCount}.
-
-2. LỊCH TRÌNH TÓM TẮT
-- 00:00: Tập trung tại TP.HCM, check-in, phổ biến chương trình và khởi hành.
-- 05:00: Đến VQG Bù Gia Mập, tới Nhà Dài, vệ sinh cá nhân.
-- 05:45: Ăn sáng.
-- 06:30: Xuất phát trekking.
-- 08:30: Check-in Cây Đổ.
-- 09:30: Zipline vượt suối.
-- 10:30: Tắm suối nguyên sinh.
-- 11:30: Ăn trưa picnic bên suối.
-- 12:30: Trekking trở ra, về Trạm 2.
-- 15:30: Về Trạm 2, tắm rửa, thay đồ và nghỉ ngơi.
-- 17:00: Ăn tối đặc sản địa phương.
-- 18:00: Khởi hành về TP.HCM.
-- Khoảng 22:30: Về đến TP.HCM, kết thúc hành trình.
-
-3. DỊCH VỤ BAO GỒM
-- Xe đưa đón khứ hồi TP.HCM ↔ Vườn quốc gia.
-- 3 bữa ăn (sáng – trưa – tối).
-- Trưởng đoàn NEXA và kiểm lâm địa phương dẫn đường.
-- Vé vào Vườn quốc gia.
-- Gậy trekking – áo phao cứu hộ – nước uống 1,5 lít/khách.
-- Bộ dụng cụ sơ cứu dã ngoại chuyên dụng.
-- Bảo hiểm du lịch dã ngoại – thuế VAT.
-- Cameraman suốt hành trình.
-- Huy chương NEXA.
-
-4. DỊCH VỤ KHÔNG BAO GỒM
-- Chi phí cá nhân ngoài chương trình.
-- Tip tự nguyện cho hướng dẫn viên và đội hỗ trợ.
-- Thuốc cá nhân và chi phí y tế ngoài phạm vi bảo hiểm.
-
-Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
-
-` : ""}ĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG
+ĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG
 ${templates.waiver || ""}`,
   };
 }
@@ -265,6 +219,11 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
   return { ...signed, waiver };
 }
 
+function withoutWaiverAppendix(source) {
+  if (!waiverTitle.test(source)) return source;
+  return source.replace(/^PHỤ LỤC 01[^\S\r\n]*\r?\n[\s\S]*?(?=^ĐẠI DIỆN NEXA · XÁC NHẬN|(?![\s\S]))/m, "");
+}
+
 function documentGuestName(source, fallback = "") {
   const name = source.match(/^(?:Họ và tên\s*[·:]|Ông\/Bà:)\s*([^\r\n]+)$/m)?.[1]?.trim();
   return name && name !== "Chưa cung cấp" ? name : fallback;
@@ -273,6 +232,6 @@ function documentGuestName(source, fallback = "") {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, withCurrentWaiver, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, withCurrentWaiver, withoutWaiverAppendix, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;

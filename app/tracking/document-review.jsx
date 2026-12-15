@@ -58,39 +58,26 @@ function PaperSignature({ signature, draftSignature }) {
 function DocumentPaper({ title, source, signature, draftSignature, guestName }) {
   const name = travelDocuments.documentGuestName(source, guestName);
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = travelDocuments.formatDocumentBirthDate(source).trim().split(/\n\s*\n/);
+  const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
   const sections = [];
-  const appendix = [];
-  let inAppendix = false;
   let parties = ["Đại diện Nexa", "Khách hàng"];
   for (const block of blocks) {
     const [heading, ...lines] = block.split("\n");
-    if (isWaiver && heading === "PHỤ LỤC 01") inAppendix = true;
-    if (/^ĐẠI DIỆN NEXA · XÁC NHẬN/.test(heading)) inAppendix = false;
-    const content = inAppendix ? appendix : sections;
     if (sections.length === 0 && heading === travelDocuments.legalName && lines.length) {
-      content.push(<header className="legal-letterhead" key={content.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
+      sections.push(<header className="legal-letterhead" key={sections.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
     } else if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       parties = heading.split(" · ");
-      if (lines.length) content.push(<p key={content.length}>{lines.join("\n")}</p>);
+      if (lines.length) sections.push(<p key={sections.length}>{lines.join("\n")}</p>);
     } else if (/^(ĐIỀU \d+\.|BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
-      content.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
-        key={content.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
+      sections.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
+        key={sections.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
     } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
-      content.push(<div className="legal-title" key={content.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
-    } else if (isWaiver && heading === "PHỤ LỤC 01") {
-      content.push(<section className="legal-title legal-appendix" key={content.length}>
-        <h4>{heading}</h4><p>{lines.join("\n")}</p>
-      </section>);
-    } else if (isWaiver && /^[1-4]\. (?:THÔNG TIN CHƯƠNG TRÌNH|LỊCH TRÌNH TÓM TẮT|DỊCH VỤ)/.test(heading) && lines.length) {
-      content.push(<section className="legal-appendix-section" key={content.length}>
-        <h5>{heading}</h5><p>{lines.join("\n")}</p>
-      </section>);
+      sections.push(<div className="legal-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
     } else if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
-      content.push(<p key={content.length}><strong>{block}</strong></p>);
+      sections.push(<p key={sections.length}><strong>{block}</strong></p>);
     } else {
-      content.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
-        key={content.length}>{block}</p>);
+      sections.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
+        key={sections.length}>{block}</p>);
     }
   }
   return <article className={`legal-sheet tracking-document-paper${isWaiver ? " legal-waiver" : ""}`} aria-label={title}>
@@ -103,7 +90,6 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName }) 
         {name && <span>{name}</span>}
       </div>
     </footer>
-    {appendix}
   </article>;
 }
 
