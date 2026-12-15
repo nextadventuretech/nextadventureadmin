@@ -1273,3 +1273,9 @@ dialog[open]:has([data-close-document]) {
 .order-customer-suggestions button span { color: #486176; white-space: nowrap; }
 
 .customer-trip-medal { display: block; margin-block-start: 4px; color: #486176; font-size: .85rem; }
+
+.operations-manifest-scroll td { white-space: pre-line; }
+#guestForm [data-guest-choice] summary { cursor: pointer; margin-block: 6px; }
+#guestForm [data-guest-choice] input[type="checkbox"] { width: auto; }
+#guestForm [data-choice-custom][hidden] { display: none; }
+dialog:has(#guestForm) { max-height: 90dvh; overflow: auto; }

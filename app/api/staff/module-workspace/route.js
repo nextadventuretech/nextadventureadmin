@@ -79,7 +79,12 @@ export async function GET(request) {
       guests: order.guests.map((guest) => pick(guest, guestFields)),
     }));
   }
-  if (operationsState) return reply({ revision: data.revision, state: { ...state, documents: data.state?.documents ?? {} } });
+  if (operationsState) {
+    const keys = trackingFormConfig.manifestFields.map(([key]) => key);
+    const bookingForms = Object.fromEntries(Object.entries(data.state?.bookingForms ?? {}).map(([id, form]) =>
+      [id, { profile: pick(form?.profile, keys) }]));
+    return reply({ revision: data.revision, state: { ...state, documents: data.state?.documents ?? {}, bookingForms } });
+  }
   const createdAt = ordersAccess ? await readLegacyOrderTimes(client, state.orders) : {};
   if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
   return reply({

@@ -2753,6 +2753,42 @@ const guestFormFields = [
 ];
 const reusableGuestFields = new Set(["name", "phone", "dob", "gender", "address", "email"]);
 
+function guestChoiceInput(key, label, config, value) {
+  const saved = config.multiple ? value.split("\n").filter(Boolean) : value ? [value] : [];
+  const choices = [...new Set([...config.options, ...saved])];
+  const name = esc(key);
+  const title = esc(label);
+  const allowOther = config.format === "other";
+  const choicesHtml = choices.map((choice, index) => config.multiple
+    ? `<label><input type="checkbox" data-choice-item ${saved.includes(choice) ? "checked" : ""} data-value="${esc(choice)}"> ${esc(choice)}</label>`
+    : `<option value="${index}" data-value="${esc(choice)}" ${saved.includes(choice) ? "selected" : ""}>${esc(choice)}</option>`).join("");
+  const control = config.multiple
+    ? `<details><summary>${saved.length ? `Đã chọn ${saved.length} mục` : "Chọn một hoặc nhiều mục"}</summary>
+        ${choicesHtml}${allowOther ? '<label><input type="checkbox" data-choice-other> Khác</label>' : ""}</details>`
+    : `<select data-choice-select aria-label="${title}"><option value="">Chọn ${title}</option>${choicesHtml}
+        ${allowOther ? '<option value="other">Khác</option>' : ""}</select>`;
+  return `<div data-guest-choice><span>${title}</span>${control}
+    ${allowOther ? `<input type="text" data-choice-custom aria-label="${title} khác" placeholder="Nhập nội dung khác" maxlength="${trackingFormConfig.maxOptionLength}" hidden disabled>` : ""}
+    <input type="hidden" name="${name}" value="${esc(value)}"></div>`;
+}
+
+function updateGuestChoice(group) {
+  const select = group.querySelector("[data-choice-select]");
+  const custom = group.querySelector("[data-choice-custom]");
+  const values = select ? [select.selectedOptions[0]?.dataset.value].filter(Boolean)
+    : [...group.querySelectorAll("[data-choice-item]:checked")].map((item) => item.dataset.value);
+  const other = select?.value === "other" || group.querySelector("[data-choice-other]")?.checked;
+  if (custom) {
+    custom.hidden = custom.disabled = !other;
+    custom.required = Boolean(other);
+    if (other && custom.value.trim()) values.push(custom.value.trim());
+  }
+  const selected = [...new Set(values)];
+  group.querySelector('input[type="hidden"]').value = selected.join("\n");
+  const summary = group.querySelector("summary");
+  if (summary) summary.textContent = selected.length ? `Đã chọn ${selected.length} mục` : "Chọn một hoặc nhiều mục";
+}
+
 function openForm(k, b) {
   const o = orderWithGuests(k);
   if (!o) return;
@@ -2771,31 +2807,37 @@ function openForm(k, b) {
   const sameName = saved?.name && g.name &&
     saved.name.trim().toLocaleLowerCase("vi") === g.name.trim().toLocaleLowerCase("vi");
   const reusable = sameName ? saved : {};
+  const { personalFields, emergencyFields, tripInformationFields, healthFields, sheetOptions, optionsForRoute } = trackingFormConfig;
+  const fieldOptions = { ...optionsForRoute(db.points, o.tour), ...sheetOptions, ...optionsForRoute(db.routeTracking, o.tour) };
+  const sections = [personalFields.concat(emergencyFields), tripInformationFields, healthFields];
   const fieldInput = ([key, label, type]) => {
     const defaultValue = key === "phone" ? g.phone :
       key === "name" && !/^Khách \d+$/.test(g.name) ? g.name : "";
     const value = g.profile?.[key] ?? (reusableGuestFields.has(key) ? reusable[key] : undefined) ?? defaultValue;
-    if (type === "text" && value?.includes("\n") && trackingFormConfig.multiValueFields.includes(key)) {
-      return `<div><label>${label}<textarea name="${key}" rows="3" maxlength="${trackingFormConfig.maxMultiLength}">${esc(value)}</textarea></label></div>`;
+    if (fieldOptions[key]?.visible === false) return "";
+    if (fieldOptions[key]?.options?.length) return guestChoiceInput(key, label, fieldOptions[key], String(value ?? ""));
+    if (type === "textarea" || (type === "text" && value?.includes("\n") && trackingFormConfig.multiValueFields.includes(key))) {
+      return `<div><label>${label}<textarea name="${key}" rows="3" maxlength="${type === "textarea" ? 500 : trackingFormConfig.maxMultiLength}">${esc(value)}</textarea></label></div>`;
     }
     return `<div><label>${label}<input name="${key}" type="${type}" ${type === "number" ? 'step="any"' : ""}
       ${["name", "phone", "dob", "emergency", "emergencyPhone"].includes(key) ? "required" : ""}
       ${key === "dob" ? 'placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday"' : ""}
       value="${esc(key === "dob" ? travelDocuments.formatBirthDate(value) : value)}"></label></div>`;
   };
-  const isProfile = ([key]) => reusableGuestFields.has(key) || key === "identity";
   $("dlg").innerHTML = `<h3>NEXA | Thông tin tham gia</h3>
     <p>${esc(o.tour)} · ${esc(o.date)} · ${money(g.price)}</p>
     <form id="guestForm">
-      <h3>Hồ sơ khách</h3>
-      <div class="grid">${guestFormFields.filter(isProfile).map(fieldInput).join("")}</div>
-      <h3>Thông tin chuyến này</h3>
-      <div class="grid" data-trip-fields>${guestFormFields.filter(field => !isProfile(field)).map(fieldInput).join("")}</div>
+      ${["Thông tin cá nhân", "Thông tin chuyến đi", "Thông tin sức khỏe"].map((title, index) =>
+        `<h3>${title}</h3><div class="grid">${sections[index].map(fieldInput).join("")}</div>`).join("")}
       <p role="status" class="muted"></p>
       <button class="gold" type="submit">Lưu hồ sơ</button>
       <button type="button" class="alt" onclick="openGuestForms('${k}')">Quay lại</button>
     </form>`;
   const form = $("guestForm");
+  for (const type of ["change", "input"]) form.addEventListener(type, (event) => {
+    const group = event.target.closest("[data-guest-choice]");
+    if (group) updateGuestChoice(group);
+  });
   const revision = workspaceRevision;
   const status = form.querySelector("[role=status]");
   const submit = form.querySelector('[type="submit"]');
@@ -2816,7 +2858,7 @@ function openForm(k, b) {
       const { profile } = await response.json();
       if (!form.isConnected || lookup !== lookupRevision || submit.disabled || !profile) return;
       for (const key of reusableGuestFields) {
-        if (key === "phone" || !profile[key] || form.elements[key].value.trim()) continue;
+        if (key === "phone" || !profile[key] || !form.elements[key] || form.elements[key].value.trim()) continue;
         form.elements[key].value = key === "dob" ? travelDocuments.formatBirthDate(profile[key]) : profile[key];
         prefilled.set(key, form.elements[key].value);
       }
@@ -2834,10 +2876,14 @@ function openForm(k, b) {
         if (!form.isConnected || !result?.submitted_at || !result.profile) return;
         for (const [key] of guestFormFields) {
           const field = form.elements[key];
-          if ((field.value === field.defaultValue || field.value === prefilled.get(key)) && typeof result.profile[key] === "string") {
+          if (!field || (field.value !== field.defaultValue && field.value !== prefilled.get(key)) || typeof result.profile[key] !== "string") continue;
+          const group = field.closest("[data-guest-choice]");
+          if (group) {
+            group.outerHTML = guestChoiceInput(key, sections.flat().find(([id]) => id === key)[1], fieldOptions[key], result.profile[key]);
+          } else {
             field.value = key === "dob" ? travelDocuments.formatBirthDate(result.profile[key]) : result.profile[key];
-            prefilled.delete(key);
           }
+          prefilled.delete(key);
         }
         status.textContent = "Đã điền thông tin từ hồ sơ khách gửi trước đây.";
       }).catch(() => {});
@@ -3417,17 +3463,6 @@ function operationsPage(expandedRoutes) {
       : "Đang cập nhật danh sách khách…";
     $("main").insertAdjacentHTML("beforeend", `<p id="operationsLoading" role="status">${message}</p>`);
   }
-  const manifestFields = [
-    ["Mã đơn", (guest) => guest.order.id],
-    ["Gói dịch vụ", (guest) => guest.service ? routeServiceLabel(guest.order.tour, guest.service) : ""],
-    ...guestFormFields
-      .filter(([key]) => key !== "identity")
-      .map(([key, label]) => [label, (guest) => {
-        const value = guest.profile?.[key] ?? guest[key];
-        return key === "dob" ? travelDocuments.formatBirthDate(value) : value;
-      }]),
-    ...db.fields.map(({ key, label }) => [label, (guest) => guest.profile?.[key]]),
-  ];
   const trips = new Map();
   const routeGroups = new Map(db.routes.map((tour) => [tour, []]));
   const getTrip = (tour, date) => {
@@ -3447,18 +3482,18 @@ function operationsPage(expandedRoutes) {
   for (const order of db.orders) {
     const trip = getTrip(order.tour, order.date);
     for (const guest of order.guests) {
-      if (guest.status === "Xác nhận") trip.guests.push({ ...guest, order });
+      if (guest.status === "Xác nhận") trip.guests.push({ ...rosterGuest(guest), order });
     }
   }
   for (const guest of operationsReady ? sharedRoster : []) {
     if (guest.status !== "Xác nhận") continue;
     const { tour, date } = guest.order;
-    getTrip(tour, date).guests.push(guest);
+    getTrip(tour, date).guests.push(rosterGuest(guest));
   }
   if (selectedOperationsTrip) {
     if (!operationsReady) return;
     const trip = trips.get(selectedOperationsTrip);
-    if (trip) openOperationsTrip(trip, manifestFields);
+    if (trip) openOperationsTrip(trip);
     else {
       $("main").insertAdjacentHTML("beforeend", '<p>Không tìm thấy chuyến.</p><button type="button" data-operations-back>Về danh sách chuyến</button>');
       $("main").querySelector("[data-operations-back]").onclick = returnToOperationsList;
@@ -3529,7 +3564,18 @@ function operationsDocumentCell(guest, key, index) {
     </svg></button>`;
 }
 
-function openOperationsTrip(trip, manifestFields) {
+function openOperationsTrip(trip) {
+  const routeOptions = trackingFormConfig.optionsForRoute(db.routeTracking, trip.tour);
+  const manifestFields = [
+    ["Mã đơn", (guest) => guest.order.id],
+    ["Gói dịch vụ", (guest) => guest.service ? routeServiceLabel(trip.tour, guest.service) : ""],
+    ...trackingFormConfig.manifestFields
+      .filter(([key]) => routeOptions[key]?.visible !== false)
+      .map(([key, label]) => [label, (guest) => {
+        const value = guest.profile?.[key] ?? guest[key];
+        return key === "dob" ? travelDocuments.formatBirthDate(value) : value;
+      }]),
+  ];
   const guide = db.guideAssignments[trip.key] || {};
   const documentPosition = manifestFields.findIndex(([label]) => label === "Giới tính") + 1;
   const canOpenOrder = allowed().includes("Đơn hàng");
@@ -3690,47 +3736,6 @@ function removeField(index) {
   render();
 }
 
-const oldOpen = openForm;
-openForm = function (k, b) {
-  oldOpen(k, b);
-  if (!b) return;
-  let o = orderWithGuests(k),
-    g = o.guests.find((item) => item.id === b),
-    f = $("guestForm");
-  if (!f) return;
-  for (let key of ["pickup", "dropoff"]) {
-    let xs = db.points[o.tour]?.[key];
-    if (xs?.length) {
-      let input = f.elements[key],
-        sel = document.createElement("select");
-      sel.name = key;
-      sel.innerHTML =
-        '<option value="">Chọn điểm</option>' +
-        options([...new Set([...xs, ...(input.value ? [input.value] : [])])]);
-      sel.value = input.value;
-      input.replaceWith(sel);
-    }
-  }
-  for (let x of db.fields) {
-    let d = document.createElement("div");
-    d.innerHTML = `<label>${esc(x.label)}</label><input name="${esc(x.key)}" ${x.required ? "required" : ""} value="${esc(g.profile?.[x.key] || "")}">`;
-    f.querySelector("[data-trip-fields]").append(d);
-  }
-  f.querySelector("small").textContent =
-    "Sau khi lưu, bạn sẽ xem và xác nhận các văn bản trước khi ký thử.";
-  let prev = f.onsubmit;
-  f.onsubmit = (e) => {
-    prev(e);
-    const saved = orderWithGuests(k)?.guests.find((item) => item.id === b);
-    if (saved?.profile) {
-      let p = normalize(saved.phone);
-      if (p) db.customerProfiles[p] = Object.fromEntries(
-        [...reusableGuestFields].map((key) => [key, saved.profile[key]]),
-      );
-      save();
-    }
-  };
-};
 function templateSettings() {
   $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="documentTemplates">
     <h3>Mẫu văn bản</h3>

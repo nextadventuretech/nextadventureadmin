@@ -12,20 +12,7 @@ import bugiamap from "./assets/bugiamap.webp";
 
 const routePhotos = new Map([["langbiang", langbiang], ["lomburr", lomburr], ["bugiamap", bugiamap]]);
 const steps = ["Tìm chuyến", "Điền thông tin", "Hoàn tất"];
-const personal = [
-  ["phone", "Số điện thoại", "tel", true, "tel"],
-  ["name", "Họ và tên", "text", true, "name"],
-  ["dob", "Ngày sinh", "text", true, "bday"],
-  ["gender", "Giới tính", "text", true],
-  ["identity", "CCCD / Hộ chiếu", "text", true],
-  ["email", "Email", "email", true, "email"],
-];
-const { tripFields, healthFields } = trackingFormConfig;
-const tripInformationFields = [...tripFields.slice(0, 2), ["medal", "Tên in trên huy chương", "text", true], ...tripFields.slice(2)];
-const emergency = [
-  ["emergency", "Họ tên người liên hệ khẩn cấp", "text", true],
-  ["emergencyPhone", "Số điện thoại người liên hệ khẩn cấp", "tel", true],
-];
+const { personalFields: personal, emergencyFields: emergency, tripInformationFields, healthFields } = trackingFormConfig;
 
 function normalize(value) {
   return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "").replaceAll("đ", "d").trim();
@@ -324,6 +311,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       }
       fields.set("dob", dob);
       if (edit?.profile.address) fields.set("address", edit.profile.address);
+      if (edit?.profile.dietNotes) fields.set("dietNotes", edit.profile.dietNotes);
       for (const key of ["pickup", "dropoff"]) {
         if (!fields.has(key) && edit?.profile[key]) fields.set(key, edit.profile[key]);
       }

@@ -1,8 +1,21 @@
 const trackingFormConfig = (() => {
+  const personalFields = [
+  ["phone", "Số điện thoại", "tel", true, "tel"],
+  ["name", "Họ và tên", "text", true, "name"],
+  ["dob", "Ngày sinh", "text", true, "bday"],
+  ["gender", "Giới tính", "text", true],
+  ["identity", "CCCD / Hộ chiếu", "text", true],
+  ["email", "Email", "email", true, "email"],
+];
+
+  const emergencyFields = [
+  ["emergency", "Họ tên người liên hệ khẩn cấp", "text", true],
+  ["emergencyPhone", "Số điện thoại người liên hệ khẩn cấp", "tel", true],
+];
   const tripFields = [
     ["pickup", "Điểm đón", "text"], ["dropoff", "Điểm trả", "text"],
-    ["dietNotes", "Lưu ý ăn uống", "text"],
   ];
+  const tripInformationFields = [...tripFields, ["medal", "Tên in trên huy chương", "text", true]];
   const healthFields = [
     ["height", "Chiều cao (cm)", "number", true], ["weight", "Cân nặng (kg)", "number", true],
     ["healthHistory", "Bạn có tiền sử bệnh lý nào sau đây không?", "text", true],
@@ -10,6 +23,8 @@ const trackingFormConfig = (() => {
     ["health", "Thông tin sức khỏe bổ sung/bệnh nền (nếu có)", "textarea"],
     ["experience", "Kinh nghiệm leo núi của bạn", "textarea"],
   ];
+  const manifestFields = [...personalFields, ...emergencyFields, ...tripInformationFields, ...healthFields]
+    .filter(([key]) => key !== "identity");
   const healthOptions = ["Tim mạch, huyết áp cao", "Hen suyễn, bệnh phổi mãn tính", "Động kinh hoặc co giật",
     "Sợ độ cao (acrophobia)", "Đang dùng thuốc điều trị dài hạn", "Đang mang thai",
     "Dị ứng côn trùng, phấn hoa", "Không có vấn đề sức khỏe đặc biệt"];
@@ -70,7 +85,7 @@ const trackingFormConfig = (() => {
       Number(departure.slice(5) < birth.slice(5)) < 16;
   }
 
-  return { tripFields, healthFields, sheetOptions, configurable, multiValueFields, formats, maxOptions, maxOptionLength, maxMultiLength, optionsForRoute, validSettings, isUnder16 };
+  return { personalFields, emergencyFields, tripInformationFields, healthFields, manifestFields, sheetOptions, configurable, multiValueFields, formats, maxOptions, maxOptionLength, maxMultiLength, optionsForRoute, validSettings, isUnder16 };
 })();
 
 if (typeof module === "object") module.exports = trackingFormConfig;

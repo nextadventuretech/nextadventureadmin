@@ -5,12 +5,12 @@ import { accountModules, workspaceModules } from "./staff/roles";
 export const scopedModules = {
   customer_service: {
     pages: workspaceModules.orders,
-    read: ["seq", "prices", "routes", "routeSchedules", "routeServices", "routeServiceLabels", "retiredRouteServices", "credits", "payments", "sources", "fields", "bookingForms", "documents"],
+    read: ["seq", "prices", "routes", "routeSchedules", "routeTracking", "points", "routeServices", "routeServiceLabels", "retiredRouteServices", "credits", "payments", "sources", "fields", "bookingForms", "documents"],
     write: [],
   },
   customers: {
     pages: workspaceModules.customers,
-    read: ["customerProfiles", "bookingForms", "credits", "fields", "sources", "refunds", "seq"],
+    read: ["routeTracking", "points", "customerProfiles", "bookingForms", "credits", "fields", "sources", "refunds", "seq"],
     write: ["customerProfiles", "bookingForms", "credits", "refunds", "seq"],
   },
   operations: {
