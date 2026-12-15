@@ -3508,7 +3508,7 @@ function openOperationsTrip(trip, manifestFields) {
       const signed = db.documents[guest.id];
       const dialog = $("dlg");
       dialog.innerHTML = `<div class="operations-section-heading"><h2>${esc(operationsDocuments[key])}</h2>
-        <button type="button" class="alt" data-close-document>Đóng</button></div>${documentLayout(signed[key], signed.signature, guest.name)}`;
+        <button type="button" class="alt" data-close-document>Đóng</button></div><div class="operations-document-paper">${documentLayout(signed[key], signed.signature, guest.name)}</div>`;
       dialog.querySelector("[data-close-document]").onclick = () => dialog.close();
       dialog.showModal();
       dialog.scrollTop = 0;
