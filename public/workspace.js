@@ -128,6 +128,10 @@ function normalizeWorkspace(state) {
     ...workspace.prices.map((entry) => entry?.name),
     ...workspace.orders.map((order) => order.tour),
   ].filter((name) => typeof name === "string" && name.trim()))];
+  workspace.guideAssignments = Object.fromEntries(Object.entries(workspace.guideAssignments).map(([trip, guide]) =>
+    [trip, Array.isArray(guide?.people)
+      ? { ...guide, people: guide.people.map((person, index) => ({ ...person, id: person.id || `legacy-${index}` })) }
+      : guide]));
   workspace.templates = { ...defaults.templates, ...workspace.templates };
   return workspace;
 }
@@ -150,6 +154,7 @@ let legacyCreators = {};
 let legacyOrderCreatedAt = {};
 let page = "Tổng quan", draft = null;
 let workspaceRevision = null;
+let workspaceBaseline = null;
 let remoteHasState = false;
 let pendingWorkspace = null;
 let savingWorkspace = false;
@@ -209,6 +214,58 @@ async function fetchWorkspaceResponse(path, options) {
   return renewed ? fetch(path, options) : response;
 }
 
+const mergeableWorkspaceFields = new Set([
+  "assignments", "guideAssignments", "points", "routeServices", "routeSchedules", "routePhotos",
+  "routeTracking", "routeServiceLabels", "retiredRouteServices", "templates", "routes", "sources",
+  "operationRoles", "operationRoleCatalog", "vatRate", "prices", "fields",
+]);
+
+const sameWorkspaceValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const workspaceObject = (value) => value && typeof value === "object" && !Array.isArray(value);
+
+function mergeWorkspaceValue(before, proposed, current) {
+  if (sameWorkspaceValue(before, proposed)) return current;
+  if (workspaceObject(proposed) && (workspaceObject(before) || before === undefined)) {
+    const result = { ...current };
+    for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(proposed)])) {
+      if (!Object.hasOwn(proposed, key)) {
+        delete result[key];
+      } else if (!sameWorkspaceValue(before?.[key], proposed[key])) {
+        Object.defineProperty(result, key, { value: mergeWorkspaceValue(before?.[key], proposed[key], current?.[key]),
+          writable: true, enumerable: true, configurable: true });
+      }
+    }
+    return result;
+  }
+  if ([before ?? [], proposed, current ?? []].every((list) => Array.isArray(list) && list.every((item) =>
+    workspaceObject(item) && typeof item.id === "string" && typeof item.role === "string"))) {
+    const index = (list) => Object.fromEntries((list ?? []).map((person) => [person.id, person]));
+    return Object.values(mergeWorkspaceValue(index(before), index(proposed), index(current)));
+  }
+  if ([before, proposed, current].every((list) => Array.isArray(list) && list.every((item) => typeof item === "string"))) {
+    const removed = new Set(before.filter((item) => !proposed.includes(item)));
+    const additions = proposed.filter((item) => !before.includes(item));
+    return [...new Set([...current.filter((item) => !removed.has(item)), ...additions])];
+  }
+  return proposed;
+}
+
+function mergeWorkspaceRecords(key, before, proposed, current) {
+  const identity = key === "prices" ? (record) => JSON.stringify([record.name, record.from]) : (record) => record.key;
+  const index = (list) => Object.fromEntries((list ?? []).map((record) => [identity(record), record]));
+  return Object.values(mergeWorkspaceValue(index(before), index(proposed), index(current)));
+}
+
+function rebaseWorkspace(before, proposed, current) {
+  if (!before) return null;
+  const changes = Object.keys(proposed).filter((key) => !sameWorkspaceValue(before[key], proposed[key]));
+  if (!changes.every((key) => mergeableWorkspaceFields.has(key))) return null;
+  return { ...current, ...Object.fromEntries(changes.map((key) =>
+    [key, ["prices", "fields"].includes(key)
+      ? mergeWorkspaceRecords(key, before[key], proposed[key], current[key])
+      : mergeWorkspaceValue(before[key], proposed[key], current[key])] )) };
+}
+
 function save() {
   pendingWorkspace = JSON.stringify(db);
   void flushWorkspace();
@@ -221,22 +278,52 @@ async function flushWorkspace() {
   try {
     while (pendingWorkspace) {
       const state = pendingWorkspace;
-      const response = await workspaceFetch("/api/admin/workspace", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: `{"revision":${workspaceRevision},"state":${state}}`,
-      });
+      const proposed = JSON.parse(state);
+      let saved = proposed;
+      let revision = workspaceRevision;
+      let response;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        response = await workspaceFetch("/api/admin/workspace", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ revision, state: saved }),
+        });
+        if (response.status !== 409) break;
+        if (!rebaseWorkspace(workspaceBaseline, proposed, workspaceBaseline ?? {})) break;
+        const path = page === "Điều hành" ? operationsStatePath() : "/api/admin/workspace";
+        const latest = await workspaceFetch(path, { cache: "no-store" });
+        if (!latest.ok) break;
+        const snapshot = await latest.json();
+        saved = rebaseWorkspace(workspaceBaseline, proposed, normalizeWorkspace(snapshot.state ?? {}));
+        revision = snapshot.revision;
+      }
       if (response.status === 409) {
         workspaceConflict = true;
-        throw new Error("Thiết bị khác đã lưu trước. Tải bản sao của phiên này trong Cài đặt → Đồng bộ trước khi tải lại.");
+        throw new Error("Dữ liệu đã thay đổi. Tải lại để kiểm tra trước khi lưu thao tác này.");
       }
-      if (!response.ok) throw new Error("Chưa lưu lên Supabase. Mở Cài đặt → Đồng bộ để thử lại hoặc tải bản sao.");
+      if (!response.ok) throw new Error("Chưa lưu lên Supabase. Mở Cài đặt → Đồng bộ để thử lại.");
       workspaceRevision = (await response.json()).revision;
+      workspaceBaseline = JSON.parse(JSON.stringify(saved));
+      if (saved !== proposed) {
+        if (pendingWorkspace !== state) {
+          const queued = rebaseWorkspace(proposed, JSON.parse(pendingWorkspace), saved);
+          if (!queued) {
+            workspaceConflict = true;
+            throw new Error("Đã lưu phần cấu hình. Thao tác tiếp theo cần được kiểm tra lại vì dữ liệu vừa thay đổi.");
+          }
+          db = normalizeWorkspace(queued);
+          pendingWorkspace = JSON.stringify(db);
+        } else {
+          db = normalizeWorkspace(saved);
+        }
+      }
       const captured = new Set(JSON.parse(state).orders.filter((order) => order.captureCreator).map((order) => order.id));
       for (const order of db.orders) {
         if (order.captureCreator && captured.has(order.id)) {
           order.creator = workspaceViewer;
           delete order.captureCreator;
+          const accepted = workspaceBaseline.orders.find((entry) => entry.id === order.id);
+          if (accepted) { accepted.creator = workspaceViewer; delete accepted.captureCreator; }
         }
       }
       remoteHasState = true;
@@ -258,6 +345,7 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
     const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators, legacyOrderCreatedAt: onlineCreatedAt, permissions } = await response.json();
     db = normalizeWorkspace(state ?? {});
+    workspaceBaseline = JSON.parse(JSON.stringify(db));
     staffOrders = onlineOrders;
     workspaceViewer = viewer ?? null;
     const initialLoad = !workspacePermissions;
@@ -441,16 +529,20 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   }
 }
 
+function operationsStatePath() {
+  return workspaceScope
+    ? "/api/staff/module-workspace?operationsState=1&module=" + encodeURIComponent(workspaceScope)
+    : "/api/admin/workspace?operationsState=1";
+}
+
 async function refreshOperationsState() {
   try {
-    const path = workspaceScope
-      ? "/api/staff/module-workspace?operationsState=1&module=" + encodeURIComponent(workspaceScope)
-      : "/api/admin/workspace?operationsState=1";
-    const response = await workspaceFetch(path, { cache: "no-store" });
+    const response = await workspaceFetch(operationsStatePath(), { cache: "no-store" });
     if (!response.ok) return false;
     const { revision, state } = await response.json();
     if (!pendingWorkspace && !savingWorkspace && revision >= workspaceRevision) {
       db = normalizeWorkspace(state ?? {});
+      workspaceBaseline = JSON.parse(JSON.stringify(db));
       workspaceRevision = revision;
       remoteHasState = state !== null;
     }
@@ -530,6 +622,7 @@ async function refreshSharedOrders() {
     staffOrders = online.staffOrders;
     if (!pendingWorkspace && !savingWorkspace && online.revision > workspaceRevision) {
       db = normalizeWorkspace(online.state ?? {});
+      workspaceBaseline = JSON.parse(JSON.stringify(db));
       workspaceRevision = online.revision;
       remoteHasState = online.state !== null;
     }
@@ -1734,6 +1827,8 @@ function editCustomerProfile(id, displayedProfile) {
     <button type="submit" class="gold">Lưu</button>
     <button type="button" class="alt" data-close-customer-profile>Đóng</button></form>`;
   const form = $("customerProfileForm");
+  const initial = Object.fromEntries(new FormData(form));
+  initial.dob = travelDocuments.parseBirthDate(initial.dob) ?? initial.dob;
   const close = dialog.querySelector("[data-close-customer-profile]");
   const submit = form.querySelector('[type="submit"]');
   const status = form.querySelector("[role=status]");
@@ -1747,16 +1842,34 @@ function editCustomerProfile(id, displayedProfile) {
     }
     const profile = Object.fromEntries(new FormData(form));
     if (!normalizeBirthDateForSave(profile, form, status)) return;
+    const changes = Object.fromEntries(Object.entries(profile).filter(([key, value]) => initial[key] !== value));
+    if (!Object.keys(changes).length) {
+      dialog.close();
+      return;
+    }
     submit.disabled = close.disabled = true;
     status.textContent = "Đang lưu…";
     try {
-      const response = await workspaceFetch("/api/admin/workspace?customerDirectory=1", {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "edit_customer", id, expectedName: customer.full_name ?? null,
-          expectedPhone: customer.phone, expectedProfile: customer.profile ?? {}, ...profile }),
-      });
-      const updated = await response.json();
-      if (!response.ok) throw new Error(updated.error);
+      const path = "/api/admin/workspace?customerDirectory=1";
+      let current = customer;
+      let updated;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const currentProfile = current.profile ?? {};
+        const fields = Object.fromEntries(Object.keys(profile).map((key) => [key, currentProfile[key] ?? ""]));
+        const response = await workspaceFetch(path, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "edit_customer", id, expectedName: current.full_name ?? null,
+            expectedPhone: current.phone, expectedProfile: currentProfile, ...fields,
+            name: current.full_name ?? "", phone: current.phone, ...changes }),
+        });
+        updated = await response.json();
+        if (response.ok) break;
+        if (updated.code !== "customer_profile_conflict" || attempt === 3) throw new Error(updated.error);
+        const latest = await workspaceFetch(path, { cache: "no-store" });
+        if (!latest.ok) throw new Error(updated.error);
+        current = (await latest.json()).find((entry) => entry.id === id);
+        if (!current) throw new Error("Không tìm thấy hồ sơ khách.");
+      }
       sharedCustomerDirectory = sharedCustomerDirectory.map((entry) => entry.id === id ? { ...entry, ...updated } : entry);
       dialog.close();
       await refreshSharedOrders();
@@ -2234,6 +2347,11 @@ async function addPrice(event) {
     extra[`custom:${label}`] = amount;
   }
   const entry = { name, from, base, one, round, extra };
+  const changed = previous ? [
+    ...["base", "one", "round"].filter((key) => (previous[key] ?? 0) !== entry[key]),
+    ...[...new Set([...Object.keys(previous.extra ?? {}), ...Object.keys(extra)])]
+      .filter((key) => previous.extra?.[key] !== extra[key]),
+  ] : undefined;
   const button = form.querySelector('button[type="submit"]');
   savingTourPrice = true;
   button.disabled = true;
@@ -2243,9 +2361,11 @@ async function addPrice(event) {
     const response = await fetch("/api/admin/tour-prices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tour: name, effective_from: from, base, one, round, extra }),
+      body: JSON.stringify({ tour: name, effective_from: from, base, one, round, extra, changed }),
     });
     if (!response.ok) throw new Error("Publication failed");
+    const { price } = await response.json();
+    if (price) Object.assign(entry, price);
     const currentIndex = db.prices.findIndex((row) => row.name === name && row.from === from);
     if (currentIndex === -1) db.prices.push(entry);
     else db.prices[currentIndex] = entry;
@@ -2839,6 +2959,8 @@ function openForm(k, b) {
     const group = event.target.closest("[data-guest-choice]");
     if (group) updateGuestChoice(group);
   });
+  const initial = Object.fromEntries(new FormData(form));
+  initial.dob = travelDocuments.parseBirthDate(initial.dob) ?? initial.dob;
   const revision = workspaceRevision;
   const status = form.querySelector("[role=status]");
   const submit = form.querySelector('[type="submit"]');
@@ -2903,12 +3025,30 @@ function openForm(k, b) {
     submit.disabled = true;
     status.textContent = "Đang lưu hồ sơ…";
     try {
-      const response = await workspaceFetch("/api/admin/workspace", {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "save_guest_profile", orderId: k, booking: b, revision, profile }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
+      const path = "/api/admin/workspace";
+      const changes = Object.fromEntries(Object.entries(profile).filter(([key, value]) => initial[key] !== value));
+      let saveRevision = revision;
+      let nextProfile = profile;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const response = await workspaceFetch(path, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "save_guest_profile", orderId: k, booking: b,
+            revision: saveRevision, profile: nextProfile }),
+        });
+        const result = await response.json();
+        if (response.ok) break;
+        if (result.code !== "guest_profile_conflict" || attempt === 3) throw new Error(result.error);
+        const latest = await workspaceFetch(path, { cache: "no-store" });
+        if (!latest.ok) throw new Error(result.error);
+        const snapshot = await latest.json();
+        const state = snapshot.state ?? {};
+        if (Object.hasOwn(state.documents ?? {}, b)) throw new Error("Suất khách đã ký văn bản.");
+        const latestGuest = state.orders?.find((order) => order.id === k)?.guests.find((guest) => guest.id === b);
+        const currentProfile = latestGuest?.profile ?? state.bookingForms?.[b]?.profile ?? {};
+        nextProfile = Object.fromEntries(Object.entries(profile).map(([key, value]) =>
+          [key, changes[key] ?? currentProfile[key] ?? latestGuest?.[key] ?? value]));
+        saveRevision = snapshot.revision;
+      }
       $("dlg").close();
       await loadWorkspace({ savedMessage: "Đã lưu hồ sơ khách trên Supabase." });
       if (o.online) await refreshSharedRoster(page);
@@ -3528,14 +3668,14 @@ function operationsPage(expandedRoutes) {
 function operationsPeople(guide) {
   if (Array.isArray(guide.people)) return guide.people;
   const people = [];
-  if (guide.lead || (guide.phone && !guide.assistant)) people.push({ name: guide.lead, phone: guide.phone, role: defaultOperationRoles[0] });
-  if (guide.assistant) people.push({ name: guide.assistant, phone: guide.lead ? "" : guide.phone, role: defaultOperationRoles[1] });
+  if (guide.lead || (guide.phone && !guide.assistant)) people.push({ id: "legacy-lead", name: guide.lead, phone: guide.phone, role: defaultOperationRoles[0] });
+  if (guide.assistant) people.push({ id: "legacy-assistant", name: guide.assistant, phone: guide.lead ? "" : guide.phone, role: defaultOperationRoles[1] });
   return people;
 }
 
 function operationsPersonRow(person = {}) {
   const roles = [...new Set([...operationRoleLabels(), ...(person.role ? [person.role] : [])])];
-  return `<div class="operations-person-row" data-operation-person>
+  return `<div class="operations-person-row" data-operation-person data-person-id="${esc(person.id || crypto.randomUUID())}">
     <label>Tên<input name="personName" maxlength="120" value="${esc(person.name)}"></label>
     <label>SĐT<input name="personPhone" type="tel" maxlength="30" value="${esc(person.phone)}"></label>
     <label>Chức vụ<select name="personRole">
@@ -3648,6 +3788,7 @@ function openOperationsTrip(trip) {
   form.onsubmit = (event) => {
     event.preventDefault();
     const people = [...list.children].map((row) => ({
+      id: row.dataset.personId,
       name: row.querySelector('[name="personName"]').value.trim(),
       phone: row.querySelector('[name="personPhone"]').value.trim(),
       role: row.querySelector('[name="personRole"]').value,
@@ -3720,7 +3861,7 @@ function addField() {
   let l = $("fieldLabel").value.trim();
   if (!l) return;
   db.fields.push({
-    key: id("field"),
+    key: "field-" + crypto.randomUUID(),
     label: l,
     required: $("fieldRequired").checked,
   });

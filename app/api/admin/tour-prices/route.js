@@ -59,7 +59,36 @@ export async function POST(request) {
     return reply({ error: "Kiểm tra tên cung, ngày áp dụng và giá dịch vụ." }, 400);
   }
 
-  const { error } = await client.from("nexa_tour_prices")
-    .upsert({ tour, effective_from, base, one, round, extra }, { onConflict: "tour,effective_from" });
-  return error ? reply({ error: "Chưa xác nhận được bảng giá trên Supabase. Hãy thử lại." }, 503) : reply({ confirmed: true });
+  if (row.changed !== undefined && (!Array.isArray(row.changed) ||
+    row.changed.some((field) => !["base", "one", "round"].includes(field) &&
+      (typeof field !== "string" || !field.startsWith("custom:") || !field.slice(7).trim() || field.length > 87)))) {
+    return reply({ error: "Danh sách giá thay đổi không hợp lệ." }, 400);
+  }
+
+  const proposed = { base, one, round, extra };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const query = () => client.from("nexa_tour_prices");
+    const { data: current, error: readError } = await query().select("base,one,round,extra")
+      .eq("tour", tour).eq("effective_from", effective_from).maybeSingle();
+    if (readError) break;
+    if (!current) {
+      const { data, error } = await query().insert({ tour, effective_from, ...proposed }).select("base,one,round,extra").single();
+      if (!error) return reply({ confirmed: true, price: data });
+      if (error.code === "23505") continue;
+      break;
+    }
+    const price = row.changed === undefined ? proposed : { ...current, extra: { ...current.extra } };
+    for (const field of row.changed ?? []) {
+      if (!field.startsWith("custom:")) price[field] = proposed[field];
+      else if (Object.hasOwn(extra, field)) price.extra[field] = extra[field];
+      else delete price.extra[field];
+    }
+    if (Object.keys(price.extra).length > 30) return reply({ error: "Bảng giá chỉ hỗ trợ tối đa 30 gói bổ sung." }, 400);
+    const { data, error } = await query().update(price).eq("tour", tour).eq("effective_from", effective_from)
+      .eq("base", current.base).eq("one", current.one).eq("round", current.round)
+      .eq("extra", JSON.stringify(current.extra)).select("base,one,round,extra").maybeSingle();
+    if (error) break;
+    if (data) return reply({ confirmed: true, price: data });
+  }
+  return reply({ error: "Bảng giá chưa lưu được. Hãy thử lại." }, 503);
 }

@@ -67,7 +67,7 @@ export async function updateCustomerDirectory(client, input) {
     p_name: name, p_phone: phone, p_expected_profile: input.expectedProfile, p_profile: profile,
   });
   if (error?.code === "23505") return reply({ error: "Số điện thoại này đã thuộc hồ sơ khách khác." }, 409);
-  if (error?.code === "40001") return reply({ error: "Hồ sơ vừa thay đổi. Đóng cửa sổ và mở lại hồ sơ trước khi sửa." }, 409);
+  if (error?.code === "40001") return reply({ code: "customer_profile_conflict", error: "Hồ sơ vừa thay đổi. Hãy thử lưu lại." }, 409);
   if (error) return reply({ error: "Chưa lưu được hồ sơ khách. Hãy thử lại." }, 503);
   if (!data) return reply({ error: "Không tìm thấy hồ sơ khách." }, 404);
   return reply(data);

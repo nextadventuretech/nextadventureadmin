@@ -35,7 +35,7 @@ export async function saveInternalGuestProfile(client, token, input) {
     p_order: input.orderId, p_booking: input.booking, p_revision: input.revision, p_profile: profile,
     p_actor: auth.user.id, p_actor_name: auth.user.user_metadata?.full_name ?? null, p_actor_email: auth.user.email ?? null,
   });
-  if (error?.code === "40001") return reply({ error: "Đơn vừa thay đổi. Tải lại trang để xem hồ sơ mới nhất trước khi lưu." }, 409);
+  if (error?.code === "40001") return reply({ code: "guest_profile_conflict", error: "Hồ sơ vừa thay đổi. Hãy thử lưu lại." }, 409);
   if (error) return reply({ error: "Chưa lưu được hồ sơ khách. Hãy thử lại." }, 503);
   if (!data) return reply({ error: "Suất khách đã ký văn bản hoặc không còn hiệu lực." }, 409);
   return reply({ saved: true });
