@@ -3510,8 +3510,8 @@ function openOperationsTrip(trip, manifestFields) {
   for (const button of detail.querySelectorAll("[data-operation-document]")) {
     button.onclick = () => {
       const key = button.dataset.operationDocument;
-      const guest = trip.guests[Number(button.dataset.guestIndex)];
-      const signed = db.documents[guest.id];
+      const guest = rosterGuest(trip.guests[Number(button.dataset.guestIndex)]);
+      const signed = currentSignedDocuments(db.documents[guest.id], guest.order, guest);
       const dialog = $("dlg");
       dialog.innerHTML = `<div class="operations-section-heading"><h2>${esc(operationsDocuments[key])}</h2>
         <button type="button" class="alt" data-close-document>Đóng</button></div><div class="operations-document-paper">${documentLayout(signed[key], signed.signature, guest.name)}</div>`;
@@ -3937,7 +3937,7 @@ function signDoc(k, b, text) {
   docView(k, b);
 }
 function currentSignedDocuments(signed, order, guest) {
-  return travelDocuments.withCurrentWaiver(signed, order, guest, db.templates,
+  return travelDocuments.withCurrentWaiver(signed, order, guest, {},
     vietnamDate.format(new Date()).split("-").reverse().join("/"));
 }
 function printDoc(k, b) {

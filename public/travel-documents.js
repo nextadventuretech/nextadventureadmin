@@ -252,7 +252,13 @@ ${templates.waiver || ""}`,
 
 function withCurrentWaiver(signed, order, guest, templates, date, options) {
   if (!signed?.waiver || signed.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n")) return signed;
-  const waiver = build(order, guest, templates, date, options).waiver.replace(
+  const archivedDob = signed.waiver.match(/^Ngày sinh[ 	]*(?:·|:)[ 	]*([^\r\n]+)$/m)?.[1]?.trim();
+  const profile = {
+    ...guest.profile,
+    name: guest.profile?.name || documentGuestName(signed.waiver, guest.name),
+    dob: guest.profile?.dob || (archivedDob === "Chưa cung cấp" ? "" : archivedDob),
+  };
+  const waiver = build(order, { ...guest, profile }, templates, date, options).waiver.replace(
     "\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG",
     "\nBản dùng để kiểm thử nội bộ. Chữ ký bên dưới lấy từ biên bản cũ.\n\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG",
   );
