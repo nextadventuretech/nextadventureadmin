@@ -3464,8 +3464,14 @@ function operationsDocumentCell(guest, key, index) {
 function openOperationsTrip(trip, manifestFields) {
   const guide = db.guideAssignments[trip.key] || {};
   const documentPosition = manifestFields.findIndex(([label]) => label === "Giới tính") + 1;
+  const canOpenOrder = allowed().includes("Đơn hàng");
   const columns = [
-    ...manifestFields.slice(0, documentPosition).map(([label, value]) => [label, (guest) => esc(value(guest) || "—")]),
+    ...manifestFields.slice(0, documentPosition).map(([label, value]) => [label, (guest) => {
+      const text = esc(value(guest) || "—");
+      if (label !== "Mã đơn" || !canOpenOrder) return text;
+      const href = manageRoutes.href("Đơn hàng", guest.order.id);
+      return `<a href="${esc(href)}" target="_top" data-open-order="${esc(guest.order.id)}">${text}</a>`;
+    }]),
     ...Object.entries(operationsDocuments).map(([key, title]) => [title, (guest, index) => operationsDocumentCell(guest, key, index)]),
     ...manifestFields.slice(documentPosition).map(([label, value]) => [label, (guest) => esc(value(guest) || "—")]),
   ];
@@ -4100,6 +4106,10 @@ $("main").addEventListener("click", (event) => {
   const openOrder = event.target.closest("[data-open-order]");
   if (openOrder) {
     if (!allowed().includes("Đơn hàng")) return;
+    if (openOrder.matches("a")) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+    }
     if (page !== "Đơn hàng") go("Đơn hàng", openOrder.dataset.openOrder);
     else {
       selectedOrderId = openOrder.dataset.openOrder;
