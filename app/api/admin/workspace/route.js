@@ -32,6 +32,7 @@ export async function GET(request) {
   const params = request.nextUrl.searchParams;
   const required = params.has("customerSuggest") ? ["customer_service"]
     : params.has("customerProfile") ? ["customer_service", "customers"]
+    : params.get("operationsState") === "1" ? ["operations"]
     : params.has("editOrder") ? ["customer_service", "operations"]
     : params.has("orderChanges") ? ["customer_service", "operations", "customers", "accounting"]
       : params.has("orderId") ? ["customer_service"] : [];

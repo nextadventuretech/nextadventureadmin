@@ -259,9 +259,14 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
   return { ...signed, waiver };
 }
 
+function documentGuestName(source, fallback = "") {
+  const name = source.match(/^(?:Họ và tên\s*[·:]|Ông\/Bà:)\s*([^\r\n]+)$/m)?.[1]?.trim();
+  return name && name !== "Chưa cung cấp" ? name : fallback;
+}
+
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, withCurrentWaiver, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, withCurrentWaiver, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;

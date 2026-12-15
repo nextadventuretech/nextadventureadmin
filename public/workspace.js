@@ -137,6 +137,8 @@ let sharedCustomerDirectory = [];
 let customerDirectoryState = "idle";
 let customerOrdersState = "loading";
 let operationsReady = false;
+let selectedOperationsTrip = null;
+let lastOperationsTour = null;
 let operationsFailed = false;
 let operationsRefresh = null;
 let workspaceViewer = null;
@@ -365,7 +367,7 @@ function toggleMobileMenu(open = !$("mobile-menu-toggle").closest("aside").class
 function syncWorkspacePath(mode) {
   if (window.parent === window) return;
   const { location, history } = window.parent;
-  const path = manageRoutes.href(page, selectedContract?.orderId ?? selectedOrderId, selectedContract?.bookingId);
+  const path = manageRoutes.href(page, selectedContract?.orderId ?? selectedOrderId, selectedContract?.bookingId, selectedOperationsTrip);
   if (path && location.pathname + location.search !== path) {
     if (mode === "replace") history.replaceState(null, "", path);
     else history.pushState(null, "", path);
@@ -390,7 +392,7 @@ function restoreWorkspacePage(initial = false) {
     render();
     return;
   }
-  go(destination, permitted ? route.orderId : null, "replace", initial, permitted ? route.contractId : null);
+  go(destination, permitted ? route.orderId : null, "replace", initial, permitted ? route.contractId : null, permitted ? route.trip : null);
 }
 
 window.addEventListener("message", (event) => {
@@ -398,7 +400,7 @@ window.addEventListener("message", (event) => {
       event.data?.type === "nexa:restore-page" && workspacePermissions) restoreWorkspacePage();
 });
 
-function go(p, orderId = null, historyMode = "push", initial = false, contractId = null) {
+function go(p, orderId = null, historyMode = "push", initial = false, contractId = null, trip = null) {
   if (!allowed().includes(p)) return;
   if ($("mobile-menu-toggle")) toggleMobileMenu(false);
   if (p === "Danh sách Cung") priceRoute = "";
@@ -409,6 +411,7 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   selectedOrderId = p === "Đơn hàng" ? orderId : null;
   selectedContract = p === "Hợp đồng" && orderId && contractId ? { orderId, bookingId: contractId } : null;
   pendingContractOpen = Boolean(selectedContract);
+  selectedOperationsTrip = p === "Điều hành" ? trip : null;
   if (!initial || page !== "Khách hàng" || p !== page) expandedCustomerId = null;
   if (p === "Điều hành") {
     operationsReady = false;
@@ -444,7 +447,7 @@ async function refreshOperationsState() {
     const response = await workspaceFetch(path, { cache: "no-store" });
     if (!response.ok) return false;
     const { revision, state } = await response.json();
-    if (!pendingWorkspace && !savingWorkspace && revision > workspaceRevision) {
+    if (!pendingWorkspace && !savingWorkspace && revision >= workspaceRevision) {
       db = normalizeWorkspace(state ?? {});
       workspaceRevision = revision;
       remoteHasState = state !== null;
@@ -3348,9 +3351,13 @@ function operationsPage(expandedRoutes) {
   }
   const manifestFields = [
     ["Mã đơn", (guest) => guest.order.id],
+    ["Gói dịch vụ", (guest) => guest.service ? routeServiceLabel(guest.order.tour, guest.service) : ""],
     ...guestFormFields
       .filter(([key]) => key !== "identity")
-      .map(([key, label]) => [label, (guest) => guest.profile?.[key] ?? guest[key]]),
+      .map(([key, label]) => [label, (guest) => {
+        const value = guest.profile?.[key] ?? guest[key];
+        return key === "dob" ? travelDocuments.formatBirthDate(value) : value;
+      }]),
     ...db.fields.map(({ key, label }) => [label, (guest) => guest.profile?.[key]]),
   ];
   const trips = new Map();
@@ -3380,19 +3387,37 @@ function operationsPage(expandedRoutes) {
     const { tour, date } = guest.order;
     getTrip(tour, date).guests.push(guest);
   }
+  if (selectedOperationsTrip) {
+    if (!operationsReady) return;
+    const trip = trips.get(selectedOperationsTrip);
+    if (trip) openOperationsTrip(trip, manifestFields);
+    else {
+      $("main").insertAdjacentHTML("beforeend", '<p>Không tìm thấy chuyến.</p><button type="button" data-operations-back>Về danh sách chuyến</button>');
+      $("main").querySelector("[data-operations-back]").onclick = returnToOperationsList;
+    }
+    return;
+  }
+  if (lastOperationsTour) expandedRoutes.add(lastOperationsTour);
   const sortedRoutes = [...routeGroups].map(([tour, dates]) => [tour, dates.sort((a, b) => a.date.localeCompare(b.date))]);
   $("main").insertAdjacentHTML("beforeend", sortedRoutes.map(([tour, dates]) => `
     <details class="panel order-panel operations-route" data-operations-route="${esc(tour)}" ${expandedRoutes.has(tour) ? "open" : ""}>
       <summary><strong>${esc(tour)}</strong> <span class="muted">· ${dates.length} ngày chạy</span></summary>
       ${dates.length ? `<div class="operations-dates">${dates.map((trip) => `
-        <button type="button" class="operations-date" data-operations-trip="${esc(trip.key)}" aria-haspopup="dialog" ${operationsReady ? "" : "disabled"}>
+        <button type="button" class="operations-date" data-operations-trip="${esc(trip.key)}" ${operationsReady ? "" : "disabled"}>
           <time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time>
           ${operationsReady ? `<span>${trip.guests.length} khách</span>` : ""}
         </button>`).join("")}</div>` : '<p class="muted operations-empty">Cung này chưa có lịch khởi hành.</p>'}
     </details>`).join("") || '<p class="panel">Chưa có cung đường.</p>');
 
   for (const button of $("main").querySelectorAll("[data-operations-trip]")) {
-    button.onclick = () => openOperationsTrip(trips.get(button.dataset.operationsTrip), manifestFields);
+    button.onclick = () => {
+      const trip = trips.get(button.dataset.operationsTrip);
+      lastOperationsTour = trip.tour;
+      selectedOperationsTrip = trip.key;
+      syncWorkspacePath();
+      render();
+      $("operations-trip-title").focus();
+    };
   }
 }
 
@@ -3417,14 +3442,39 @@ function operationsPersonRow(person = {}) {
   </div>`;
 }
 
+function returnToOperationsList() {
+  selectedOperationsTrip = null;
+  syncWorkspacePath();
+  render();
+}
+
+const operationsDocuments = { contract: "Hợp đồng", waiver: "Bản cam kết" };
+
+function operationsDocumentCell(guest, key, index) {
+  const title = operationsDocuments[key];
+  const signed = db.documents[guest.id];
+  if (!signed?.signature || !signed[key]) return '<span class="operations-unsigned" role="img" aria-label="Chưa ký">×</span>';
+  return `<button type="button" class="alt operations-document" data-operation-document="${key}" data-guest-index="${index}"
+    aria-label="${esc(title + " đã ký của " + guest.name)}" title="${esc(title + " đã ký")}">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h6"/>
+    </svg></button>`;
+}
+
 function openOperationsTrip(trip, manifestFields) {
   const guide = db.guideAssignments[trip.key] || {};
-  const dialog = $("dlg");
-  dialog.innerHTML = `<div class="operations-trip-modal">
+  const documentPosition = manifestFields.findIndex(([label]) => label === "Giới tính") + 1;
+  const columns = [
+    ...manifestFields.slice(0, documentPosition).map(([label, value]) => [label, (guest) => esc(value(guest) || "—")]),
+    ...Object.entries(operationsDocuments).map(([key, title]) => [title, (guest, index) => operationsDocumentCell(guest, key, index)]),
+    ...manifestFields.slice(documentPosition).map(([label, value]) => [label, (guest) => esc(value(guest) || "—")]),
+  ];
+  const detail = $("main");
+  detail.insertAdjacentHTML("beforeend", `<section class="panel operations-trip-page">
     <header class="operations-trip-header">
-      <div><h2 id="operations-trip-title">${esc(trip.tour)}</h2>
+      <div><h2 id="operations-trip-title" tabindex="-1">${esc(trip.tour)}</h2>
         <p><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time> · ${trip.guests.length} khách xác nhận</p></div>
-      <button type="button" class="alt" data-close-operations>Đóng</button>
+      <button type="button" class="alt" data-close-operations>Về danh sách chuyến</button>
     </header>
     <div class="operations-trip-body">
       <section aria-labelledby="operations-manifest-title">
@@ -3435,8 +3485,8 @@ function openOperationsTrip(trip, manifestFields) {
         <span data-export-status role="status"></span>
         ${trip.guests.length ? `<div class="scroll operations-manifest-scroll" tabindex="0" role="region" aria-label="Bảng thông tin khách">
           <table>
-            <thead><tr>${manifestFields.map(([label]) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
-            <tbody>${trip.guests.map((guest) => `<tr>${manifestFields.map(([, getValue]) => `<td>${esc(getValue(guest) || "—")}</td>`).join("")}</tr>`).join("")}</tbody>
+            <thead><tr>${columns.map(([label]) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
+            <tbody>${trip.guests.map((guest, index) => `<tr>${columns.map(([, renderCell]) => `<td>${renderCell(guest, index)}</td>`).join("")}</tr>`).join("")}</tbody>
           </table>
         </div>` : '<p class="muted">Chưa có khách xác nhận.</p>'}
       </section>
@@ -3449,9 +3499,22 @@ function openOperationsTrip(trip, manifestFields) {
         <p><button type="submit">Lưu phân công</button> <span data-guide-status role="status"></span></p>
       </form>
     </div>
-  </div>`;
-  dialog.querySelector("[data-close-operations]").onclick = () => dialog.close();
-  const form = dialog.querySelector("[data-guide-form]");
+  </section>`);
+  detail.querySelector("[data-close-operations]").onclick = returnToOperationsList;
+  for (const button of detail.querySelectorAll("[data-operation-document]")) {
+    button.onclick = () => {
+      const key = button.dataset.operationDocument;
+      const guest = trip.guests[Number(button.dataset.guestIndex)];
+      const signed = db.documents[guest.id];
+      const dialog = $("dlg");
+      dialog.innerHTML = `<div class="operations-section-heading"><h2>${esc(operationsDocuments[key])}</h2>
+        <button type="button" class="alt" data-close-document>Đóng</button></div>${documentLayout(signed[key], signed.signature, guest.name)}`;
+      dialog.querySelector("[data-close-document]").onclick = () => dialog.close();
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    };
+  }
+  const form = detail.querySelector("[data-guide-form]");
   const list = form.querySelector("[data-operations-people]");
   const status = form.querySelector("[data-guide-status]");
   form.querySelector("[data-add-operation-person]").onclick = () => {
@@ -3484,12 +3547,8 @@ function openOperationsTrip(trip, manifestFields) {
     status.textContent = "";
     save();
   };
-  const exportButton = dialog.querySelector("[data-export-manifest]");
-  if (exportButton) exportButton.onclick = () => exportManifest(trip, manifestFields, exportButton, dialog.querySelector("[data-export-status]"));
-  dialog.setAttribute("aria-labelledby", "operations-trip-title");
-  dialog.addEventListener("close", () => dialog.removeAttribute("aria-labelledby"), { once: true });
-  dialog.showModal();
-  dialog.scrollTop = 0;
+  const exportButton = detail.querySelector("[data-export-manifest]");
+  if (exportButton) exportButton.onclick = () => exportManifest(trip, manifestFields, exportButton, detail.querySelector("[data-export-status]"));
 }
 
 async function exportManifest(trip, manifestFields, button, status) {
@@ -3662,7 +3721,10 @@ function documentCard(title, key, consentId, signed) {
   </div>`;
 }
 
-function documentLayout(source, signature = "") {
+function documentLayout(source, signature = "", guestName = "") {
+  const name = travelDocuments.documentGuestName(source, guestName);
+  const signatureImage = signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : "";
+  const nameLabel = name ? `<span class="legal-signature-name">${esc(name)}</span>` : "";
   const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = travelDocuments.formatDocumentBirthDate(source).trim().split(/\n\s*\n/);
   let hasSignatureBlock = false;
@@ -3700,7 +3762,7 @@ function documentLayout(source, signature = "") {
       const [company, customer] = heading.split(" · ");
       return `${body ? `<p>${body}</p>` : ""}<footer class="legal-signatures">
         <div><strong>${esc(company)}</strong></div>
-        <div><strong>${esc(customer)}</strong>${signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : ""}</div>
+        <div><strong>${esc(customer)}</strong>${signatureImage}${nameLabel}</div>
       </footer>`;
     }
     if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
@@ -3711,11 +3773,11 @@ function documentLayout(source, signature = "") {
     return `<p class="${tone}">${esc(block)}</p>`;
   });
   const archivedSignature = signature && !hasSignatureBlock ?
-    `<footer class="legal-signatures"><div><img src="${esc(signature)}" alt="Chữ ký khách hàng"></div></footer>` : "";
+    `<footer class="legal-signatures"><div></div><div>${signatureImage}${nameLabel}</div></footer>` : "";
   return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${sections.join("")}${archivedSignature}${appendix.join("")}</article>`;
 }
 
-function bindDocumentReader(container, documents, signed) {
+function bindDocumentReader(container, documents, signed, guestName) {
   const reader = container.querySelector(".document-reader");
   const title = reader.querySelector("h3");
   const content = reader.querySelector(".document-text");
@@ -3724,7 +3786,7 @@ function bindDocumentReader(container, documents, signed) {
   let trigger;
   reader.querySelector("[data-document-print]").onclick = () => {
     const current = documents[trigger.dataset.documentReader];
-    printDocuments(documentLayout(current.content, signed?.signature));
+    printDocuments(documentLayout(current.content, signed?.signature, guestName));
   };
   const atEnd = () => content.scrollHeight - content.clientHeight - content.scrollTop <= 4;
 
@@ -3734,7 +3796,7 @@ function bindDocumentReader(container, documents, signed) {
       const document = documents[button.dataset.documentReader];
       consent = $(document.consentId);
       title.textContent = document.title;
-      content.innerHTML = documentLayout(document.content, signed?.signature);
+      content.innerHTML = documentLayout(document.content, signed?.signature, guestName);
       reader.showModal();
       content.scrollTop = 0;
       finish.disabled = !atEnd();
@@ -3810,7 +3872,7 @@ function docView(k, b) {
       </div>`}
     <button class="alt" onclick="$('dlg').close()">Đóng</button>
   </section>`;
-  bindDocumentReader(dialog, documents, signed);
+  bindDocumentReader(dialog, documents, signed, guest.name);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   if (!signed && guest.status === "Xác nhận") {
@@ -3877,8 +3939,8 @@ function printDoc(k, b) {
   const guest = order?.guests.find((item) => item.id === b);
   if (!guest || !db.documents[b]) return;
   const signed = currentSignedDocuments(db.documents[b], order, guest);
-  printDocuments(documentLayout(signed.contract, signed.signature) +
-    documentLayout(signed.waiver, signed.signature));
+  printDocuments(documentLayout(signed.contract, signed.signature, guest.name) +
+    documentLayout(signed.waiver, signed.signature, guest.name));
 }
 
 function printDocuments(markup) {

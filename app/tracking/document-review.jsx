@@ -56,7 +56,7 @@ function PaperSignature({ signature, draftSignature }) {
 }
 
 function DocumentPaper({ title, source, signature, draftSignature, guestName }) {
-  const name = source.match(/^(?:Họ và tên ·|Ông\/Bà:) (.+)$/m)?.[1] ?? guestName;
+  const name = travelDocuments.documentGuestName(source, guestName);
   const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = travelDocuments.formatDocumentBirthDate(source).trim().split(/\n\s*\n/);
   const sections = [];

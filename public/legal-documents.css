@@ -87,6 +87,12 @@
   font-size: .9rem;
 }
 
+.legal-signature-name {
+  display: block;
+  margin-top: 6px;
+  font-weight: 600;
+}
+
 .legal-signatures img {
   display: block;
   width: min(100%, 230px);

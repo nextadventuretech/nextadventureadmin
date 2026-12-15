@@ -71,14 +71,14 @@ export async function GET(request) {
   if (ordersAccess) state.orders = data.state?.orders ?? [];
   else if (includeOrders) {
     const guestFields = ["id", "name", "phone", "status", "profile",
-      ...(scopes.includes("accounting") ? ["service", "price", "paid", "cash"] : []),
+      ...(scopes.includes("accounting") ? ["service", "price", "paid", "cash"] : operationsState ? ["service"] : []),
       ...(scopes.includes("customers") ? ["price", "guestLink"] : [])];
     state.orders = (data.state?.orders ?? []).map((order) => ({
       ...pick(order, scopes.includes("accounting") ? ["id", "tour", "date", "source", "rep", "phone"] : ["id", "tour", "date"]),
       guests: order.guests.map((guest) => pick(guest, guestFields)),
     }));
   }
-  if (operationsState) return reply({ revision: data.revision, state });
+  if (operationsState) return reply({ revision: data.revision, state: { ...state, documents: data.state?.documents ?? {} } });
   const createdAt = ordersAccess ? await readLegacyOrderTimes(client, state.orders) : {};
   if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
   return reply({

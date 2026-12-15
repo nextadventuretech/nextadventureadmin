@@ -1143,7 +1143,10 @@ dialog:has(.participation-confirmation) {
 .operations-date time { font-weight: 700; }
 .operations-date span { color: #52667b; font-size: .85rem; }
 .operations-empty { margin: 0; padding: 0 14px 14px; }
-dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 90dvh; }
+.operations-trip-page { padding: 0; }
+dialog:has([data-close-document]) { width: min(960px, 96vw); }
+.operations-document { display: inline-flex; align-items: center; justify-content: center; }
+.operations-unsigned { font-size: 1.25rem; font-weight: 700; color: #b91c1c; }
 .operations-trip-header,
 .operations-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .operations-trip-header {
@@ -1160,12 +1163,16 @@ dialog:has(.operations-trip-modal) { padding: 0; max-width: 1040px; max-height: 
 .operations-trip-body { padding: 15px 22px 20px; }
 .operations-trip-body form { margin-top: 22px; border-top: 1px solid #dce4ee; }
 .operations-section-heading h3 { margin-block: 10px; }
-.operations-manifest-scroll { max-height: 45dvh; }
+.operations-manifest-scroll { max-height: 65dvh; }
 .operations-manifest-scroll th { position: sticky; top: 0; background: #edf3fa; }
-.operations-manifest-scroll :is(td, th) { min-width: 110px; }
+.operations-manifest-scroll :is(td, th) {
+  min-width: 110px;
+  text-align: center;
+  vertical-align: middle;
+}
 @media (max-width: 600px) {
   .operations-trip-header, .operations-trip-body { padding-inline: 14px; }
-  .operations-trip-modal button { min-height: 44px; }
+  .operations-trip-page button { min-height: 44px; }
 }
 
 .operations-people { display: grid; gap: 10px; }
