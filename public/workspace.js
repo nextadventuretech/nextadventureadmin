@@ -2814,7 +2814,6 @@ function openForm(k, b) {
     const defaultValue = key === "phone" ? g.phone :
       key === "name" && !/^Khách \d+$/.test(g.name) ? g.name : "";
     const value = g.profile?.[key] ?? (reusableGuestFields.has(key) ? reusable[key] : undefined) ?? defaultValue;
-    if (fieldOptions[key]?.visible === false) return "";
     if (fieldOptions[key]?.options?.length) return guestChoiceInput(key, label, fieldOptions[key], String(value ?? ""));
     if (type === "textarea" || (type === "text" && value?.includes("\n") && trackingFormConfig.multiValueFields.includes(key))) {
       return `<div><label>${label}<textarea name="${key}" rows="3" maxlength="${type === "textarea" ? 500 : trackingFormConfig.maxMultiLength}">${esc(value)}</textarea></label></div>`;
@@ -3565,12 +3564,10 @@ function operationsDocumentCell(guest, key, index) {
 }
 
 function openOperationsTrip(trip) {
-  const routeOptions = trackingFormConfig.optionsForRoute(db.routeTracking, trip.tour);
   const manifestFields = [
     ["Mã đơn", (guest) => guest.order.id],
     ["Gói dịch vụ", (guest) => guest.service ? routeServiceLabel(trip.tour, guest.service) : ""],
     ...trackingFormConfig.manifestFields
-      .filter(([key]) => routeOptions[key]?.visible !== false)
       .map(([key, label]) => [label, (guest) => {
         const value = guest.profile?.[key] ?? guest[key];
         return key === "dob" ? travelDocuments.formatBirthDate(value) : value;
