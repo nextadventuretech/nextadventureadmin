@@ -1,9 +1,12 @@
+import trackingFormConfig from "../public/tracking-form-config";
 import { reply } from "./guest-links-db";
 import { customerPhone } from "./customer-directory";
 
 const orderKey = /^(?:NX-ORD-[0-9]{1,20}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
 const fields = new Set(["name","phone","dob","gender","height","weight","identity","address","email",
-  "pickup","dropoff","medal","diet","allergy","experience","health","emergency","emergencyPhone","relation","notes"]);
+  "pickup","dropoff","medal","diet","dietNotes","healthHistory","allergy","experience","health","emergency","emergencyPhone","relation","notes"]);
+
+const multipleFields = new Set(trackingFormConfig.multiValueFields);
 
 export async function saveInternalGuestProfile(client, token, input) {
   if (typeof input.orderId !== "string" || !orderKey.test(input.orderId)
@@ -14,7 +17,8 @@ export async function saveInternalGuestProfile(client, token, input) {
   }
   const profile = {};
   for (const [key, value] of Object.entries(input.profile)) {
-    if (!fields.has(key) || typeof value !== "string" || value.length > 500) {
+    const limit = multipleFields.has(key) ? trackingFormConfig.maxMultiLength : 500;
+    if (!fields.has(key) || typeof value !== "string" || value.length > limit) {
       return reply({ error: "Hồ sơ khách không hợp lệ." }, 400);
     }
     profile[key] = value.trim();

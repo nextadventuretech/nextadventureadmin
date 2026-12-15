@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import trackingFormConfig from "../../public/tracking-form-config";
 import DocumentReview from "./document-review";
 import travelDocuments from "../../public/travel-documents";
 import mountains from "./assets/mountains.webp";
@@ -17,37 +18,86 @@ const personal = [
   ["dob", "Ngày sinh", "text", true, "bday"],
   ["gender", "Giới tính", "text", true],
   ["identity", "CCCD / Hộ chiếu", "text", true],
-  ["email", "Email", "email", false, "email"],
-  ["address", "Địa chỉ", "text", true],
-  ["medal", "Tên in trên huy chương", "text", true],
+  ["email", "Email", "email", true, "email"],
 ];
-const tripFields = [
-  ["pickup", "Điểm đón", "text"], ["dropoff", "Điểm trả", "text"],
-  ["height", "Chiều cao (cm)", "number"], ["weight", "Cân nặng (kg)", "number"],
-  ["diet", "Chế độ ăn", "text"],
-  ["allergy", "Dị ứng", "text"], ["experience", "Kinh nghiệm trekking", "text"],
-  ["health", "Thông tin sức khỏe", "text"], ["notes", "Ghi chú", "textarea"],
-];
+const { tripFields, healthFields } = trackingFormConfig;
+const tripInformationFields = [...tripFields.slice(0, 2), ["medal", "Tên in trên huy chương", "text", true], ...tripFields.slice(2)];
 const emergency = [
-  ["emergency", "Người liên hệ khẩn cấp", "text", true],
-  ["emergencyPhone", "SĐT khẩn cấp", "tel", true],
-  ["relation", "Mối quan hệ", "text"],
+  ["emergency", "Họ tên người liên hệ khẩn cấp", "text", true],
+  ["emergencyPhone", "Số điện thoại người liên hệ khẩn cấp", "tel", true],
 ];
 
 function normalize(value) {
   return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "").replaceAll("đ", "d").trim();
 }
 
-function Fields({ fields, requiredByDefault = true, values, lockPhone = false, phoneEvents, phoneSuggestion }) {
-  return <div className="tracking-fields">{fields.map(([key, label, type, required, autoComplete]) =>
-    <div key={key} className={type === "textarea" ? "tracking-wide" : key === "phone" ? "tracking-profile-phone" : undefined}>
+function TripChoice({ name, label, config, value = "", required }) {
+  const options = config.format === "dropdown" && value && !config.options.includes(value)
+    ? [...config.options, value] : config.options;
+  const existingIndex = options.indexOf(value);
+  const [choice, setChoice] = useState(existingIndex >= 0 ? String(existingIndex) : value ? "other" : "");
+  return <>
+    <select aria-label={label} value={choice} onChange={(event) => setChoice(event.target.value)} required={required}>
+      <option value="">Chọn {label.toLocaleLowerCase("vi")}</option>
+      {options.map((option, index) => <option key={option} value={String(index)}>{option}</option>)}
+      {config.format === "other" && <option value="other">Khác</option>}
+    </select>
+    {choice === "other"
+      ? <input name={name} aria-label={label + " khác"} placeholder="Nhập nội dung khác"
+          maxLength={trackingFormConfig.maxOptionLength} required defaultValue={existingIndex < 0 ? value : ""} />
+      : <input type="hidden" name={name} value={choice === "" ? "" : options[Number(choice)]} />}
+  </>;
+}
+
+function TripMultiChoice({ name, label, config, value = "", required }) {
+  const saved = value.split("\n").filter(Boolean);
+  const options = [...new Set([...config.options, ...saved])];
+  const [selected, setSelected] = useState(saved);
+  const [hasOther, setHasOther] = useState(false);
+  const [other, setOther] = useState("");
+  const selectedCount = selected.length + Number(hasOther && Boolean(other.trim()));
+  return <fieldset className={["healthHistory", "diet"].includes(name) ? "tracking-multi-choice tracking-wide" : "tracking-multi-choice"}>
+    <legend>{label}{required && " *"}</legend>
+    <details className="tracking-multi-dropdown" onInvalidCapture={(event) => {
+      event.currentTarget.open = true;
+    }}>
+      <summary>{selectedCount
+        ? `Đã chọn ${selectedCount} mục`
+        : "Chọn một hoặc nhiều mục"}</summary>
+      <div className="tracking-multi-options">
+        {name === "diet" && <small>Nếu ăn chay và cần lưu ý thêm, ví dụ không ăn trứng, chọn Khác để ghi rõ.</small>}
+        {options.map((option, index) => <label key={option}>
+          <input type="checkbox" required={required && index === 0 && !selected.length && !hasOther} checked={selected.includes(option)} onChange={(event) => {
+            setSelected(event.target.checked ? [...selected, option] : selected.filter((item) => item !== option));
+          }} />
+          <span>{option}</span>
+        </label>)}
+        {config.format === "other" && <label>
+          <input type="checkbox" checked={hasOther} onChange={(event) => setHasOther(event.target.checked)} />
+          <span>Khác</span>
+        </label>}
+        {hasOther && <input aria-label={label + " khác"} placeholder="Nhập nội dung khác"
+          maxLength={trackingFormConfig.maxOptionLength} value={other} onChange={(event) => setOther(event.target.value)} required />}
+      </div>
+    </details>
+    <input type="hidden" name={name} value={[...new Set([...selected, ...(hasOther && other.trim() ? [other.trim()] : [])])].join("\n")} />
+  </fieldset>;
+}
+
+function Fields({ fields, requiredByDefault = true, values, lockPhone = false, phoneEvents, phoneSuggestion, fieldOptions = {} }) {
+  return <div className="tracking-fields">{fields.filter(([key]) => fieldOptions[key]?.visible !== false).map(([key, label, type, required, autoComplete]) =>
+    fieldOptions[key]?.multiple ? <TripMultiChoice key={key} name={key} label={label} config={fieldOptions[key]} value={values?.[key]} required={requiredByDefault && required} />
+    : <div key={key} className={type === "textarea" ? "tracking-wide" : key === "phone" ? "tracking-profile-phone" : undefined}>
       <label>{label}{requiredByDefault && required && " *"}
-      {type === "textarea" ? <textarea name={key} rows={3} maxLength={500} defaultValue={values?.[key]} />
+      {fieldOptions[key]?.options?.length ? <TripChoice name={key} label={label} config={fieldOptions[key]}
+        value={values?.[key]} required={requiredByDefault && required} /> : type === "textarea" || (type === "text" && values?.[key]?.includes("\n")) ? <textarea name={key} rows={3} maxLength={type === "textarea" ? 500 : trackingFormConfig.maxMultiLength} defaultValue={values?.[key]} />
         : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
           defaultValue={key === "dob" ? travelDocuments.formatBirthDate(values?.[key]) : values?.[key]}
           placeholder={key === "dob" ? "DD/MM/YYYY" : undefined}
           readOnly={lockPhone && key === "phone"} {...(key === "phone" ? phoneEvents : {})}
           min={type === "number" ? 1 : undefined} step={type === "number" ? "any" : undefined}
+          pattern={key === "medal" ? String.raw`\s*\S+(?:\s+\S+)?\s*` : undefined}
+          title={key === "medal" ? "Tối đa 2 từ" : undefined}
           maxLength={key === "dob" ? 10 : type === "tel" ? 24 : 120} />}
       </label>
       {key === "phone" && phoneSuggestion}
@@ -58,6 +108,7 @@ function Fields({ fields, requiredByDefault = true, values, lockPhone = false, p
 const dateLabel = (value) => value.split("-").reverse().join("/");
 
 export default function TrackingPortal({ routes, catalogFailed = false }) {
+  const [birthInput, setBirthInput] = useState("");
   const [step, setStep] = useState(0);
   const [routeId, setRouteId] = useState("");
   const [date, setDate] = useState("");
@@ -87,6 +138,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   const panelBody = useRef(null);
   const routeList = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: true });
+  const isChild = trackingFormConfig.isUnder16(travelDocuments.parseBirthDate(birthInput) ?? "", date);
+  const personalFields = [...personal, ...emergency].map(([key, label, type, required, autocomplete]) =>
+    [key, label, type, required && (!isChild || !["email", "identity", "emergency", "emergencyPhone"].includes(key)), autocomplete]);
   const route = routes.find(({ name }) => name === routeId);
   const searchName = normalize(query);
   useEffect(() => {
@@ -127,6 +181,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     submission.current = null;
     setSubmitError("");
     setProfileMode(mode);
+    setBirthInput("");
     setChosenSlot(null);
     setEditPhone("");
     setEdit(null);
@@ -165,6 +220,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     setSubmitError("");
     try {
       const result = await trackingRequest("verify-slot", { slot: chosenSlot, phone: editPhone });
+      setBirthInput(travelDocuments.formatBirthDate(result.profile?.dob));
       setEdit(result);
       setProfileMode("edit");
     } catch (error) {
@@ -229,10 +285,11 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       const { profile } = await trackingRequest("customer-prefill", { phone, selection: phoneMatch.selection });
       if (!form?.isConnected || requestedPhone.current !== phone || !profile) return;
       const applied = {};
-      for (const name of ["name", "dob", "gender", "identity", "email", "address"]) {
+      for (const name of ["name", "dob", "gender", "identity", "email"]) {
         const field = form.elements.namedItem(name);
         if (!field.value && profile[name]) {
           field.value = name === "dob" ? travelDocuments.formatBirthDate(profile[name]) : profile[name];
+          if (name === "dob") setBirthInput(field.value);
           applied[name] = field.value;
         }
       }
@@ -266,6 +323,10 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
         return null;
       }
       fields.set("dob", dob);
+      if (edit?.profile.address) fields.set("address", edit.profile.address);
+      for (const key of ["pickup", "dropoff"]) {
+        if (!fields.has(key) && edit?.profile[key]) fields.set(key, edit.profile[key]);
+      }
     }
     submission.current ??= crypto.randomUUID();
     setSending(true);
@@ -447,11 +508,12 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               ? edit.documents ? "Hồ sơ đã được xác nhận và chỉ có thể xem lại."
                 : "Hồ sơ đã xác nhận. Bạn có thể xem và ký văn bản ở cuối form."
               : `Bổ sung thông tin cho Khách ${chosenSlot}.`}</p>}
-            {!edit && slots?.some(({ slot }) => slot === 1) && <button type="button" className="tracking-secondary"
-              disabled={sending} onClick={() => { chooseProfile(); setChosenSlot(1); }}>Tôi là người đại diện</button>}
-            <div className="tracking-form" onChange={invalidateReview}>
-              <fieldset disabled={sending || edit?.readOnly}><legend>Hồ sơ khách</legend>
-                <Fields fields={personal} values={edit?.profile} lockPhone={Boolean(edit)}
+            <div className="tracking-form" onChange={(event) => {
+              if (event.target.name === "dob") setBirthInput(event.target.value);
+              invalidateReview();
+            }}>
+              <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin cá nhân</legend>
+                <Fields fields={personalFields} values={edit?.profile} lockPhone={Boolean(edit)}
                   phoneEvents={edit ? undefined : { onChange: changePrefillPhone, onBlur: (event) => {
                     clearTimeout(phoneTimer.current);
                     void findCustomer(event.target.value);
@@ -461,8 +523,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
                   </ul>} />
                 {prefillMessage && <p className="tracking-helper" role="status">{prefillMessage}</p>}
               </fieldset>
-              <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripFields} values={edit?.profile} /></fieldset>
-              <fieldset disabled={sending || edit?.readOnly}><legend>Liên hệ khẩn cấp</legend><Fields fields={emergency} values={edit?.profile} requiredByDefault={!edit} /></fieldset>
+              <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripInformationFields} values={edit?.profile} fieldOptions={route.trackingOptions} /></fieldset>
+              <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin sức khỏe</legend><Fields fields={healthFields} values={edit?.profile} fieldOptions={route.trackingOptions} /></fieldset>
             </div>
             <DocumentReview key={reviewRevision} documents={edit?.documents} guestName={edit?.profile.name}
               sending={sending} error={submitError} onPreview={previewProfile} onSign={signDocuments}

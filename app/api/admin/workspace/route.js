@@ -1,3 +1,4 @@
+import trackingFormConfig from "../../../../public/tracking-form-config";
 import { saveInternalGuestProfile } from "../../../order-guest-profile";
 import { createClient } from "@supabase/supabase-js";
 import { workspaceMembership, ownerWorkspaceCookie } from "../../../owner-workspace";
@@ -218,6 +219,7 @@ export async function PUT(request) {
     || (Object.hasOwn(state, "operationRoleCatalog") && !validOperationRoles(state.operationRoleCatalog))
     || (Object.hasOwn(state, "operationRoles") && !validOperationRoles(state.operationRoles))
     || (Object.hasOwn(state, "guideAssignments") && !validOperationsPeople(state.guideAssignments))
+    || (Object.hasOwn(state, "routeTracking") && !trackingFormConfig.validSettings(state.routeTracking))
     || (Object.hasOwn(state, "routePhotos") && !validRoutePhotos(state.routePhotos))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
     return reply({ error: "Dữ liệu quản trị không hợp lệ." }, 400);

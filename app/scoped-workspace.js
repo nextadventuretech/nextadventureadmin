@@ -15,8 +15,8 @@ export const scopedModules = {
   },
   operations: {
     pages: workspaceModules.tours,
-    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "fields", "operationRoles", "operationRoleCatalog"],
-    write: ["prices", "routes", "routeSchedules", "routePhotos", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
+    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "points", "fields", "operationRoles", "operationRoleCatalog"],
+    write: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
   },
   accounting: {
     pages: workspaceModules.finance,

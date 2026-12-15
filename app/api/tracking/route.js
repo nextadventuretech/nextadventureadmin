@@ -3,15 +3,17 @@ import { createClient } from "@supabase/supabase-js";
 import { customerPhone } from "../../customer-directory";
 import { reply } from "../../guest-links-db";
 
+import trackingFormConfig from "../../../public/tracking-form-config";
 import travelDocuments from "../../../public/travel-documents";
 
 export const runtime = "nodejs";
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const limits = {
   name: 120, phone: 24, dob: 10, gender: 50, identity: 40, address: 300, email: 254,
-  pickup: 120, dropoff: 120, height: 12, weight: 12, medal: 120, diet: 200, allergy: 250,
+  pickup: 120, dropoff: 120, height: 12, weight: 12, medal: 120, diet: 200, dietNotes: 120, healthHistory: 200, allergy: 250,
   experience: 250, health: 500, notes: 500, emergency: 120, emergencyPhone: 24, relation: 120,
 };
+const multipleFields = new Set(trackingFormConfig.multiValueFields);
 
 function normalize(value) {
   return String(value ?? "").toLocaleLowerCase("vi").normalize("NFD")
@@ -56,13 +58,15 @@ function readProfile(input, editing = false) {
   const profile = {};
   for (const [key, limit] of Object.entries(limits)) {
     const value = input.profile[key] ?? "";
-    if (typeof value !== "string" || value.length > limit) return null;
+    if (typeof value !== "string") return null;
+    const maxLength = multipleFields.has(key) && value.includes("\n") ? trackingFormConfig.maxMultiLength : limit;
+    if (value.length > maxLength) return null;
     profile[key] = value.trim();
   }
   profile.phone = customerPhone(profile.phone);
   const emergencyPhone = customerPhone(profile.emergencyPhone);
   if (!profile.name || !profile.phone || (profile.dob && !validDate(profile.dob))
-    || (profile.emergencyPhone && !emergencyPhone) || (!editing && (!profile.emergency || !emergencyPhone))) return null;
+    || (profile.emergencyPhone && !emergencyPhone) || (!editing && Boolean(profile.emergency) !== Boolean(emergencyPhone))) return null;
   profile.emergencyPhone = emergencyPhone;
   return profile;
 }
@@ -87,7 +91,7 @@ async function lookup(client, key, input) {
     if (!phone || !normalize(fullName).includes(name)) return [];
     const singleGuest = (order.legacy_code ? order.guest_count : order.bookings?.[0]?.count) === 1;
     return [{ name: fullName, phone: "*******" + phone.slice(-3), singleGuest,
-      token: seal(key, "lookup", { order: order.id, departure: departure.id, expires: Date.now() + 30 * 60 * 1000 }) }];
+      token: seal(key, "lookup", { order: order.id, departure: departure.id, date: input.date, expires: Date.now() + 30 * 60 * 1000 }) }];
   }).slice(0, 5);
   return reply({ matches });
 }
@@ -193,8 +197,15 @@ async function documentsAction(client, key, ticket, input) {
       return reply({ error: "Chưa kiểm tra được hồ sơ khách." }, 503);
     }
   }
-  if (!documentsOnly && ["dob", "gender", "identity", "address", "medal"].some((field) => !profile[field])) {
-    return reply({ error: "Điền ngày sinh, giới tính, CCCD hoặc hộ chiếu, địa chỉ và tên in trên huy chương trước khi ký." }, 400);
+  if (!documentsOnly) {
+    const child = trackingFormConfig.isUnder16(profile.dob, ticket.date ?? "");
+    const required = ["dob", "gender", "medal", "height", "weight", "healthHistory", "diet",
+      ...(child ? [] : ["email", "identity", "emergency", "emergencyPhone"])];
+    if (required.some((field) => !profile[field]) || profile.medal.split(/\s+/).length > 2 ||
+      ![profile.height, profile.weight].every((value) => Number.isFinite(Number(value)) && Number(value) > 0) ||
+      (profile.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email))) {
+      return reply({ error: "Kiểm tra các trường bắt buộc. Tên in trên huy chương tối đa 2 từ." }, 400);
+    }
   }
   const order = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot?.p_slot ?? null };
   const binding = createHash("sha256").update(JSON.stringify([ticket.order, ticket.departure, order.p_slot,

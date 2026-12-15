@@ -54,10 +54,14 @@
   padding: clamp(16px,2.5vw,28px);
 }
 .tracking-preview { margin: 0 0 5px; font-size: .77rem; font-weight: 650; color: #685025; }
-.tracking-panel h2 { margin: 0 0 21px; font-size: clamp(1.7rem,3vw,2.35rem); letter-spacing: -.047em; line-height: 1.15; }
+.tracking-panel h2 { margin: 0 0 21px; font-size: clamp(1.4rem,2.4vw,1.85rem); letter-spacing: -.047em; line-height: 1.15; }
 .tracking-form { display: grid; gap: 18px; }
 .tracking-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.tracking-form legend, .tracking-form label { font-weight: 690; }
+.tracking-form legend, .tracking-form label {
+  font-size: .8125rem;
+  line-height: 1.35;
+  font-weight: 690;
+}
 .tracking-form legend { padding: 0; margin-bottom: 9px; }
 .tracking-form label { display: block; }
 .tracking-form :is(input:not([type="radio"],[type="checkbox"]), select, textarea) {
@@ -106,7 +110,15 @@
 .tracking-wide { grid-column: 1/-1; }
 .tracking-summary { margin: 0; padding: 9px 12px; border-radius: 6px; background: #f1eee4; }
 .tracking-summary span { display: block; color: var(--muted); font-size: .86rem; }
-.tracking-profile fieldset + fieldset { padding-top: 12px; border-top: 1px solid var(--line); }
+#tracking-step-heading,
+.tracking-form > fieldset:not(.tracking-multi-choice) > legend,
+.tracking-document-review > fieldset > legend {
+  margin-inline: auto;
+  color: #815500;
+  text-align: center;
+  text-transform: uppercase;
+}
+.tracking-profile > .tracking-form > fieldset > legend { margin-bottom: 12px; }
 .tracking-form .tracking-check { font-size: .86rem; font-weight: 500; }
 .tracking-slots { display: grid; gap: 8px; }
 .tracking-form .tracking-slot {
@@ -235,3 +247,58 @@
   box-shadow: 0 6px 16px #18304722;
 }
 .tracking-phone-suggestions button { flex-wrap: wrap; gap: 2px 10px; }
+
+.tracking-fields .tracking-multi-choice {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tracking-multi-choice legend { margin-bottom: 6px; }
+.tracking-multi-choice label {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  overflow-wrap: anywhere;
+}
+
+.tracking-fields > div:has(input[name="emergency"], input[name="emergencyPhone"]) {
+  align-self: end;
+}
+
+.tracking-multi-dropdown {
+  border: 1px solid #aebbb5;
+  border-radius: 7px;
+  background: #fff;
+}
+.tracking-multi-dropdown summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 12px;
+  color: var(--ink);
+  font: 400 16px/1.35 system-ui, sans-serif;
+}
+.tracking-multi-dropdown summary::-webkit-details-marker { display: none; }
+.tracking-multi-dropdown summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.tracking-multi-dropdown[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.tracking-multi-options {
+  display: grid;
+  gap: .45rem;
+  padding: 0 12px 12px;
+}

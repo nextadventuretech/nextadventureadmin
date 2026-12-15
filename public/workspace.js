@@ -51,6 +51,7 @@ const mapFields = [
   "routeServices",
   "routeSchedules",
   "routePhotos",
+  "routeTracking",
   "routeServiceLabels",
   "retiredRouteServices",
   "documents",
@@ -98,6 +99,7 @@ function normalizeWorkspace(state) {
     routeServices: {},
     routeSchedules: {},
     routePhotos: {},
+    routeTracking: {},
     routeServiceLabels: {},
     retiredRouteServices: {},
     documents: {},
@@ -1838,7 +1840,7 @@ function openRoutePricing(name) {
 }
 
 function renderRouteDetail() {
-  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"], ["photo", "Ảnh cung"]];
+  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"], ["photo", "Ảnh cung"], ["tracking", "Tracking"]];
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<div class="route-detail-tabs" role="tablist" aria-label="Chi tiết cung">
     ${tabs.map(([key, label]) => `<button type="button" id="route-tab-${key}" role="tab"
@@ -1867,10 +1869,71 @@ function renderRouteDetail() {
   };
   if (routeDetailTab === "prices") priceList();
   else if (routeDetailTab === "schedule") renderRouteSchedule();
+  else if (routeDetailTab === "tracking") renderRouteTracking();
   else renderRoutePhoto();
   main.lastElementChild.id = "route-detail-panel";
   main.lastElementChild.setAttribute("role", "tabpanel");
   main.lastElementChild.setAttribute("aria-labelledby", "route-tab-" + routeDetailTab);
+}
+
+function renderRouteTracking() {
+  const route = priceRoute;
+  const { configurable, formats, maxOptions, maxOptionLength, optionsForRoute, validSettings } = trackingFormConfig;
+  const defaults = optionsForRoute(db.points, route);
+  const options = { ...defaults, ...optionsForRoute(db.routeTracking, route) };
+  const main = $("main");
+  main.insertAdjacentHTML("beforeend", `<form class="panel" data-route-tracking-form>
+    <h3>Thông tin khách điền trên Tracking</h3>
+    <p class="muted">Với dropdown, nhập mỗi lựa chọn một dòng.</p>
+    <div class="scroll"><table class="route-tracking-fields">
+      <thead><tr><th scope="col">Trường thông tin</th><th scope="col">Định dạng</th><th scope="col">Nội dung</th><th scope="col">Hiển thị trên Tracking</th></tr></thead>
+      <tbody>${configurable.map(([key, label]) => {
+        const config = options[key];
+        return `<tr><th scope="row">${esc(label)}</th>
+          <td><select name="format-${key}" aria-label="Định dạng ${esc(label)}">
+            ${Object.entries(formats).map(([format, title]) => `<option value="${format}" ${format === (config?.format ?? "text") ? "selected" : ""}>${title}</option>`).join("")}
+          </select></td>
+          <td><textarea name="options-${key}" rows="3" aria-label="Lựa chọn ${esc(label)}" ${config?.options ? "required" : "disabled hidden"}>${esc((config?.options ?? []).join("\n"))}</textarea></td>
+          <td><input type="checkbox" name="visible-${key}" aria-label="Hiển thị ${esc(label)} trên Tracking"
+            ${config?.visible === false ? "" : "checked"}></td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table></div>
+    <p data-tracking-config-status role="status"></p>
+    <button type="submit">Lưu cấu hình Tracking</button>
+  </form>`);
+  const form = main.lastElementChild;
+  for (const [key] of configurable) {
+    const format = form.elements.namedItem("format-" + key);
+    const choices = form.elements.namedItem("options-" + key);
+    format.onchange = () => {
+      const enabled = format.value !== "text";
+      choices.hidden = choices.disabled = !enabled;
+      choices.required = enabled;
+    };
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const values = Object.fromEntries(configurable.flatMap(([key]) => {
+      const format = fields.get("format-" + key);
+      const visible = fields.has("visible-" + key);
+      const visibility = visible ? {} : { visible: false };
+      if (format === "text") return defaults[key] || !visible ? [[key, { format, ...visibility }]] : [];
+      const choices = [...new Set(String(fields.get("options-" + key) ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+      return [[key, { format, options: choices, ...visibility }]];
+    }));
+    const updated = { ...db.routeTracking, [route]: values };
+    if (!Object.keys(values).length) delete updated[route];
+    const status = form.querySelector("[data-tracking-config-status]");
+    if (!validSettings(updated)) {
+      status.textContent = `Nhập từ 1 đến ${maxOptions} lựa chọn cho mỗi dropdown, tối đa ${maxOptionLength} ký tự mỗi dòng.`;
+      return;
+    }
+    db.routeTracking = updated;
+    status.textContent = "";
+    save();
+  };
 }
 
 async function prepareRoutePhoto(file) {
@@ -2678,6 +2741,8 @@ const guestFormFields = [
   ["dropoff", "Điểm trả", "text"],
   ["medal", "Tên in trên huy chương", "text"],
   ["diet", "Chế độ ăn", "text"],
+  ["dietNotes", "Lưu ý ăn uống", "text"],
+  ["healthHistory", "Tiền sử bệnh lý", "text"],
   ["allergy", "Dị ứng", "text"],
   ["experience", "Kinh nghiệm trekking", "text"],
   ["health", "Thông tin sức khỏe", "text"],
@@ -2710,6 +2775,9 @@ function openForm(k, b) {
     const defaultValue = key === "phone" ? g.phone :
       key === "name" && !/^Khách \d+$/.test(g.name) ? g.name : "";
     const value = g.profile?.[key] ?? (reusableGuestFields.has(key) ? reusable[key] : undefined) ?? defaultValue;
+    if (type === "text" && value?.includes("\n") && trackingFormConfig.multiValueFields.includes(key)) {
+      return `<div><label>${label}<textarea name="${key}" rows="3" maxlength="${trackingFormConfig.maxMultiLength}">${esc(value)}</textarea></label></div>`;
+    }
     return `<div><label>${label}<input name="${key}" type="${type}" ${type === "number" ? 'step="any"' : ""}
       ${["name", "phone", "dob", "emergency", "emergencyPhone"].includes(key) ? "required" : ""}
       ${key === "dob" ? 'placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday"' : ""}
