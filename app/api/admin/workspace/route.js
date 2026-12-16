@@ -162,7 +162,7 @@ async function orderContact(request, client, orderKey, input) {
   if (error?.code === "40001") return reply({ error: "Đơn đã được sửa ở nơi khác. Hãy mở lại chi tiết." }, 409);
   if (error?.code === "22023") return reply({ error: "Kiểm tra tên, số điện thoại và nguồn khách." }, 400);
   if (error?.code === "42501") return reply({ error: "Bạn không có quyền sửa đơn này." }, 403);
-  if (error?.code === "P0010") return reply({ error: "Đơn cần đối soát thanh toán, bảo lưu, form khách hoặc hợp đồng trước khi hủy." }, 409);
+  if (error?.code === "P0010") return reply({ error: "Thao tác không còn hợp lệ với trạng thái hiện tại của đơn." }, 409);
   if (!error && input?.action === "cancel") return reply({ cancelled: true });
   if (error || !data) return reply({ error: "Chưa xử lý được thông tin đơn trên Supabase." }, 503);
   return reply(data);

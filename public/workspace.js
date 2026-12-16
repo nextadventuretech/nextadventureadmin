@@ -417,7 +417,7 @@ const
   num = (v) => Math.max(0, Number(v) || 0),
   guests = () =>
     db.orders.flatMap((o) => o.guests.map((g) => ({ ...g, order: o }))),
-  active = () => guests().filter((g) => g.status === "Xác nhận"),
+  active = () => guests().filter((g) => !g.order.cancelled && g.status === "Xác nhận"),
   balance = (c) => c.amount - c.used - c.closed,
   vietnamDate = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -750,6 +750,17 @@ function renderNavigation() {
   ].join("");
 }
 
+function operatingFinance() {
+  const cancelled = new Set([...db.orders, ...staffOrders].filter((order) => order.cancelled).map((order) => order.id));
+  const excludedCredits = new Set(db.credits.filter((credit) => cancelled.has(credit.order)).map((credit) => credit.id));
+  return {
+    cancelled,
+    payments: db.payments.filter((payment) => !cancelled.has(payment.order)),
+    credits: db.credits.filter((credit) => !excludedCredits.has(credit.id)),
+    refunds: db.refunds.filter((refund) => !cancelled.has(refund.order) && !excludedCredits.has(refund.credit)),
+  };
+}
+
 function monthlyOverview() {
   const vietnamDate = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
@@ -757,7 +768,7 @@ function monthlyOverview() {
   const month = vietnamDate.format(new Date()).slice(0, 7);
   const [year, monthNumber] = month.split("-").map(Number);
   const days = Array(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()).fill(0);
-  for (const payment of db.payments) {
+  for (const payment of operatingFinance().payments) {
     const date = new Date(payment.at);
     if (!payment.at || Number.isNaN(date.getTime())) continue;
     const day = vietnamDate.format(date);
@@ -804,17 +815,18 @@ function render() {
   const heading = `<h2>${page}</h2>`;
   m.innerHTML = page === "Đơn hàng" && selectedOrderId ? "" : heading;
   if (page === "Tổng quan") {
+    const finance = operatingFinance();
     if (allowed().includes("Tạo đơn")) {
       m.innerHTML = `<header class="overview-heading"><div>${heading}</div>
         <button type="button" class="gold overview-create-order" onclick="go('Tạo đơn')">+ Tạo đơn</button>
       </header>`;
     }
     m.innerHTML += `<div class="grid">${[
-      ["Đơn hàng", db.orders.length + staffOrders.length],
+      ["Đơn hàng", db.orders.filter((order) => !order.cancelled).length + staffOrders.filter((order) => !order.cancelled).length],
       ["Khách xác nhận", active().length + staffOrders.reduce((sum, order) => sum + num(order.guest_count), 0)],
       ["Giá trị đặt tour", money(active().reduce((s, g) => s + g.price, 0)
         + staffOrders.reduce((sum, order) => sum + num(order.total_vnd), 0))],
-      ["Số dư bảo lưu", money(db.credits.reduce((s, c) => s + balance(c), 0))],
+      ["Số dư bảo lưu", money(finance.credits.reduce((s, c) => s + balance(c), 0))],
     ]
       .map(
         ([a, b]) =>
@@ -959,7 +971,8 @@ function orderListRows() {
       const due = active.reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0);
       return {
         id: order.id, name: order.rep, phone: order.phone, tour: order.tour, date: order.date,
-        count: order.guests.length, total: order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
+        count: order.cancelled ? 0 : order.guests.length,
+        total: order.cancelled ? 0 : order.guests.reduce((sum, guest) => sum + num(guest.price), 0),
         status: orderListStatus(order.cancelled, order.guests.some((guest) => guest.status === "Bảo lưu"), active.length, activeTotal, due),
         createdAt: legacyOrderCreatedAt[order.id],
         creatorPending: order.captureCreator === true,
@@ -1077,7 +1090,7 @@ function renderOrderList() {
   </section>`;
 }
 
-const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", internal_guest_profile: "Nhập hồ sơ khách trong Admin", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", internal_guest_profile: "Nhập hồ sơ khách trong Admin", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền", order_cancelled: "Hủy đơn" };
 orderChangeLabels.internal_guest_note = "Cập nhật ghi chú nội bộ";
 
 async function loadOrderHistory(panel) {
@@ -1197,27 +1210,58 @@ function renderOrderHistory(panel, context, message = "") {
   };
 }
 
-async function cancelSharedOrder(button) {
-  if (button.disabled || pendingWorkspace || savingWorkspace) return;
+function cancelSharedOrder(button) {
+  if (button.disabled || $("cancelOrderDialog")) return;
   const orderId = button.dataset.cancelOrder;
-  if (!confirm("Hủy đơn " + orderId + "? Lịch sử đơn vẫn được lưu.")) return;
-  button.disabled = true;
-  try {
-    const detail = await workspaceFetch("/api/admin/workspace?editOrder=" + encodeURIComponent(orderId));
-    const current = await detail.json();
-    if (!detail.ok) throw new Error(current.error);
-    const result = await workspaceFetch("/api/admin/workspace", {
-      method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "cancel", orderId, version: current.version }),
-    });
-    if (!result.ok) throw new Error((await result.json()).error);
-    await loadWorkspace();
-    workspaceStatus("Đã hủy đơn trên Supabase.");
-  } catch (error) {
-    workspaceStatus(error.message || "Chưa hủy được đơn.");
-  } finally {
-    button.disabled = false;
-  }
+  const dialog = document.createElement("dialog");
+  dialog.id = "cancelOrderDialog";
+  dialog.setAttribute("aria-labelledby", "cancelOrderTitle");
+  dialog.innerHTML = `<form>
+    <h3 id="cancelOrderTitle">Hủy đơn ${esc(businessCode("ORD", orderId))}?</h3>
+    <p>Khách sẽ rời danh sách chuyến. Hồ sơ khách và lịch sử giao dịch vẫn được lưu.</p>
+    <p role="status"></p>
+    <div class="cancel-order-actions">
+      <button type="button" class="alt" autofocus>Quay lại</button>
+      <button type="submit" class="confirm-order-cancel">Xác nhận hủy</button>
+    </div>
+  </form>`;
+  document.body.append(dialog);
+  const form = dialog.querySelector("form");
+  const status = form.querySelector("[role=status]");
+  const back = form.querySelector('button[type="button"]');
+  const submit = form.querySelector('button[type="submit"]');
+  back.onclick = () => dialog.close();
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("cancel", (event) => {
+    if (submit.disabled) event.preventDefault();
+  });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    if (pendingWorkspace || savingWorkspace || savingOrderDetail) {
+      status.textContent = "Chờ thao tác lưu hoàn tất rồi thử lại.";
+      return;
+    }
+    back.disabled = submit.disabled = true;
+    status.textContent = "Đang hủy đơn…";
+    try {
+      const detail = await workspaceFetch("/api/admin/workspace?editOrder=" + encodeURIComponent(orderId));
+      const current = await detail.json();
+      if (!detail.ok) throw new Error(current.error);
+      const result = await workspaceFetch("/api/admin/workspace", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel", orderId, version: current.version }),
+      });
+      if (!result.ok) throw new Error((await result.json()).error);
+      dialog.close();
+      await loadWorkspace({ savedMessage: "Đã hủy đơn trên Supabase." });
+    } catch (error) {
+      status.textContent = error.message || "Chưa hủy được đơn.";
+    } finally {
+      back.disabled = submit.disabled = false;
+    }
+  };
+  dialog.showModal();
 }
 
 const orderDetailDrafts = new Map();
@@ -1715,6 +1759,7 @@ function bookingPaid(orderId, bookingId) {
 }
 
 function staffOutstanding(order) {
+  if (order.cancelled) return 0;
   const reserved = new Set(db.credits.filter((credit) => credit.order === order.id).map((credit) => credit.booking));
   const paid = db.payments.filter((payment) => payment.order === order.id).reduce((sum, payment) =>
     sum + (payment.allocations ?? []).reduce((total, entry) =>
@@ -1840,6 +1885,7 @@ function customers() {
   ];
   const canOpenOrder = allowed().includes("Đơn hàng");
   const ordersReady = Boolean(workspacePermissions) && customerOrdersState === "ready";
+  const cancelledOrders = new Set([...db.orders, ...staffOrders].filter((order) => order.cancelled).map((order) => order.id));
   const ordersStatus = customerOrdersState === "error" ? "Chưa tải được đơn hàng liên kết."
     : "Đang tải đơn hàng liên kết…";
   const sortedCustomers = [...sharedCustomerDirectory].sort((a, b) =>
@@ -1847,6 +1893,7 @@ function customers() {
   results.innerHTML = sortedCustomers.map((customer) => {
     const orders = [...(ordersByCustomer.get(customer.id)?.values() ?? [])]
       .sort((a, b) => (b.order.date ?? "").localeCompare(a.order.date ?? "") || a.order.id.localeCompare(b.order.id));
+    const activeOrderCount = orders.filter(({ order }) => !cancelledOrders.has(order.id)).length;
     const bookings = orders.flatMap((entry) => entry.bookings);
     if (query && !(phoneQuery && customer.phone.includes(phoneQuery)) &&
       ![customer.full_name, ...bookings.map((booking) => booking.name)].some((name) => customerName(name).includes(customerName(query)))) return "";
@@ -1863,7 +1910,7 @@ function customers() {
       <th scope="row"><a class="order-code" data-customer-detail="${esc(customer.id)}"
         href="${esc(workspaceHref("Khách hàng", null, null, null, { recordCode: customer.customer_code, recordId: customer.id }))}" target="_top"
         aria-controls="${esc(detailsId)}" aria-expanded="${expanded}">${esc(guestName)}</a></th>
-      <td>${esc(customer.phone)}</td><td class="order-count">${ordersReady ? orders.length : "—"}</td>
+      <td>${esc(customer.phone)}</td><td class="order-count">${ordersReady ? activeOrderCount : "—"}</td>
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="6">
       ${expanded ? `<div class="detail-card-head"><h3>Hồ sơ khách</h3>
@@ -1875,7 +1922,7 @@ function customers() {
           ? `<a class="order-code" href="${esc(workspaceHref("Đơn hàng", order.id))}" target="_top"
               data-open-order="${esc(order.id)}">${businessCodeMarkup("ORD", order.id)}</a>`
           : `<strong>${businessCodeMarkup("ORD", order.id)}</strong>`}
-          · ${esc(order.tour || "—")} · ${order.date ? esc(calendarDateLabel(order.date)) : "—"}</p>
+          · ${esc(order.tour || "—")} · ${order.date ? esc(calendarDateLabel(order.date)) : "—"}${cancelledOrders.has(order.id) ? " · Đã hủy" : ""}</p>
         ${bookings.map((booking) => `<details class="guest-roster-trip">
           <summary>${esc(booking.name || guestName)} · ${esc(booking.status || "—")}
             ${booking.profile?.medal ? `<span class="customer-trip-medal">Tên in trên huy chương: <strong>${esc(booking.profile.medal)}</strong></span>` : ""}</summary>
@@ -3565,7 +3612,7 @@ function profitReport() {
   const orderTrips = [
     ...db.orders,
     ...staffOrders.map((order) => ({ ...order, date: order.departure_date })),
-  ];
+  ].filter((order) => !order.cancelled);
   for (const { tour, date } of orderTrips) {
     const key = tour + " / " + date;
     if (matchesAccountingTrip(tour, date) && !trips.has(key))
@@ -3579,6 +3626,7 @@ function profitReport() {
     }
   }
   for (const order of staffOrders) {
+    if (order.cancelled) continue;
     const trip = trips.get(order.tour + " / " + order.departure_date);
     if (trip) {
       trip.guests += num(order.guest_count);
@@ -3632,6 +3680,10 @@ function profitReport() {
   </div>`;
 }
 
+function accountingReceipt(t) {
+  return `<p>${businessRecordLink("Kế toán", "PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`;
+}
+
 function accounting() {
   const groups = {};
   [...active(), ...sharedRoster.filter((guest) => guest.status === "Xác nhận")
@@ -3652,18 +3704,20 @@ function accounting() {
     x.cash += g.cash || 0;
   });
   let a = Object.values(groups);
+  const finance = operatingFinance();
+  const cancelledReceipts = db.payments.filter((payment) => finance.cancelled.has(payment.order));
   const outstanding = active().reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0)
     + staffOrders.reduce((sum, order) => sum + staffOutstanding(order), 0);
   $("main").insertAdjacentHTML("beforeend", `<section class="panel">
     <h3>Tổng hợp đơn hàng</h3>
     <div class="grid">
-      <div>Đã thu <strong>${money(db.payments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0))}</strong></div>
-      <div>Đã hoàn <strong>${money(db.refunds.reduce((sum, item) => sum + num(item.amount), 0))}</strong></div>
+      <div>Đã thu <strong>${money(finance.payments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0))}</strong></div>
+      <div>Đã hoàn <strong>${money(finance.refunds.reduce((sum, item) => sum + num(item.amount), 0))}</strong></div>
       <div>Còn phải thu <strong>${money(outstanding)}</strong></div>
     </div>
   </section>`);
   $("main").innerHTML +=
-    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${businessRecordLink("Kế toán", "PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
+    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền của đơn đang hoạt động</h3><p>${money(finance.payments.reduce((s, t) => s + t.amount, 0))} · ${finance.payments.length} giao dịch</p>${finance.payments.map(accountingReceipt).join("")}<p>Số dư bảo lưu: ${money(finance.credits.reduce((s, c) => s + balance(c), 0))}</p>${cancelledReceipts.length ? `<details><summary>Lịch sử giao dịch của đơn đã hủy</summary>${cancelledReceipts.map(accountingReceipt).join("")}</details>` : ""}<small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
   window.accountRows = a;
 }
 function exportAccounting() {
@@ -3699,7 +3753,7 @@ function exportAccounting() {
 }
 function marketing() {
   let a = Object.create(null);
-  db.orders.forEach((o) => {
+  db.orders.filter((order) => !order.cancelled).forEach((o) => {
     let x = (a[o.source || "Chưa xác định"] ??= {
       orders: 0,
       pax: 0,
@@ -3713,7 +3767,7 @@ function marketing() {
         x.value += g.price;
       });
   });
-  for (const order of staffOrders) {
+  for (const order of staffOrders.filter((entry) => !entry.cancelled)) {
     const source = order.source || "Chưa xác định";
     const row = (a[source] ??= { orders: 0, pax: 0, value: 0 });
     row.orders++;
@@ -3962,6 +4016,7 @@ function operationsPage(expandedRoutes) {
     for (const date of dates) getTrip(tour, date);
   }
   for (const order of db.orders) {
+    if (order.cancelled) continue;
     const trip = getTrip(order.tour, order.date);
     for (const guest of order.guests) {
       if (guest.status === "Xác nhận") trip.guests.push({ ...rosterGuest(guest), order });

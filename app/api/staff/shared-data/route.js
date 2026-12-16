@@ -80,19 +80,27 @@ export async function GET(request) {
   const { data, error: readError } = await database.rpc("nexa_read_admin_workspace");
   if (readError || !data) return reply({ error: "Chưa đọc được dữ liệu kế toán." }, 503);
   const state = data.state ?? {};
-  const confirmed = (state.orders ?? []).flatMap((order) => order.guests.filter((guest) => guest.status === "Xác nhận"));
+  const orders = state.orders ?? [];
+  const cancelledOrders = new Set([...orders, ...data.staffOrders].filter((order) => order.cancelled).map((order) => order.id));
+  const cancelledCredits = new Set((state.credits ?? []).filter((credit) => cancelledOrders.has(credit.order)).map((credit) => credit.id));
+  const payments = (state.payments ?? []).filter((payment) => !cancelledOrders.has(payment.order));
+  const refunds = (state.refunds ?? []).filter((refund) =>
+    !cancelledOrders.has(refund.order) && !cancelledCredits.has(refund.credit));
+  const confirmed = orders.filter((order) => !order.cancelled)
+    .flatMap((order) => order.guests.filter((guest) => guest.status === "Xác nhận"));
   const reserved = new Set((state.credits ?? []).map((credit) => credit.booking));
   const receivedByOrder = new Map();
-  for (const payment of state.payments ?? []) {
+  for (const payment of payments) {
     const activeAmount = (payment.allocations ?? []).reduce((sum, entry) =>
       sum + (reserved.has(entry.booking) ? 0 : (Number(entry.amount) || 0)), 0);
     receivedByOrder.set(payment.order, (receivedByOrder.get(payment.order) ?? 0) + activeAmount);
   }
   return reply({
-    collected: (state.payments ?? []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
-    refunded: (state.refunds ?? []).reduce((sum, item) => sum + amount(item.amount), 0),
+    collected: payments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
+    refunded: refunds.reduce((sum, item) => sum + amount(item.amount), 0),
     outstanding: confirmed.reduce((sum, guest) => sum + Math.max(0, amount(guest.price) - amount(guest.paid)), 0)
-      + data.staffOrders.reduce((sum, order) => sum + Math.max(0, amount(order.total_vnd) - (receivedByOrder.get(order.id) ?? 0)), 0),
+      + data.staffOrders.filter((order) => !order.cancelled)
+        .reduce((sum, order) => sum + Math.max(0, amount(order.total_vnd) - (receivedByOrder.get(order.id) ?? 0)), 0),
   });
 }
 

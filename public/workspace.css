@@ -1352,3 +1352,7 @@ dialog:has(#guestForm) {
 .operations-calendar td:nth-child(2) { white-space: nowrap; }
 .operations-calendar td:nth-child(3) { text-align: center; }
 .operations-calendar td:nth-child(n+4) { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.cancel-order-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+button.confirm-order-cancel { background: #b42318; color: #fff; }
+button.confirm-order-cancel:not(:disabled):hover { background: #912018; }

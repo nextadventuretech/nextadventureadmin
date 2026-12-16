@@ -83,13 +83,15 @@ async function lookup(client, key, input) {
   if (!departure) return reply({ matches: [] });
   const { data, error } = await client.from("nexa_orders")
     .select("id, legacy_code, guest_count, name:legacy_detail->>rep, phone:legacy_detail->>phone, representative:nexa_customers(full_name,phone), bookings:nexa_bookings(count)")
-    .eq("departure_id", departure.id).order("id");
+    .eq("departure_id", departure.id).eq("bookings.status", "confirmed").order("id");
   if (error) return reply({ error: "Chưa tra cứu được đơn." }, 503);
   const matches = data.flatMap((order) => {
+    const activeCount = order.legacy_code ? order.guest_count : order.bookings?.[0]?.count;
+    if (!(Number(activeCount) > 0)) return [];
     const fullName = order.name || order.representative?.full_name;
     const phone = customerPhone(order.phone || order.representative?.phone);
     if (!phone || !normalize(fullName).includes(name)) return [];
-    const singleGuest = (order.legacy_code ? order.guest_count : order.bookings?.[0]?.count) === 1;
+    const singleGuest = Number(activeCount) === 1;
     return [{ name: fullName, phone: "*******" + phone.slice(-3), singleGuest,
       token: seal(key, "lookup", { order: order.id, departure: departure.id, date: input.date, expires: Date.now() + 30 * 60 * 1000 }) }];
   }).slice(0, 5);
