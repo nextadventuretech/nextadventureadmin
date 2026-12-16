@@ -557,6 +557,95 @@ dialog:has(.participation-confirmation) {
   padding: 0;
   overflow: hidden;
 }
+.overview-departures {
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #e5dfd1;
+  border-radius: 20px;
+  background: #fffcf5;
+}
+.overview-departures > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 15px;
+}
+.overview-departures h3 { margin: 0; }
+.overview-departures .route-month {
+  gap: 10px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #fff0d2;
+  color: #583c16;
+  font-size: .87rem;
+}
+.overview-departures .route-month button {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  min-height: 35px;
+  padding: 0;
+  border: 1px solid #ead9b7;
+  border-radius: 50%;
+  background: #fffaf0;
+  color: #583c16;
+  font-size: 1.25rem;
+}
+.overview-departures .route-month button:hover { background: #ffe4ab; }
+.overview-departures-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 630px;
+  gap: 6px;
+}
+.overview-departures-grid > strong {
+  padding: 6px;
+  text-align: center;
+  border-radius: 8px;
+  background: #f3eee3;
+  color: #635945;
+  font-size: .77rem;
+}
+.overview-departures-grid > strong:nth-child(n+6) { background: #faebdd; }
+.overview-departure-day, .overview-departure-empty {
+  min-height: 80px;
+  padding: 7px;
+  border: 1px solid #efe9dd;
+  border-radius: 12px;
+  background: #fff;
+}
+.overview-departure-empty { background: #f8f3ea; border-color: transparent; }
+.overview-departure-day.has-departures { border-color: #e8e0d0; }
+.overview-departure-day time { color: #524a3b; font-size: .83rem; font-weight: 700; }
+.overview-departure-day [aria-current="date"] {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  color: #462e0d;
+  background: #ffc95f;
+  border-radius: 50%;
+}
+.overview-departure-day ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.overview-departure-day li {
+  --departure-color: #8f99c4;
+  margin: 4px 0 0;
+  border-inline-start: 3px solid var(--departure-color);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--departure-color) 14%, white);
+  overflow-wrap: anywhere;
+  color: #233049;
+  font-size: .78rem;
+  line-height: 1.3;
+}
+.overview-departure-day li > a,
+.overview-departure-day li:not(:has(a)) { padding: 5px 6px; }
+.overview-departure-day li > a { display: block; color: inherit; text-decoration: none; }
+.overview-departure-day li > a:hover { background: #ffffff80; }
+.overview-departure-day li span { font-weight: 700; }
+.overview-departure-day li small { display: block; margin-top: 2px; color: #44506a; }
+
 .overview-heading {
   display: flex;
   flex-wrap: wrap;

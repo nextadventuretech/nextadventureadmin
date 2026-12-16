@@ -761,6 +761,69 @@ function operatingFinance() {
   };
 }
 
+let overviewDepartureMonth = "";
+
+function renderOverviewDepartures(main) {
+  const today = vietnamDate.format(new Date());
+  const monthKey = overviewDepartureMonth || today.slice(0, 7);
+  const [year, month] = monthKey.split("-").map(Number);
+  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const total = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const departures = new Map();
+  const add = (date, tour, guests) => {
+    if (!date?.startsWith(monthKey + "-") || !tour || guests <= 0) return;
+    if (!departures.has(date)) departures.set(date, new Map());
+    const tours = departures.get(date);
+    tours.set(tour, (tours.get(tour) ?? 0) + guests);
+  };
+  for (const { order } of active()) add(order.date, order.tour, 1);
+  for (const order of staffOrders) {
+    if (!order.cancelled) add(order.departure_date, order.tour, num(order.guest_count));
+  }
+  const canOpenTrip = allowed().includes("Điều hành");
+  const previous = main.querySelector(".overview-departures");
+  (previous ?? main).insertAdjacentHTML(previous ? "afterend" : "beforeend", `<section class="panel overview-departures" aria-labelledby="overview-departures-title">
+    <header>
+      <h3 id="overview-departures-title">Lịch khởi hành</h3>
+      <div class="route-month">
+        <button type="button" class="alt" data-overview-month="-1" aria-label="Tháng trước">‹</button>
+        <strong role="status">Tháng ${month}/${year}</strong>
+        <button type="button" class="alt" data-overview-month="1" aria-label="Tháng sau">›</button>
+      </div>
+    </header>
+    ${departures.size ? "" : '<p class="muted">Tháng này chưa có chuyến có khách xác nhận.</p>'}
+    <div class="scroll" role="region" tabindex="0" aria-label="Lịch khởi hành theo tháng">
+      <div class="overview-departures-grid">
+        ${["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => `<strong>${day}</strong>`).join("")}
+        ${'<div class="overview-departure-empty" aria-hidden="true"></div>'.repeat(first)}
+        ${Array.from({ length: total }, (_, index) => {
+          const date = monthKey + "-" + String(index + 1).padStart(2, "0");
+          const tours = [...departures.get(date) ?? []].sort(([a], [b]) => a.localeCompare(b, "vi"));
+          return `<div class="overview-departure-day${tours.length ? " has-departures" : ""}">
+            <time datetime="${date}" aria-label="${calendarDateLabel(date)}" ${date === today ? 'aria-current="date"' : ""}>${index + 1}</time>
+            ${tours.length ? `<ul>${tours.map(([tour, count]) => {
+              const color = db.routeColors[tour];
+              const label = `<span>${esc(tour)}</span><small>${count} khách</small>`;
+              return `<li${validTourColor(color) ? ` style="--departure-color:${color}"` : ""}>${canOpenTrip
+                ? `<a href="${esc(workspaceHref("Điều hành", null, null, tour + " / " + date))}" target="_top">${label}</a>`
+                : label}</li>`;
+            }).join("")}</ul>` : ""}
+          </div>`;
+        }).join("")}
+      </div>
+    </div>
+  </section>`);
+  previous?.remove();
+  for (const button of main.querySelectorAll("[data-overview-month]")) {
+    button.onclick = () => {
+      const step = button.dataset.overviewMonth;
+      overviewDepartureMonth = shiftCalendarMonth(monthKey, Number(step));
+      renderOverviewDepartures(main);
+      main.querySelector(`[data-overview-month="${step}"]`).focus();
+    };
+  }
+}
+
 function monthlyOverview() {
   const vietnamDate = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
@@ -834,8 +897,9 @@ function render() {
       )
       .join(
         "",
-      )}</div>
-      ${monthlyOverview()}`;
+      )}</div>`;
+    renderOverviewDepartures(m);
+    m.insertAdjacentHTML("beforeend", monthlyOverview());
   }
   if (page === "Tạo đơn") form();
   if (page === "Kế toán") accounting();
