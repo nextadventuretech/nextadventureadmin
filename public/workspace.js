@@ -4524,7 +4524,9 @@ function documentLayout(source, signature = "", guestName = "") {
     if (/^ĐIỀU \d+\./.test(heading)) {
       return `<section class="legal-clause"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
     }
-    if (heading === "2. LỊCH TRÌNH VÀ DỊCH VỤ") return `<h5>${esc(heading)}</h5>`;
+    if (travelDocuments.buGiaMapSubheading.test(heading)) {
+      return `<section><h5>${esc(heading)}</h5>${body ? `<p>${body}</p>` : ""}</section>`;
+    }
     if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       hasSignatureBlock = true;
       const [company, customer] = heading.split(" · ");

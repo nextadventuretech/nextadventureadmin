@@ -83,8 +83,8 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
       target.push(<table className="legal-itinerary" aria-label="Lịch trình và dịch vụ" key={target.length}><tbody>
         {itinerary.map(([label, content]) => <tr key={label}><th scope="row">{label}</th><td>{content}</td></tr>)}
       </tbody></table>);
-    } else if (heading === "2. LỊCH TRÌNH VÀ DỊCH VỤ") {
-      target.push(<h5 key={target.length}>{heading}</h5>);
+    } else if (travelDocuments.buGiaMapSubheading.test(heading)) {
+      target.push(<section key={target.length}><h5>{heading}</h5>{lines.length > 0 && <p>{lines.join("\n")}</p>}</section>);
     } else if (target.length === 0 && heading === travelDocuments.legalName && lines.length) {
       target.push(<header className="legal-letterhead" key={target.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
     } else if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
