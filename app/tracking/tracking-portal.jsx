@@ -18,6 +18,13 @@ function normalize(value) {
   return value.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "").replaceAll("đ", "d").trim();
 }
 
+function genderOption(value) {
+  const normalized = normalize(value ?? "");
+  if (normalized === "nam") return "Nam";
+  if (normalized === "nu") return "Nữ";
+  return "";
+}
+
 function TripChoice({ name, label, config, value = "", required }) {
   const options = config.format === "dropdown" && value && !config.options.includes(value)
     ? [...config.options, value] : config.options;
@@ -76,7 +83,11 @@ function Fields({ fields, requiredByDefault = true, values, lockPhone = false, p
     fieldOptions[key]?.multiple ? <TripMultiChoice key={key} name={key} label={label} config={fieldOptions[key]} value={values?.[key]} required={requiredByDefault && required} />
     : <div key={key} className={type === "textarea" ? "tracking-wide" : key === "phone" ? "tracking-profile-phone" : undefined}>
       <label>{label}{requiredByDefault && required && " *"}
-      {fieldOptions[key]?.options?.length ? <TripChoice name={key} label={label} config={fieldOptions[key]}
+      {key === "gender" ? <select name={key} required={requiredByDefault && required} defaultValue={genderOption(values?.[key])}>
+        <option value="">Chọn giới tính</option>
+        <option value="Nam">Nam</option>
+        <option value="Nữ">Nữ</option>
+      </select> : fieldOptions[key]?.options?.length ? <TripChoice name={key} label={label} config={fieldOptions[key]}
         value={values?.[key]} required={requiredByDefault && required} /> : type === "textarea" || (type === "text" && values?.[key]?.includes("\n")) ? <textarea name={key} rows={3} maxLength={type === "textarea" ? 500 : trackingFormConfig.maxMultiLength} defaultValue={values?.[key]} />
         : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
           defaultValue={key === "dob" ? travelDocuments.formatBirthDate(values?.[key]) : values?.[key]}
@@ -275,7 +286,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       for (const name of ["name", "dob", "gender", "identity", "email"]) {
         const field = form.elements.namedItem(name);
         if (!field.value && profile[name]) {
-          field.value = name === "dob" ? travelDocuments.formatBirthDate(profile[name]) : profile[name];
+          field.value = name === "dob" ? travelDocuments.formatBirthDate(profile[name])
+            : name === "gender" ? genderOption(profile[name]) : profile[name];
           if (name === "dob") setBirthInput(field.value);
           applied[name] = field.value;
         }
