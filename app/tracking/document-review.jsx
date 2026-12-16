@@ -66,8 +66,20 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
   for (const block of blocks) {
     const [heading, ...lines] = block.split("\n");
     if (heading === "PHỤ LỤC 01") target = appendix;
+    const cancellation = travelDocuments.cancellationTable(block);
     const itinerary = travelDocuments.itineraryRows(block);
-    if (itinerary) {
+    if (cancellation) {
+      target.push(<section className="legal-cancellation" key={target.length}>
+        <h5>{cancellation.heading}</h5><p>{cancellation.intro}</p>
+        <table className="legal-itinerary" aria-label="Phí hủy tour">
+          <thead><tr>{cancellation.headers.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{cancellation.rows.map((row) => <tr key={row[0]}>
+            {row.map((cell, index) => <td key={cancellation.headers[index]}>{cell}</td>)}
+          </tr>)}</tbody>
+        </table>
+        <p>{cancellation.closing}</p>
+      </section>);
+    } else if (itinerary) {
       target.push(<table className="legal-itinerary" aria-label="Lịch trình và dịch vụ" key={target.length}><tbody>
         {itinerary.map(([label, content]) => <tr key={label}><th scope="row">{label}</th><td>{content}</td></tr>)}
       </tbody></table>);

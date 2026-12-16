@@ -83,7 +83,13 @@
   overflow-wrap: anywhere;
 }
 
-.legal-sheet .legal-itinerary th { width: 25%; }
+.legal-sheet .legal-itinerary th[scope="row"] {
+  width: 25%;
+  font-size: 1.125em;
+  font-weight: 700;
+}
+.legal-sheet .legal-cancellation th { text-align: center; font-weight: 700; }
+.legal-sheet .legal-cancellation table { margin-bottom: 6px; }
 .legal-appendix > * + * { margin-top: 12px; }
 
 .legal-clause {

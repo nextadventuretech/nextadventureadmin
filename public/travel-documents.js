@@ -404,8 +404,24 @@ function documentBlocks(source) {
   const text = formatDocumentBirthDate(withoutWaiverAppendix(source)).trim();
   const formatted = isBuGiaMapContract(text) ? text
     .replace(/([;.])\s+(?=Căn cứ (?:Luật|Bộ luật))/g, "$1\n")
+    .replace(/\n(?=5\.2\. Hủy tour|5\.3\. Trường hợp NEXA hủy tour)/g, "\n\n")
     .replace(/\n\s*\n(?=(?:Dịch vụ bao gồm|Dịch vụ không bao gồm)\n)/g, "\n") : text;
   return formatted.split(/\n\s*\n/);
+}
+
+function cancellationTable(block) {
+  if (!block.startsWith("5.2. Hủy tour\n")) return null;
+  const [heading, intro, ...lines] = block.split("\n");
+  const rows = lines.slice(0, 4).map((line) => line.match(/^• (.+?): (.+), (.+)\.$/)?.slice(1));
+  if (rows.length !== 4 || rows.some((row) => !row)) return null;
+  return {
+    heading,
+    intro,
+    headers: ["THỜI ĐIỂM HỦY", "PHÍ HỦY", "HOÀN LẠI"],
+    rows: rows.map(([time, fee, refund]) => [time, fee[0].toLocaleUpperCase("vi") + fee.slice(1),
+      refund[0].toLocaleUpperCase("vi") + refund.slice(1)]),
+    closing: lines.slice(4).join("\n"),
+  };
 }
 
 function itineraryRows(block) {
@@ -418,6 +434,6 @@ function itineraryRows(block) {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, withCurrentContract, isBuGiaMapContract, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, itineraryRows, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, withCurrentContract, isBuGiaMapContract, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, itineraryRows, cancellationTable, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;

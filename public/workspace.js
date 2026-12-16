@@ -4499,6 +4499,13 @@ function documentLayout(source, signature = "", guestName = "") {
   const blocks = travelDocuments.documentBlocks(source);
   let hasSignatureBlock = false;
   const sections = blocks.map((block, index) => {
+    const cancellation = travelDocuments.cancellationTable(block);
+    if (cancellation) return `<section class="legal-cancellation"><h5>${esc(cancellation.heading)}</h5>
+      <p>${esc(cancellation.intro)}</p>
+      <table class="legal-itinerary" aria-label="Phí hủy tour"><thead><tr>
+        ${cancellation.headers.map((label) => `<th scope="col">${esc(label)}</th>`).join("")}
+      </tr></thead><tbody>${cancellation.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <p>${esc(cancellation.closing)}</p></section>`;
     const itinerary = travelDocuments.itineraryRows(block);
     if (itinerary) return `<table class="legal-itinerary" aria-label="Lịch trình và dịch vụ"><tbody>
       ${itinerary.map(([label, content]) => `<tr><th scope="row">${esc(label)}</th><td>${esc(content)}</td></tr>`).join("")}
