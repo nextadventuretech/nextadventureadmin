@@ -233,7 +233,8 @@ export async function PUT(request) {
   if (client instanceof Response) return client;
   const { revision, state } = await request.json().catch(() => null) ?? {};
   if (!Number.isSafeInteger(revision) || revision < 0 || !state
-    || !Array.isArray(state.orders) || !state.orders.every((order) => Array.isArray(order?.guests))
+    || !Array.isArray(state.orders) || !state.orders.every((order) =>
+      Array.isArray(order?.guests) && /^NX-ORD-[0-9]+$/.test(order.id))
     || (Object.hasOwn(state, "routeSchedules") && !validRouteSchedules(state.routeSchedules))
     || (Object.hasOwn(state, "operationRoleCatalog") && !validOperationRoles(state.operationRoleCatalog))
     || (Object.hasOwn(state, "operationRoles") && !validOperationRoles(state.operationRoles))
@@ -243,6 +244,15 @@ export async function PUT(request) {
     || (Object.hasOwn(state, "routeColors") && !validRouteColors(state.routeColors))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
     return reply({ error: "Dữ liệu quản trị không hợp lệ." }, 400);
+  }
+  const existingCodes = [...new Set(state.orders.filter((order) => order.captureCreator !== true).map((order) => order.id))];
+  for (let offset = 0; offset < existingCodes.length; offset += 100) {
+    const codes = existingCodes.slice(offset, offset + 100);
+    const { data: existing, error } = await client.from("nexa_orders").select("legacy_code").in("legacy_code", codes);
+    if (error) return reply({ error: "Chưa kiểm tra được danh sách đơn." }, 503);
+    if (existing.length !== codes.length) {
+      return reply({ error: "Có đơn đã bị xóa. Tải lại danh sách trước khi lưu." }, 409);
+    }
   }
   if (state.orders.some((order) => order.captureCreator === true)) {
     const { data: auth } = await client.auth.getUser(request.cookies.get(ownerWorkspaceCookie)?.value);
