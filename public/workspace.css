@@ -1548,10 +1548,8 @@ dialog:has(#guestForm) {
   margin: 0 0 12px;
 }
 .operations-calendar-filter input { width: auto; margin: 0; }
-.operations-calendar th, .operations-calendar td { vertical-align: top; }
-.operations-calendar th { text-align: center; }
+.operations-calendar th, .operations-calendar td { text-align: center; vertical-align: middle; }
 .operations-calendar td:nth-child(2) { white-space: nowrap; }
-.operations-calendar td:nth-child(3) { text-align: center; }
 .operations-calendar td:nth-child(n+4) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .operations-calendar-points {
   display: grid;
@@ -1562,7 +1560,7 @@ dialog:has(#guestForm) {
   list-style: none;
   white-space: normal;
 }
-.operations-calendar-points li { display: flex; align-items: baseline; gap: 5px; }
+.operations-calendar-points li { display: flex; align-items: baseline; justify-content: center; gap: 5px; }
 .operations-calendar-points strong { flex: none; white-space: nowrap; }
 .operations-calendar-editor {
   width: min(520px, calc(100% - 32px));
