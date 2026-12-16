@@ -1842,7 +1842,9 @@ function customers() {
   const ordersReady = Boolean(workspacePermissions) && customerOrdersState === "ready";
   const ordersStatus = customerOrdersState === "error" ? "Chưa tải được đơn hàng liên kết."
     : "Đang tải đơn hàng liên kết…";
-  results.innerHTML = sharedCustomerDirectory.map((customer) => {
+  const sortedCustomers = [...sharedCustomerDirectory].sort((a, b) =>
+    (b.customer_code ?? "").localeCompare(a.customer_code ?? "", "en", { numeric: true }));
+  results.innerHTML = sortedCustomers.map((customer) => {
     const orders = [...(ordersByCustomer.get(customer.id)?.values() ?? [])]
       .sort((a, b) => (b.order.date ?? "").localeCompare(a.order.date ?? "") || a.order.id.localeCompare(b.order.id));
     const bookings = orders.flatMap((entry) => entry.bookings);
