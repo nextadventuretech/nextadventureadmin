@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { createClient } from "@supabase/supabase-js";
 import { customerPhone } from "../../customer-directory";
 import { reply } from "../../guest-links-db";
+import { companyDocumentSealUri } from "../../company-document-seal";
 
 import trackingFormConfig from "../../../public/tracking-form-config";
 import travelDocuments from "../../../public/travel-documents";
@@ -241,7 +242,8 @@ async function documentsAction(client, key, ticket, input) {
     if (codeError) return trackingError(null, codeError);
     const documents = buildDocuments(context, profile, date, existing, contractCode);
     const digest = documentDigest(documents);
-    return reply({ documents, proof: seal(key, "documents", { binding, context, date, digest, contractCode, expires: ticket.expires }) });
+    return reply({ documents: { ...documents, companySeal: await companyDocumentSealUri(client) },
+      proof: seal(key, "documents", { binding, context, date, digest, contractCode, expires: ticket.expires }) });
   }
 
   const preview = unseal(key, "documents", input.proof, 64_000);
@@ -332,6 +334,7 @@ export async function POST(request) {
         { tour: departure.tour, date: departure.departure_date.split("-").reverse().join("/") },
         { profile: current }, {}, documentDate.format(new Date()), { maskIdentity: true });
     }
+    if (documents) documents = { ...documents, companySeal: await companyDocumentSealUri(client) };
     return reply({ profile: safeProfile, version: data.version, readOnly: data.readOnly !== false, documents });
   } catch {
     return reply({ error: "Chưa tải được hồ sơ khách." }, 503);

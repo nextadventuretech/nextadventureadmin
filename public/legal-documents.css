@@ -93,6 +93,10 @@
   width: min(100%, 230px);
   margin: 8px auto 0;
 }
+.legal-company-signature { min-width: 0; }
+.legal-company-signature img { width: min(100%, 190px); height: auto; }
+.legal-company-signature img[hidden] { display: none; }
+.legal-signatures { break-inside: avoid; }
 
 
 .legal-motto::after {

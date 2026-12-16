@@ -55,7 +55,7 @@ function PaperSignature({ signature, draftSignature }) {
   return preview ? <img src={preview} alt={signature ? "Chữ ký khách hàng đã lưu" : "Chữ ký vừa vẽ"} /> : null;
 }
 
-function DocumentPaper({ title, source, signature, draftSignature, guestName }) {
+function DocumentPaper({ title, source, signature, draftSignature, guestName, companySeal }) {
   const name = travelDocuments.documentGuestName(source, guestName);
   const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
@@ -83,7 +83,10 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName }) 
   return <article className={`legal-sheet tracking-document-paper${isWaiver ? " legal-waiver" : ""}`} aria-label={title}>
     {sections}
     <footer className="legal-signatures">
-      <div><strong>{parties[0]}</strong></div>
+      <div className="legal-company-signature">
+        <strong>{parties[0]}</strong>
+        {companySeal && <img src={companySeal} alt="Chữ ký và con dấu Next Adventure" />}
+      </div>
       <div className="tracking-paper-customer">
         <strong>{parties[1]}</strong>
         <PaperSignature signature={signature} draftSignature={draftSignature} />
@@ -110,7 +113,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
     if (sending) return;
     const content = documents ?? await onPreview();
     if (!content?.[key] || !dialog.current) return;
-    setActive({ title: titles[key], source: content[key] });
+    setActive({ title: titles[key], source: content[key], companySeal: content.companySeal });
     if (!dialog.current.open) dialog.current.showModal();
     dialog.current.querySelector(".tracking-paper-scroll").scrollTop = 0;
     setOpened((current) => ({ ...current, [key]: true }));

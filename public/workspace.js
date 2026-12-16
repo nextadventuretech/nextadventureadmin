@@ -4399,6 +4399,8 @@ function documentCard(title, key, consentId, signed) {
 function documentLayout(source, signature = "", guestName = "") {
   const name = travelDocuments.documentGuestName(source, guestName);
   const signatureImage = signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : "";
+  const companySeal = `<img src="${location.origin}/api/admin/workspace?documentSeal=1"
+    alt="Chữ ký và con dấu Next Adventure" onerror="this.hidden=true">`;
   const nameLabel = name ? `<span class="legal-signature-name">${esc(name)}</span>` : "";
   const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
@@ -4422,7 +4424,7 @@ function documentLayout(source, signature = "", guestName = "") {
       hasSignatureBlock = true;
       const [company, customer] = heading.split(" · ");
       return `${body ? `<p>${body}</p>` : ""}<footer class="legal-signatures">
-        <div><strong>${esc(company)}</strong></div>
+        <div class="legal-company-signature"><strong>${esc(company)}</strong>${companySeal}</div>
         <div><strong>${esc(customer)}</strong>${signatureImage}${nameLabel}</div>
       </footer>`;
     }
@@ -4433,8 +4435,9 @@ function documentLayout(source, signature = "", guestName = "") {
       heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : "";
     return `<p class="${tone}">${esc(block)}</p>`;
   });
-  const archivedSignature = signature && !hasSignatureBlock ?
-    `<footer class="legal-signatures"><div></div><div>${signatureImage}${nameLabel}</div></footer>` : "";
+  const archivedSignature = !hasSignatureBlock ?
+    `<footer class="legal-signatures"><div class="legal-company-signature"><strong>Đại diện Nexa</strong>${companySeal}</div>
+      <div><strong>Khách hàng</strong>${signatureImage}${nameLabel}</div></footer>` : "";
   return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${sections.join("")}${archivedSignature}</article>`;
 }
 
@@ -4612,7 +4615,9 @@ function printDocuments(markup) {
     <title>Văn bản NEXA</title>${stylesheets.map((href) => `<link rel="stylesheet" href="${esc(href)}">`).join("")}
     </head><body class="legal-print">${markup}</body></html>`);
   printWindow.document.close();
-  printWindow.print();
+  void Promise.allSettled([...printWindow.document.images].map((image) => image.decode())).then(() => {
+    if (!printWindow.closed) printWindow.print();
+  });
 }
 function refundPage() {
   $("main").innerHTML +=

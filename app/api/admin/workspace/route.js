@@ -10,6 +10,7 @@ import { validOperationRoles, validOperationsPeople, validRouteSchedules, validR
 import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory, readCustomerProfile, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
 import { readBusinessCodes } from "../../../business-codes";
+import { companyDocumentSeal } from "../../../company-document-seal";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -32,7 +33,8 @@ async function storage(request, required = []) {
 
 export async function GET(request) {
   const params = request.nextUrl.searchParams;
-  const required = params.has("guestNotesOrder") ? ["customer_service", "customers"]
+  const required = params.has("documentSeal") ? ["accounting", "operations"]
+    : params.has("guestNotesOrder") ? ["customer_service", "customers"]
     : params.has("guestNotesTour") ? ["operations"]
     : params.has("customerSuggest") ? ["customer_service"]
     : params.has("customerProfile") ? ["customer_service", "customers"]
@@ -42,6 +44,13 @@ export async function GET(request) {
       : params.has("orderId") ? ["customer_service"] : [];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
+  if (params.has("documentSeal")) {
+    const bytes = await companyDocumentSeal(client);
+    return new Response(bytes, { status: bytes ? 200 : 404, headers: {
+      "Content-Type": "image/png", "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin",
+    } });
+  }
   if (params.has("guestNotesOrder") || params.has("guestNotesTour")) return readInternalGuestNotes(client, params);
   if (params.has("customerSuggest")) return suggestOrderCustomers(client, params.get("customerSuggest"));
   if (params.has("customerProfile")) return readCustomerProfile(client, params.get("customerProfile"));

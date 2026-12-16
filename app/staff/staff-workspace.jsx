@@ -272,7 +272,7 @@ export default function StaffWorkspace({ url, publishableKey, demo, initialWorks
       {!frameReady && <div className="staff-workspace-loading" role="status">Đang mở Nexa…</div>}
       <iframe ref={ownerFrame} onLoad={recoverOwnerFrame} className="staff-original-workspace" title="Workspace quản trị NEXA"
         style={frameReady ? undefined : { visibility: "hidden" }}
-        src={workspaceMode === "staff" ? "/workspace.html?module=staff&v=nexa-order-cancel" : "/workspace.html?v=nexa-order-cancel"} />
+        src={workspaceMode === "staff" ? "/workspace.html?module=staff&v=nexa-company-seal" : "/workspace.html?v=nexa-company-seal"} />
     </>;
   }
 
