@@ -20,7 +20,7 @@ export const scopedModules = {
   },
   accounting: {
     pages: workspaceModules.finance,
-    read: ["payments", "refunds", "expenses", "vatRate", "credits", "sources", "documents", "templates", "bookingForms", "seq"],
+    read: ["routes", "payments", "refunds", "expenses", "vatRate", "credits", "sources", "documents", "templates", "bookingForms", "seq"],
     write: ["refunds", "expenses", "vatRate", "credits", "documents", "seq"],
   },
   settings: {

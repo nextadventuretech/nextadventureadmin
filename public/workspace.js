@@ -3660,7 +3660,7 @@ function profitReport() {
   const totals = rows.reduce((total, row) => total.map((value, index) =>
     value + [row.guests, row.gross, row.net, row.plan, row.actual, row.profit][index]),
     [0, 0, 0, 0, 0, 0]);
-  const tours = [...new Set(orderTrips.map(order => order.tour))].sort((a, b) => a.localeCompare(b, "vi"));
+  const tours = [...new Set(db.routes)];
   const reportTitle = accountingFilters.date ? "P&L theo ngày khởi hành" :
     accountingFilters.month ? "Báo cáo P&L tháng " + accountingFilters.month.split("-").reverse().join("/") :
     "P&L theo chuyến";
