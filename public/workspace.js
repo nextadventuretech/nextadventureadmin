@@ -3764,6 +3764,7 @@ function operationsPage(expandedRoutes) {
           ${operationsReady ? `<span>${trip.guests.length} khách</span>` : ""}
         </button>`).join("")}</div>` : '<p class="muted operations-empty">Cung này chưa có lịch khởi hành.</p>'}
     </details>`).join("") || '<p class="panel">Chưa có cung đường.</p>');
+  }
 
   for (const button of main.querySelectorAll("[data-operations-trip]")) {
     button.onclick = () => {
@@ -3777,20 +3778,6 @@ function operationsPage(expandedRoutes) {
   }
 }
 
-  }
-function operationsPeople(guide) {
-  if (Array.isArray(guide.people)) return guide.people;
-  const people = [];
-  if (guide.lead || (guide.phone && !guide.assistant)) people.push({ id: "legacy-lead", name: guide.lead, phone: guide.phone, role: defaultOperationRoles[0] });
-  if (guide.assistant) people.push({ id: "legacy-assistant", name: guide.assistant, phone: guide.lead ? "" : guide.phone, role: defaultOperationRoles[1] });
-  return people;
-}
-
-function operationsPersonRow(person = {}) {
-  const roles = [...new Set([...operationRoleLabels(), ...(person.role ? [person.role] : [])])];
-  return `<div class="operations-person-row" data-operation-person data-person-id="${esc(person.id || crypto.randomUUID())}">
-    <label>Tên<input name="personName" maxlength="120" value="${esc(person.name)}"></label>
-    <label>SĐT<input name="personPhone" type="tel" maxlength="30" value="${esc(person.phone)}"></label>
 function renderOperationsCalendar(main, trips) {
   const today = vietnamDate.format(new Date());
   const rows = [...trips].filter((trip) => trip.date && (showPastOperationsTrips || trip.date >= today))
@@ -3826,6 +3813,19 @@ function renderOperationsCalendar(main, trips) {
   };
 }
 
+function operationsPeople(guide) {
+  if (Array.isArray(guide.people)) return guide.people;
+  const people = [];
+  if (guide.lead || (guide.phone && !guide.assistant)) people.push({ id: "legacy-lead", name: guide.lead, phone: guide.phone, role: defaultOperationRoles[0] });
+  if (guide.assistant) people.push({ id: "legacy-assistant", name: guide.assistant, phone: guide.lead ? "" : guide.phone, role: defaultOperationRoles[1] });
+  return people;
+}
+
+function operationsPersonRow(person = {}) {
+  const roles = [...new Set([...operationRoleLabels(), ...(person.role ? [person.role] : [])])];
+  return `<div class="operations-person-row" data-operation-person data-person-id="${esc(person.id || crypto.randomUUID())}">
+    <label>Tên<input name="personName" maxlength="120" value="${esc(person.name)}"></label>
+    <label>SĐT<input name="personPhone" type="tel" maxlength="30" value="${esc(person.phone)}"></label>
     <label>Chức vụ<select name="personRole">
       <option value="">Chọn chức vụ</option>
       ${roles.map((role) => `<option ${role === person.role ? "selected" : ""}>${esc(role)}</option>`).join("")}
