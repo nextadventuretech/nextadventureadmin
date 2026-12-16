@@ -4087,13 +4087,11 @@ function renderOperationsCalendar(main, trips) {
       Hiện các cung cũ
     </label>
     ${operationsReady ? rows.length ? `<div class="scroll"><table aria-label="Lịch trình theo ngày">
-      <thead><tr>${["Cung", "Thời gian khởi hành", "Số lượng khách", "Ghi chú", "Tên guide", "Ghi chú vận hành"]
+      <thead><tr>${["Cung", "Thời gian khởi hành", "Số lượng khách", "Ghi chú", "Tên guide", "Ghi chú vận hành", "Sửa"]
         .map((label) => `<th scope="col">${label}</th>`).join("")}</tr></thead>
       <tbody>${rows.map((trip) => {
         const assignment = db.guideAssignments[trip.key] ?? {};
-        const guides = operationsPeople(assignment)
-          .filter((person) => person.name && /guide/i.test(person.role ?? ""))
-          .map((person) => person.name);
+        const guides = operationsPeople(assignment).filter(isCalendarGuide).map((person) => person.name);
         return `<tr>
           <td><button type="button" class="alt" data-operations-trip="${esc(trip.key)}">${coloredTourName(trip.tour)}</button></td>
           <td><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time></td>
@@ -4101,15 +4099,71 @@ function renderOperationsCalendar(main, trips) {
           <td>${esc(assignment.notes || "—")}</td>
           <td>${esc(guides.join(", ") || "—")}</td>
           <td>${esc(db.assignments[trip.key] || "—")}</td>
+          <td><button type="button" class="alt" data-calendar-edit="${esc(trip.key)}" aria-label="Sửa lịch trình ${esc(trip.tour + " " + calendarDateLabel(trip.date))}" title="Sửa lịch trình"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7l-4-4L4 15z"/></svg></button></td>
         </tr>`;
       }).join("")}</tbody>
     </table></div>` : '<p class="muted">Không có chuyến nào đã có khách xác nhận trong khoảng ngày này.</p>' : ""}
   </section>`);
+  const tripsByKey = new Map(rows.map((trip) => [trip.key, trip]));
+  for (const button of main.querySelectorAll("[data-calendar-edit]")) {
+    button.onclick = () => editOperationsCalendarTrip(tripsByKey.get(button.dataset.calendarEdit));
+  }
   $("showPastOperationsTrips").onchange = (event) => {
     showPastOperationsTrips = event.target.checked;
     render();
     $("showPastOperationsTrips")?.focus();
   };
+}
+
+function isCalendarGuide(person) {
+  return person.name && (!person.role || /guide/i.test(person.role));
+}
+
+function editOperationsCalendarTrip(trip) {
+  const assignment = db.guideAssignments[trip.key] ?? {};
+  const originalPeople = operationsPeople(assignment);
+  const originalGuides = originalPeople.filter(isCalendarGuide);
+  const dialog = document.createElement("dialog");
+  dialog.className = "operations-calendar-editor";
+  dialog.setAttribute("aria-labelledby", "operations-calendar-editor-title");
+  dialog.innerHTML = `<form>
+    <h3 id="operations-calendar-editor-title">Sửa lịch trình</h3>
+    <p>${esc(trip.tour)} · ${esc(calendarDateLabel(trip.date))}</p>
+    <label>Ghi chú<textarea name="notes">${esc(assignment.notes)}</textarea></label>
+    <label>Tên guide<input name="guides" value="${esc(originalGuides.map((person) => person.name).join(", "))}" placeholder="Mỗi tên cách nhau bằng dấu phẩy"></label>
+    <label>Ghi chú vận hành<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
+    <p role="status"></p>
+    <div><button type="button" class="alt" data-close>Quay lại</button> <button type="submit">Lưu</button></div>
+  </form>`;
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  const form = dialog.querySelector("form");
+  const initialLogistics = form.elements.logistics.value;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const names = [...new Set(form.elements.guides.value.split(",").map((name) => name.trim()).filter(Boolean))];
+    const current = db.guideAssignments[trip.key] ?? {};
+    const people = operationsPeople(current);
+    const otherPeople = people.filter((person) => !isCalendarGuide(person));
+    if (names.length + otherPeople.length > 100 || names.some((name) => name.length > 120)) {
+      form.querySelector("[role=status]").textContent = "Tối đa 100 người. Mỗi tên dài tối đa 120 ký tự.";
+      return;
+    }
+    if (form.elements.guides.value !== originalGuides.map((person) => person.name).join(", ")) {
+      const guides = names.map((name) => people.find((person) => isCalendarGuide(person) && person.name === name)
+        ?? { id: crypto.randomUUID(), name, phone: "", role: "" });
+      db.guideAssignments[trip.key] = { ...current, people: [...guides, ...otherPeople] };
+    }
+    if (form.elements.notes.value !== (assignment.notes ?? "")) {
+      db.guideAssignments[trip.key] = { ...(db.guideAssignments[trip.key] ?? current), notes: form.elements.notes.value };
+    }
+    if (form.elements.logistics.value !== initialLogistics) db.assignments[trip.key] = form.elements.logistics.value;
+    save();
+    dialog.close();
+    render();
+  };
+  dialog.showModal();
 }
 
 function operationsPeople(guide) {
@@ -4278,8 +4332,8 @@ function openOperationsTrip(trip) {
       phone: row.querySelector('[name="personPhone"]').value.trim(),
       role: row.querySelector('[name="personRole"]').value,
     })).filter((person) => person.name || person.phone || person.role);
-    if (people.some((person) => !(person.name || person.phone) || !person.role)) {
-      status.textContent = "Chọn chức vụ và nhập tên hoặc SĐT cho từng người.";
+    if (people.some((person) => !(person.name || person.phone))) {
+      status.textContent = "Nhập tên hoặc SĐT cho từng người.";
       return;
     }
     const lead = people.find((person) => person.role === defaultOperationRoles[0]);

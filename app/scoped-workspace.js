@@ -84,6 +84,6 @@ export function validOperationsPeople(assignments) {
       typeof person?.name === "string" && person.name.length <= 120 &&
       typeof person.phone === "string" && person.phone.length <= 30 &&
       Boolean(person.name.trim() || person.phone.trim()) &&
-      typeof person.role === "string" && Boolean(person.role.trim()) && person.role.length <= 80);
+      typeof person.role === "string" && person.role.length <= 80);
   });
 }
