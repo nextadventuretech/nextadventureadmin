@@ -18,6 +18,11 @@ export async function middleware(request) {
   const path = request.nextUrl.pathname;
   const publicHeaders = { ...headers, "Referrer-Policy": "no-referrer" };
   const hostname = request.headers.get("host")?.split(":")[0].toLowerCase();
+  if (hostname === "manage.nextadventure.vn" && path === "/tracking") {
+    const portal = new URL(`https://${trackingHostname}/`);
+    portal.search = request.nextUrl.search;
+    return NextResponse.redirect(portal, { status: 307, headers: publicHeaders });
+  }
   if (hostname === trackingHostname) {
     if (path === "/") {
       const portal = request.nextUrl.clone();
