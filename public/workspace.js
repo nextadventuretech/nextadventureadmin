@@ -1924,7 +1924,7 @@ function routeCatalog() {
     <p><button type="submit">Tạo cung</button></p>
   </form><div class="panel scroll"><table>
     <tr><th>Cung</th><th>Số bảng giá</th></tr>
-    ${db.routes.map((name) => `<tr><td><button type="button" class="alt" data-price-route="${esc(name)}">${esc(name)}</button></td>
+    ${db.routes.map((name) => `<tr><td><button type="button" class="alt" data-price-route="${esc(name)}">${esc(name)}</button> ${tourRenameButton(name)}</td>
       <td>${db.prices.filter((entry) => entry.name === name).length}</td></tr>`).join("")}
   </table></div>`);
 
@@ -1940,6 +1940,60 @@ function routeCatalog() {
     render();
     $("routeName")?.focus();
   });
+}
+
+function tourRenameButton(tour) {
+  return `<button type="button" class="alt guest-pencil" data-rename-tour="${esc(tour)}"
+    aria-label="Đổi tên cung ${esc(tour)}" title="Đổi tên cung">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <path d="m14 6 4 4M5 19l4-.8L19 8.2l-4-4L5 14.2 5 19z"/>
+    </svg></button>`;
+}
+
+function openTourRename(tour) {
+  if (!db.routes.includes(tour)) return;
+  const dialog = document.createElement("dialog");
+  dialog.innerHTML = `<form><h3>Đổi tên cung</h3>
+    <label for="renameTourName">Tên cung</label>
+    <input id="renameTourName" name="name" maxlength="120" required value="${esc(tour)}">
+    <p role="status"></p>
+    <button type="button" class="alt">Quay lại</button> <button type="submit">Lưu</button>
+  </form>`;
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  const form = dialog.querySelector("form");
+  const cancel = form.querySelector('button[type="button"]');
+  const submit = form.querySelector('button[type="submit"]');
+  const status = form.querySelector('[role="status"]');
+  cancel.onclick = () => dialog.close();
+  dialog.addEventListener("cancel", (event) => { if (submit.disabled) event.preventDefault(); });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const name = form.elements.name.value.trim();
+    if (name === tour) return dialog.close();
+    if (!name) { status.textContent = "Nhập tên cung."; return; }
+    if (pendingWorkspace || savingWorkspace) { status.textContent = "Chờ dữ liệu đang lưu rồi thử lại."; return; }
+    cancel.disabled = submit.disabled = true;
+    status.textContent = "Đang lưu…";
+    try {
+      const response = await workspaceFetch("/api/admin/tour-prices", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tour, name }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (selectedOperationsTrip?.startsWith(tour + " / ")) {
+        selectedOperationsTrip = name + selectedOperationsTrip.slice(tour.length);
+        syncWorkspacePath("replace");
+      }
+      dialog.close();
+      window.location.reload();
+    } catch (error) {
+      status.textContent = error.message || "Chưa đổi được tên cung.";
+      cancel.disabled = submit.disabled = false;
+    }
+  };
+  dialog.showModal();
 }
 
 function openRoutePricing(name) {
@@ -3732,7 +3786,7 @@ function openOperationsTrip(trip) {
   const detail = $("main");
   detail.insertAdjacentHTML("beforeend", `<section class="panel operations-trip-page">
     <header class="operations-trip-header">
-      <div><h2 id="operations-trip-title" tabindex="-1">${esc(trip.tour)}</h2>
+      <div><h2 id="operations-trip-title" tabindex="-1">${esc(trip.tour)} ${db.routes.includes(trip.tour) && allowed().includes("Danh sách Cung") ? tourRenameButton(trip.tour) : ""}</h2>
         <p><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time> · ${trip.guests.length} khách xác nhận</p></div>
       <button type="button" class="alt" data-close-operations>Về danh sách chuyến</button>
     </header>
@@ -4291,6 +4345,8 @@ $("main").addEventListener("click", (event) => {
   const receipt = event.target.closest("[data-edit-detail-receipt]");
   if (receipt) { openDetailReceipt(receipt.dataset.editDetailReceipt); return; }
   const guestEdit = event.target.closest("[data-edit-detail-guest]");
+  const rename = event.target.closest("[data-rename-tour]");
+  if (rename) { openTourRename(rename.dataset.renameTour); return; }
   if (guestEdit) {
     openDetailGuest(guestEdit);
     return;

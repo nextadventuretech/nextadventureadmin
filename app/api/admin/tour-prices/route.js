@@ -23,6 +23,17 @@ async function ownerPricingClient(request) {
 
 const validTour = (tour) => typeof tour === "string" && tour === tour.trim() && tour.length > 0 && tour.length <= 120;
 
+export async function PATCH(request) {
+  const client = await ownerPricingClient(request);
+  if (client instanceof Response) return client;
+  const { tour, name } = await request.json().catch(() => null) ?? {};
+  if (!validTour(tour) || !validTour(name) || tour === name) return reply({ error: "Kiểm tra tên cung." }, 400);
+  const { error } = await client.rpc("nexa_rename_tour", { p_old: tour, p_new: name });
+  if (error?.code === "23505") return reply({ error: "Tên cung đã tồn tại." }, 409);
+  if (error?.code === "P0002") return reply({ error: "Không tìm thấy cung. Hãy tải lại trang." }, 404);
+  return error ? reply({ error: "Chưa đổi được tên cung. Hãy thử lại." }, 503) : reply({ name });
+}
+
 export async function GET(request) {
   const client = await ownerPricingClient(request);
   if (client instanceof Response) return client;
