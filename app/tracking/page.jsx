@@ -1,6 +1,7 @@
 import trackingFormConfig from "../../public/tracking-form-config";
 import { createClient } from "@supabase/supabase-js";
 import { isRoutePhoto } from "../route-photos";
+import { validTourColor } from "../scoped-workspace";
 import TrackingPortal from "./tracking-portal";
 import "../../public/legal-documents.css";
 import "./tracking.css";
@@ -20,7 +21,7 @@ export default async function TrackingPage() {
 
   const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await client.from("nexa_workspace_state")
-    .select("routes:state->routes,schedules:state->routeSchedules,photos:state->routePhotos,tracking:state->routeTracking,points:state->points").eq("id", 1).maybeSingle();
+    .select("routes:state->routes,schedules:state->routeSchedules,photos:state->routePhotos,tracking:state->routeTracking,points:state->points,colors:state->routeColors").eq("id", 1).maybeSingle();
   const names = [...new Set(Array.isArray(data?.routes) ? data.routes : [])]
     .filter((name) => typeof name === "string" && name.trim());
   const routes = names.map((name) => {
@@ -33,7 +34,9 @@ export default async function TrackingPage() {
     const defaults = trackingFormConfig.optionsForRoute({ [name]: points }, name);
     const trackingOptions = { ...defaults, ...trackingFormConfig.sheetOptions,
       ...trackingFormConfig.optionsForRoute(data.tracking, name) };
-    return { name, dates, trackingOptions, photo: isRoutePhoto(photo) ? photo : null };
+    const color = data.colors?.[name];
+    return { name, dates, trackingOptions, photo: isRoutePhoto(photo) ? photo : null,
+      color: validTourColor(color) ? color : null };
   });
   return <TrackingPortal routes={routes} catalogFailed={Boolean(error)} />;
 }

@@ -99,6 +99,10 @@
 .tracking-route::after { content: ""; background: linear-gradient(0deg,#0a191c 4%,#0b171d0a 80%); }
 .tracking-route input { position: absolute; top: 5px; right: 5px; margin: 0; accent-color: #ecab32; }
 .tracking-route span { position: absolute; bottom: 8px; left: 8px; right: 4px; font-size: .82rem; }
+.tracking-tour-color {
+  display: inline-block; width: .65em; height: .65em; margin-inline-end: .4em;
+  border-radius: 50%; background: var(--tour-color); box-shadow: 0 0 0 1px #fff9;
+}
 .tracking-matches { padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0 0; overflow: hidden; }
 .tracking-matches li + li { border-top: 1px solid var(--line); }
 .tracking-matches button { display: flex; gap: 10px; justify-content: space-between; width: 100%; text-align: left; min-height: 44px; cursor: pointer; background: #fff; border: 0; padding: 10px 12px; color: var(--ink); font: inherit; }

@@ -2,7 +2,7 @@ import trackingFormConfig from "../../../../public/tracking-form-config";
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
 import { validRoutePhotos } from "../../../route-photos";
-import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules } from "../../../scoped-workspace";
+import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
@@ -135,6 +135,9 @@ export async function PUT(request) {
   }
   if (Object.hasOwn(changes, "routePhotos") && !validRoutePhotos(changes.routePhotos)) {
     return reply({ error: "Ảnh cung không hợp lệ." }, 400);
+  }
+  if (Object.hasOwn(changes, "routeColors") && !validRouteColors(changes.routeColors)) {
+    return reply({ error: "Màu cung không hợp lệ." }, 400);
   }
   if ((Object.hasOwn(changes, "operationRoles") && !validOperationRoles(changes.operationRoles))
     || (Object.hasOwn(changes, "operationRoleCatalog") && !validOperationRoles(changes.operationRoleCatalog))

@@ -5,7 +5,7 @@ import { accountModules, workspaceModules } from "./staff/roles";
 export const scopedModules = {
   customer_service: {
     pages: workspaceModules.orders,
-    read: ["seq", "prices", "routes", "routeSchedules", "routeTracking", "points", "routeServices", "routeServiceLabels", "retiredRouteServices", "credits", "payments", "sources", "fields", "bookingForms", "documents"],
+    read: ["seq", "prices", "routes", "routeSchedules", "routeTracking", "routeColors", "points", "routeServices", "routeServiceLabels", "retiredRouteServices", "credits", "payments", "sources", "fields", "bookingForms", "documents"],
     write: [],
   },
   customers: {
@@ -15,8 +15,8 @@ export const scopedModules = {
   },
   operations: {
     pages: workspaceModules.tours,
-    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "points", "fields", "operationRoles", "operationRoleCatalog"],
-    write: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
+    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeColors", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "points", "fields", "operationRoles", "operationRoleCatalog"],
+    write: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeColors", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
   },
   accounting: {
     pages: workspaceModules.finance,
@@ -32,6 +32,13 @@ export const scopedModules = {
 
 export async function permitsWorkspaceModule(token, scope) {
   return Boolean(await workspaceAccess(token, scope));
+}
+
+export const validTourColor = (color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
+
+export function validRouteColors(colors) {
+  return colors && typeof colors === "object" && !Array.isArray(colors)
+    && Object.entries(colors).every(([tour, color]) => tour.trim() && tour.length <= 120 && validTourColor(color));
 }
 
 export async function workspaceAccess(token, scope) {

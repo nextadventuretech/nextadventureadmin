@@ -423,12 +423,12 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
                   <button type="button" aria-label="Xem cung tiếp theo" disabled={edges.end} onClick={() => scrollRoutes(1)} />
                 </div>
                 <div className="tracking-route-grid" ref={routeList} onScroll={measureRoutes}>
-                  {routes.map(({ name, photo }) => {
+                  {routes.map(({ name, photo, color }) => {
                     const fallback = routePhotos.get(normalize(name).replaceAll(" ", "")) ?? mountains;
                     return <label key={name} className="tracking-route">
                       <input type="radio" name="route" checked={routeId === name} onChange={() => selectRoute(name)} />
                       <img src={photo || fallback.src} alt="" />
-                      <span>{name}</span>
+                      <span>{color && <i className="tracking-tour-color" style={{ "--tour-color": color }} aria-hidden="true" />}{name}</span>
                     </label>;
                   })}
                 </div>

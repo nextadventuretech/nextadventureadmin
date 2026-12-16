@@ -51,6 +51,7 @@ const mapFields = [
   "routeServices",
   "routeSchedules",
   "routePhotos",
+  "routeColors",
   "routeTracking",
   "routeServiceLabels",
   "retiredRouteServices",
@@ -99,6 +100,7 @@ function normalizeWorkspace(state) {
     routeServices: {},
     routeSchedules: {},
     routePhotos: {},
+    routeColors: {},
     routeTracking: {},
     routeServiceLabels: {},
     retiredRouteServices: {},
@@ -218,7 +220,7 @@ async function fetchWorkspaceResponse(path, options) {
 
 const mergeableWorkspaceFields = new Set([
   "assignments", "guideAssignments", "points", "routeServices", "routeSchedules", "routePhotos",
-  "routeTracking", "routeServiceLabels", "retiredRouteServices", "templates", "routes", "sources",
+  "routeTracking", "routeColors", "routeServiceLabels", "retiredRouteServices", "templates", "routes", "sources",
   "operationRoles", "operationRoleCatalog", "vatRate", "prices", "fields",
 ]);
 
@@ -897,7 +899,7 @@ function orderListRows() {
     .map((order) => `<tr>
       <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button></th>
       <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
-      <td>${esc(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
+      <td>${coloredTourName(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
       <td><span class="order-status-pill order-status-pill-${order.status.orderTone}">${esc(order.status.order)}</span></td><td>${order.status.tone
         ? `<span class="payment-pill payment-pill-${order.status.tone}">${esc(order.status.payment)}</span>`
@@ -922,7 +924,7 @@ function renderOrderList() {
         <div>
           <button type="button" class="order-back" data-back-to-orders>← Danh sách đơn hàng</button>
           <h2>${esc(current.id)}</h2>
-          <p>${esc(current.tour)} · ${esc((o?.date ?? order?.departure_date)?.split("-").reverse().join("/"))}</p>
+          <p>${coloredTourName(current.tour)} · ${esc((o?.date ?? order?.departure_date)?.split("-").reverse().join("/"))}</p>
         </div>
         <div class="nexa-order-actions">
           ${!current.cancelled ? '<button type="button" class="gold" data-save-detail disabled>Lưu</button>' : ""}
@@ -1919,6 +1921,21 @@ async function loadRetiredServices(route) {
   return changed;
 }
 
+const tourPalette = [
+  ["Xanh dương", "#2563eb"], ["Xanh ngọc", "#0f766e"], ["Xanh lá", "#15803d"],
+  ["Vàng", "#b77900"], ["Cam", "#c2410c"], ["Đỏ", "#b91c1c"],
+  ["Hồng", "#be185d"], ["Tím", "#7e22ce"], ["Xám", "#475569"],
+];
+
+const validTourColor = (color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
+
+function coloredTourName(tour) {
+  const color = db.routeColors[tour];
+  return validTourColor(color)
+    ? `<span class="tour-colored-name"><i style="--tour-color:${color}" aria-hidden="true"></i>${esc(tour)}</span>`
+    : esc(tour || "—");
+}
+
 function routeCatalog() {
   $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="newRoute">
     <h3>Tạo cung mới</h3>
@@ -1926,9 +1943,10 @@ function routeCatalog() {
     <input id="routeName" name="name" maxlength="120" required>
     <p><button type="submit">Tạo cung</button></p>
   </form><div class="panel scroll"><table>
-    <tr><th>Cung</th><th>Số bảng giá</th></tr>
-    ${db.routes.map((name) => `<tr><td><button type="button" class="alt" data-price-route="${esc(name)}">${esc(name)}</button> ${tourRenameButton(name)}</td>
-      <td>${db.prices.filter((entry) => entry.name === name).length}</td></tr>`).join("")}
+    <tr><th>Cung</th><th>Số bảng giá</th><th>Màu</th></tr>
+    ${db.routes.map((name) => `<tr><td><button type="button" class="alt" data-price-route="${esc(name)}">${coloredTourName(name)}</button> ${tourRenameButton(name)}</td>
+      <td>${db.prices.filter((entry) => entry.name === name).length}</td>
+      <td><button type="button" class="alt" data-tour-palette="${esc(name)}" aria-label="Chọn màu cung ${esc(name)}">Chọn màu</button></td></tr>`).join("")}
   </table></div>`);
 
   $("newRoute").addEventListener("submit", (event) => {
@@ -1943,6 +1961,43 @@ function routeCatalog() {
     render();
     $("routeName")?.focus();
   });
+  for (const button of $("main").querySelectorAll("[data-tour-palette]")) {
+    button.onclick = () => openTourPalette(button.dataset.tourPalette);
+  }
+}
+
+function openTourPalette(tour) {
+  if (!db.routes.includes(tour)) return;
+  const dialog = $("dlg");
+  const color = validTourColor(db.routeColors[tour]) ? db.routeColors[tour] : "";
+  const choices = validTourColor(color) && !tourPalette.some(([, value]) => value === color)
+    ? [...tourPalette, ["Màu hiện tại", color]] : tourPalette;
+  dialog.innerHTML = `<form id="tourPaletteForm">
+    <h3>Chọn màu · ${esc(tour)}</h3>
+    <fieldset class="tour-palette"><legend>Màu cung</legend>
+      ${[["Mặc định", ""], ...choices].map(([label, value]) => `<label>
+        <input type="radio" name="color" value="${value}" ${color === value ? "checked" : ""}>
+        <i style="--tour-color:${value || "#cbd5e1"}" aria-hidden="true"></i>${label}
+      </label>`).join("")}
+    </fieldset>
+    <div class="tour-palette-actions"><button type="button" class="alt" data-cancel-color>Quay lại</button>
+      <button type="submit">Lưu màu</button></div>
+  </form>`;
+  const form = $("tourPaletteForm");
+  form.querySelector("[data-cancel-color]").onclick = () => dialog.close();
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const value = form.elements.color.value;
+    if (value && !validTourColor(value)) return;
+    const updated = { ...db.routeColors, [tour]: value };
+    if (!value) delete updated[tour];
+    db.routeColors = updated;
+    dialog.close();
+    save();
+    render();
+    $("main").querySelector(`[data-tour-palette="${CSS.escape(tour)}"]`)?.focus();
+  };
+  dialog.showModal();
 }
 
 function tourRenameButton(tour) {
@@ -2266,7 +2321,7 @@ function priceList() {
   const packages = activeServices(priceRoute, [...servicePrices, ...extra.map((name, index) => [`custom:${name}`, name, `extra-price-${index}`])]);
   const existing = db.prices.find((entry) => entry.name === priceRoute && entry.from === editPriceDate);
   $("main").insertAdjacentHTML("beforeend", `<div class="panel">
-    <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${esc(priceRoute)}</h3>
+    <h3 id="routePricingTitle" tabindex="-1">Bảng giá · ${coloredTourName(priceRoute)}</h3>
     ${canManageTourPricing() ? '<button type="button" class="alt" data-manage-services>Thêm gói dịch vụ</button>' : ""}
     <form id="priceForm">
       <div class="grid">
@@ -3869,7 +3924,7 @@ function operationsPage(expandedRoutes) {
     const sortedRoutes = [...routeGroups].map(([tour, dates]) => [tour, dates.sort((a, b) => a.date.localeCompare(b.date))]);
     main.insertAdjacentHTML("beforeend", sortedRoutes.map(([tour, dates]) => `
     <details class="panel order-panel operations-route" data-operations-route="${esc(tour)}" ${expandedRoutes.has(tour) ? "open" : ""}>
-      <summary><strong>${esc(tour)}</strong> <span class="muted">· ${dates.length} ngày chạy</span></summary>
+      <summary><strong>${coloredTourName(tour)}</strong> <span class="muted">· ${dates.length} ngày chạy</span></summary>
       ${dates.length ? `<div class="operations-dates">${dates.map((trip) => `
         <button type="button" class="operations-date" data-operations-trip="${esc(trip.key)}" ${operationsReady ? "" : "disabled"}>
           <time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time>
@@ -3892,7 +3947,7 @@ function operationsPage(expandedRoutes) {
 
 function renderOperationsCalendar(main, trips) {
   const today = vietnamDate.format(new Date());
-  const rows = [...trips].filter((trip) => trip.date && (showPastOperationsTrips || trip.date >= today))
+  const rows = [...trips].filter((trip) => trip.guests.length && trip.date && (showPastOperationsTrips || trip.date >= today))
     .sort((a, b) => a.date.localeCompare(b.date) || a.tour.localeCompare(b.tour, "vi"));
   main.insertAdjacentHTML("beforeend", `<section class="panel operations-calendar">
     <label class="operations-calendar-filter">
@@ -3908,7 +3963,7 @@ function renderOperationsCalendar(main, trips) {
           .filter((person) => person.name && /guide/i.test(person.role ?? ""))
           .map((person) => person.name);
         return `<tr>
-          <td><button type="button" class="alt" data-operations-trip="${esc(trip.key)}">${esc(trip.tour)}</button></td>
+          <td><button type="button" class="alt" data-operations-trip="${esc(trip.key)}">${coloredTourName(trip.tour)}</button></td>
           <td><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time></td>
           <td>${trip.guests.length}</td>
           <td>${esc(assignment.notes || "—")}</td>
@@ -3916,7 +3971,7 @@ function renderOperationsCalendar(main, trips) {
           <td>${esc(db.assignments[trip.key] || "—")}</td>
         </tr>`;
       }).join("")}</tbody>
-    </table></div>` : '<p class="muted">Không có chuyến trong khoảng ngày này.</p>' : ""}
+    </table></div>` : '<p class="muted">Không có chuyến nào đã có khách xác nhận trong khoảng ngày này.</p>' : ""}
   </section>`);
   $("showPastOperationsTrips").onchange = (event) => {
     showPastOperationsTrips = event.target.checked;
@@ -3992,7 +4047,7 @@ function openOperationsTrip(trip) {
   const detail = $("main");
   detail.insertAdjacentHTML("beforeend", `<section class="panel operations-trip-page">
     <header class="operations-trip-header">
-      <div><h2 id="operations-trip-title" tabindex="-1">${esc(trip.tour)} ${db.routes.includes(trip.tour) && allowed().includes("Danh sách Cung") ? tourRenameButton(trip.tour) : ""}</h2>
+      <div><h2 id="operations-trip-title" tabindex="-1">${coloredTourName(trip.tour)} ${db.routes.includes(trip.tour) && allowed().includes("Danh sách Cung") ? tourRenameButton(trip.tour) : ""}</h2>
         <p><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time> · ${trip.guests.length} khách xác nhận</p></div>
       <button type="button" class="alt" data-close-operations>Về danh sách chuyến</button>
     </header>

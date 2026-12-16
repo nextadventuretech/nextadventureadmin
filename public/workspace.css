@@ -1286,6 +1286,22 @@ dialog[open]:has([data-close-document]) {
 .bulk-guest-notes-list input { width: auto; }
 dialog:has(#bulkGuestNotes) { max-height: calc(100dvh - 32px); overflow: auto; }
 [data-operation-guest-note] { display: inline-block; min-width: 9rem; overflow-wrap: anywhere; }
+.tour-colored-name { display: inline-flex; align-items: center; gap: 7px; }
+.tour-colored-name i, .tour-palette i {
+  flex: none; display: inline-block; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--tour-color);
+}
+.tour-palette {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px;
+  padding: 12px; border: 1px solid #dce4ee; border-radius: 8px;
+}
+.tour-palette label {
+  display: flex; align-items: center; gap: 7px;
+  margin: 0; padding: 8px; border: 1px solid #dce4ee; border-radius: 6px; cursor: pointer;
+}
+.tour-palette label:has(:checked) { border-color: #25598c; background: #edf4fd; }
+.tour-palette input { width: auto; margin: 0; }
+.tour-palette-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 dialog:has(#guestForm) {
   box-sizing: border-box;
   width: calc(100% - 32px);
