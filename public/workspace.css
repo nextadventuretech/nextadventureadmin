@@ -760,6 +760,9 @@ dialog:has(.participation-confirmation) {
 .nexa-order-head .order-cancel:hover {
   background: #fff0f0;
 }
+.cancel-order-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+button.confirm-order-cancel { background: #b42318; color: #fff; }
+button.confirm-order-cancel:not(:disabled):hover { background: #912018; }
 
 .guest-row-actions {
   display: flex;
@@ -1341,6 +1344,24 @@ dialog:has(#guestForm) {
   .guest-form-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
 
+.operations-trip-totals {
+  display: grid;
+  grid-template-columns: minmax(0, .65fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.operations-trip-totals > div {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+}
+.operations-trip-totals h3 { margin: 0 0 8px; }
+.operations-trip-total { font-size: 1.65rem; }
+.operations-trip-totals ul { list-style: none; margin: 0; padding: 0; }
+.operations-trip-totals li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.operations-trip-totals li span { overflow-wrap: anywhere; }
+.operations-trip-totals li strong { white-space: nowrap; }
 .operations-calendar-filter {
   display: inline-flex;
   align-items: center;
@@ -1352,7 +1373,6 @@ dialog:has(#guestForm) {
 .operations-calendar td:nth-child(2) { white-space: nowrap; }
 .operations-calendar td:nth-child(3) { text-align: center; }
 .operations-calendar td:nth-child(n+4) { white-space: pre-wrap; overflow-wrap: anywhere; }
-
-.cancel-order-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-button.confirm-order-cancel { background: #b42318; color: #fff; }
-button.confirm-order-cancel:not(:disabled):hover { background: #912018; }
+@media (max-width: 700px) {
+  .operations-trip-totals { grid-template-columns: minmax(0, 1fr); }
+}

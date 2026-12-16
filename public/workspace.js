@@ -4152,6 +4152,26 @@ function operationsDocumentCell(guest, key, index) {
     </svg></button>`;
 }
 
+function operationsPointCounts(guests, field) {
+  const counts = new Map();
+  let unassigned = 0;
+  for (const guest of guests) {
+    const point = String(guest.profile?.[field] ?? guest[field] ?? "").trim();
+    if (!point) {
+      unassigned++;
+      continue;
+    }
+    const key = point.normalize("NFC").toLocaleLowerCase("vi").replace(/\s+/g, " ");
+    const entry = counts.get(key) ?? { point, count: 0 };
+    entry.count++;
+    counts.set(key, entry);
+  }
+  return [
+    ...[...counts.values()].sort((a, b) => b.count - a.count || a.point.localeCompare(b.point, "vi")),
+    ...(unassigned ? [{ point: "Chưa chọn", count: unassigned }] : []),
+  ];
+}
+
 function openOperationsTrip(trip) {
   const manifestFields = [
     ["Mã đơn", (guest) => businessCode("ORD", guest.order.id)],
@@ -4184,6 +4204,15 @@ function openOperationsTrip(trip) {
       <button type="button" class="alt" data-close-operations>Về danh sách chuyến</button>
     </header>
     <div class="operations-trip-body">
+      <section class="operations-trip-totals" aria-label="Tổng hợp khách theo chuyến">
+        <div><h3>Tổng khách xác nhận</h3><strong class="operations-trip-total">${trip.guests.length}</strong></div>
+        ${[["pickup", "Điểm đón"], ["dropoff", "Điểm trả"]].map(([field, label]) => {
+          const counts = operationsPointCounts(trip.guests, field);
+          return `<div><h3>${label}</h3>${counts.length
+            ? `<ul>${counts.map(({ point, count }) => `<li><span>${esc(point)}</span><strong>${count} khách</strong></li>`).join("")}</ul>`
+            : '<p class="muted">Chưa có khách</p>'}</div>`;
+        }).join("")}
+      </section>
       <section aria-labelledby="operations-manifest-title">
         <div class="operations-section-heading">
           <h3 id="operations-manifest-title">Danh sách khách</h3>
@@ -4722,6 +4751,8 @@ $("main").addEventListener("input", (event) => {
 });
 
 $("main").addEventListener("click", (event) => {
+  const rename = event.target.closest("[data-rename-tour]");
+  if (rename) { openTourRename(rename.dataset.renameTour); return; }
   const guestReservation = event.target.closest("[data-detail-reserve-guest]");
   if (guestReservation) {
     const details = $("main").querySelector("[data-detail-reservation]");
@@ -4751,8 +4782,6 @@ $("main").addEventListener("click", (event) => {
   const receipt = event.target.closest("[data-edit-detail-receipt]");
   if (receipt) { openDetailReceipt(receipt.dataset.editDetailReceipt); return; }
   const guestEdit = event.target.closest("[data-edit-detail-guest]");
-  const rename = event.target.closest("[data-rename-tour]");
-  if (rename) { openTourRename(rename.dataset.renameTour); return; }
   if (guestEdit) {
     openDetailGuest(guestEdit);
     return;
