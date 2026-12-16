@@ -781,6 +781,10 @@ function renderOverviewDepartures(main) {
     if (!order.cancelled) add(order.departure_date, order.tour, num(order.guest_count));
   }
   const canOpenTrip = allowed().includes("Điều hành");
+  const legend = [...new Set([...departures.values()].flatMap((tours) => [...tours.keys()]))]
+    .sort((a, b) => a.localeCompare(b, "vi"));
+  const departureColor = (tour) => validTourColor(db.routeColors[tour])
+    ? ` style="--departure-color:${db.routeColors[tour]}"` : "";
   const previous = main.querySelector(".overview-departures");
   (previous ?? main).insertAdjacentHTML(previous ? "afterend" : "beforeend", `<section class="panel overview-departures" aria-labelledby="overview-departures-title">
     <header>
@@ -802,16 +806,18 @@ function renderOverviewDepartures(main) {
           return `<div class="overview-departure-day${tours.length ? " has-departures" : ""}">
             <time datetime="${date}" aria-label="${calendarDateLabel(date)}" ${date === today ? 'aria-current="date"' : ""}>${index + 1}</time>
             ${tours.length ? `<ul${tours.length > 2 ? ' tabindex="0"' : ""}>${tours.map(([tour, count]) => {
-              const color = db.routeColors[tour];
-              const label = `<span title="${esc(tour)}">${esc(tour)}</span><small>${count} khách</small>`;
-              return `<li${validTourColor(color) ? ` style="--departure-color:${color}"` : ""}>${canOpenTrip
-                ? `<a href="${esc(workspaceHref("Điều hành", null, null, tour + " / " + date))}" target="_top">${label}</a>`
-                : label}</li>`;
+              const label = esc(`${tour} · ${count} khách`);
+              return `<li${departureColor(tour)}>${canOpenTrip
+                ? `<a href="${esc(workspaceHref("Điều hành", null, null, tour + " / " + date))}" target="_top" aria-label="${label}" title="${label}">${count}</a>`
+                : `<span role="img" aria-label="${label}" title="${label}">${count}</span>`}</li>`;
             }).join("")}</ul>` : ""}
           </div>`;
         }).join("")}
       </div>
     </div>
+    ${legend.length ? `<ul class="overview-departures-legend" aria-label="Chú giải màu cung">
+      ${legend.map((tour) => `<li${departureColor(tour)}><i aria-hidden="true"></i>${esc(tour)}</li>`).join("")}
+    </ul>` : ""}
   </section>`);
   previous?.remove();
   for (const button of main.querySelectorAll("[data-overview-month]")) {
@@ -4161,7 +4167,7 @@ function renderOperationsCalendar(main, trips) {
       Hiện các cung cũ
     </label>
     ${operationsReady ? rows.length ? `<div class="scroll"><table aria-label="Lịch trình theo ngày">
-      <thead><tr>${["Cung", "Thời gian khởi hành", "Số lượng khách", "Ghi chú", "Tên guide", "Ghi chú vận hành", "Sửa"]
+      <thead><tr>${["Cung", "Thời gian khởi hành", "Số lượng khách", "Điểm đón", "Điểm trả", "Tên guide", "Ghi chú vận hành", "Sửa"]
         .map((label) => `<th scope="col">${label}</th>`).join("")}</tr></thead>
       <tbody>${rows.map((trip) => {
         const assignment = db.guideAssignments[trip.key] ?? {};
@@ -4170,7 +4176,10 @@ function renderOperationsCalendar(main, trips) {
           <td><button type="button" class="alt" data-operations-trip="${esc(trip.key)}">${coloredTourName(trip.tour)}</button></td>
           <td><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time></td>
           <td>${trip.guests.length}</td>
-          <td>${esc(assignment.notes || "—")}</td>
+          ${["pickup", "dropoff"].map((field) => `<td><ul class="operations-calendar-points">
+            ${operationsPointCounts(trip.guests, field, "Chưa điền").map(({ point, count }) =>
+              `<li><span>${esc(point)}</span><strong>${count}</strong></li>`).join("")}
+          </ul></td>`).join("")}
           <td>${esc(guides.join(", ") || "—")}</td>
           <td>${esc(db.assignments[trip.key] || "—")}</td>
           <td><button type="button" class="alt" data-calendar-edit="${esc(trip.key)}" aria-label="Sửa lịch trình ${esc(trip.tour + " " + calendarDateLabel(trip.date))}" title="Sửa lịch trình"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7l-4-4L4 15z"/></svg></button></td>
@@ -4280,7 +4289,7 @@ function operationsDocumentCell(guest, key, index) {
     </svg></button>`;
 }
 
-function operationsPointCounts(guests, field) {
+function operationsPointCounts(guests, field, unassignedLabel = "Chưa chọn") {
   const counts = new Map();
   let unassigned = 0;
   for (const guest of guests) {
@@ -4296,7 +4305,7 @@ function operationsPointCounts(guests, field) {
   }
   return [
     ...[...counts.values()].sort((a, b) => b.count - a.count || a.point.localeCompare(b.point, "vi")),
-    ...(unassigned ? [{ point: "Chưa chọn", count: unassigned }] : []),
+    ...(unassigned ? [{ point: unassignedLabel, count: unassigned }] : []),
   ];
 }
 
