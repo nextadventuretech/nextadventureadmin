@@ -801,9 +801,9 @@ function renderOverviewDepartures(main) {
           const tours = [...departures.get(date) ?? []].sort(([a], [b]) => a.localeCompare(b, "vi"));
           return `<div class="overview-departure-day${tours.length ? " has-departures" : ""}">
             <time datetime="${date}" aria-label="${calendarDateLabel(date)}" ${date === today ? 'aria-current="date"' : ""}>${index + 1}</time>
-            ${tours.length ? `<ul>${tours.map(([tour, count]) => {
+            ${tours.length ? `<ul${tours.length > 2 ? ' tabindex="0"' : ""}>${tours.map(([tour, count]) => {
               const color = db.routeColors[tour];
-              const label = `<span>${esc(tour)}</span><small>${count} khách</small>`;
+              const label = `<span title="${esc(tour)}">${esc(tour)}</span><small>${count} khách</small>`;
               return `<li${validTourColor(color) ? ` style="--departure-color:${color}"` : ""}>${canOpenTrip
                 ? `<a href="${esc(workspaceHref("Điều hành", null, null, tour + " / " + date))}" target="_top">${label}</a>`
                 : label}</li>`;
