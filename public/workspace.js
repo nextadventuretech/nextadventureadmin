@@ -144,6 +144,8 @@ let customerDirectoryState = "idle";
 let customerOrdersState = "loading";
 let operationsReady = false;
 let selectedOperationsTrip = null;
+let operationsView = "routes";
+let showPastOperationsTrips = false;
 let lastOperationsTour = null;
 let operationsFailed = false;
 let operationsRefresh = null;
@@ -3736,9 +3738,24 @@ function operationsPage(expandedRoutes) {
     }
     return;
   }
-  if (lastOperationsTour) expandedRoutes.add(lastOperationsTour);
-  const sortedRoutes = [...routeGroups].map(([tour, dates]) => [tour, dates.sort((a, b) => a.date.localeCompare(b.date))]);
-  $("main").insertAdjacentHTML("beforeend", sortedRoutes.map(([tour, dates]) => `
+  const main = $("main");
+  main.insertAdjacentHTML("beforeend", `<div class="route-detail-tabs" role="group" aria-label="Chế độ xem Điều hành">
+    <button type="button" data-operations-view="routes" aria-pressed="${operationsView === "routes"}">Danh sách cung</button>
+    <button type="button" data-operations-view="dates" aria-pressed="${operationsView === "dates"}">Lịch trình theo ngày</button>
+  </div>`);
+  for (const button of main.querySelectorAll("[data-operations-view]")) {
+    button.onclick = () => {
+      operationsView = button.dataset.operationsView;
+      render();
+      main.querySelector(`[data-operations-view="${operationsView}"]`)?.focus();
+    };
+  }
+  if (operationsView === "dates") {
+    renderOperationsCalendar(main, trips.values());
+  } else {
+    if (lastOperationsTour) expandedRoutes.add(lastOperationsTour);
+    const sortedRoutes = [...routeGroups].map(([tour, dates]) => [tour, dates.sort((a, b) => a.date.localeCompare(b.date))]);
+    main.insertAdjacentHTML("beforeend", sortedRoutes.map(([tour, dates]) => `
     <details class="panel order-panel operations-route" data-operations-route="${esc(tour)}" ${expandedRoutes.has(tour) ? "open" : ""}>
       <summary><strong>${esc(tour)}</strong> <span class="muted">· ${dates.length} ngày chạy</span></summary>
       ${dates.length ? `<div class="operations-dates">${dates.map((trip) => `
@@ -3748,7 +3765,7 @@ function operationsPage(expandedRoutes) {
         </button>`).join("")}</div>` : '<p class="muted operations-empty">Cung này chưa có lịch khởi hành.</p>'}
     </details>`).join("") || '<p class="panel">Chưa có cung đường.</p>');
 
-  for (const button of $("main").querySelectorAll("[data-operations-trip]")) {
+  for (const button of main.querySelectorAll("[data-operations-trip]")) {
     button.onclick = () => {
       const trip = trips.get(button.dataset.operationsTrip);
       lastOperationsTour = trip.tour;
@@ -3760,6 +3777,7 @@ function operationsPage(expandedRoutes) {
   }
 }
 
+  }
 function operationsPeople(guide) {
   if (Array.isArray(guide.people)) return guide.people;
   const people = [];
@@ -3773,6 +3791,41 @@ function operationsPersonRow(person = {}) {
   return `<div class="operations-person-row" data-operation-person data-person-id="${esc(person.id || crypto.randomUUID())}">
     <label>Tên<input name="personName" maxlength="120" value="${esc(person.name)}"></label>
     <label>SĐT<input name="personPhone" type="tel" maxlength="30" value="${esc(person.phone)}"></label>
+function renderOperationsCalendar(main, trips) {
+  const today = vietnamDate.format(new Date());
+  const rows = [...trips].filter((trip) => trip.date && (showPastOperationsTrips || trip.date >= today))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.tour.localeCompare(b.tour, "vi"));
+  main.insertAdjacentHTML("beforeend", `<section class="panel operations-calendar">
+    <label class="operations-calendar-filter">
+      <input type="checkbox" id="showPastOperationsTrips" ${showPastOperationsTrips ? "checked" : ""}>
+      Hiện các cung cũ
+    </label>
+    ${operationsReady ? rows.length ? `<div class="scroll"><table aria-label="Lịch trình theo ngày">
+      <thead><tr>${["Cung", "Thời gian khởi hành", "Số lượng khách", "Ghi chú", "Tên guide", "Ghi chú vận hành"]
+        .map((label) => `<th scope="col">${label}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map((trip) => {
+        const assignment = db.guideAssignments[trip.key] ?? {};
+        const guides = operationsPeople(assignment)
+          .filter((person) => person.name && /guide/i.test(person.role ?? ""))
+          .map((person) => person.name);
+        return `<tr>
+          <td><button type="button" class="alt" data-operations-trip="${esc(trip.key)}">${esc(trip.tour)}</button></td>
+          <td><time datetime="${esc(trip.date)}">${esc(calendarDateLabel(trip.date))}</time></td>
+          <td>${trip.guests.length}</td>
+          <td>${esc(assignment.notes || "—")}</td>
+          <td>${esc(guides.join(", ") || "—")}</td>
+          <td>${esc(db.assignments[trip.key] || "—")}</td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table></div>` : '<p class="muted">Không có chuyến trong khoảng ngày này.</p>' : ""}
+  </section>`);
+  $("showPastOperationsTrips").onchange = (event) => {
+    showPastOperationsTrips = event.target.checked;
+    render();
+    $("showPastOperationsTrips")?.focus();
+  };
+}
+
     <label>Chức vụ<select name="personRole">
       <option value="">Chọn chức vụ</option>
       ${roles.map((role) => `<option ${role === person.role ? "selected" : ""}>${esc(role)}</option>`).join("")}

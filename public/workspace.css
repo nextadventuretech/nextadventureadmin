@@ -1058,6 +1058,7 @@ dialog:has(.participation-confirmation) {
   border-radius: 8px 8px 0 0;
 }
 .route-detail-tabs button[aria-selected="true"],
+.route-detail-tabs button[aria-pressed="true"],
 .route-calendar header button,
 .route-month button {
   color: #fff;
@@ -1279,3 +1280,15 @@ dialog[open]:has([data-close-document]) {
 #guestForm [data-guest-choice] input[type="checkbox"] { width: auto; }
 #guestForm [data-choice-custom][hidden] { display: none; }
 dialog:has(#guestForm) { max-height: 90dvh; overflow: auto; }
+
+.operations-calendar-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.operations-calendar-filter input { width: auto; margin: 0; }
+.operations-calendar th, .operations-calendar td { vertical-align: top; }
+.operations-calendar td:nth-child(2) { white-space: nowrap; }
+.operations-calendar td:nth-child(3) { text-align: center; }
+.operations-calendar td:nth-child(n+4) { white-space: pre-wrap; overflow-wrap: anywhere; }
