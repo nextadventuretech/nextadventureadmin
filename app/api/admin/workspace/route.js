@@ -1,5 +1,5 @@
 import trackingFormConfig from "../../../../public/tracking-form-config";
-import { saveInternalGuestProfile } from "../../../order-guest-profile";
+import { readInternalGuestNotes, saveInternalGuestNotes, saveInternalGuestProfile } from "../../../order-guest-profile";
 import { createClient } from "@supabase/supabase-js";
 import { workspaceMembership, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
@@ -31,7 +31,9 @@ async function storage(request, required = []) {
 
 export async function GET(request) {
   const params = request.nextUrl.searchParams;
-  const required = params.has("customerSuggest") ? ["customer_service"]
+  const required = params.has("guestNotesOrder") ? ["customer_service", "customers"]
+    : params.has("guestNotesTour") ? ["operations"]
+    : params.has("customerSuggest") ? ["customer_service"]
     : params.has("customerProfile") ? ["customer_service", "customers"]
     : params.get("operationsState") === "1" ? ["operations"]
     : params.has("editOrder") ? ["customer_service", "operations"]
@@ -39,6 +41,7 @@ export async function GET(request) {
       : params.has("orderId") ? ["customer_service"] : [];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
+  if (params.has("guestNotesOrder") || params.has("guestNotesTour")) return readInternalGuestNotes(client, params);
   if (params.has("customerSuggest")) return suggestOrderCustomers(client, params.get("customerSuggest"));
   if (params.has("customerProfile")) return readCustomerProfile(client, params.get("customerProfile"));
   if (params.get("customerDirectory") === "1") return readCustomerDirectory(client);
@@ -168,13 +171,16 @@ export async function PATCH(request) {
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const input = await request.json().catch(() => null);
   const required = input?.action === "edit_customer" ? ["customers"]
-    : input?.action === "save_guest_profile" ? ["customer_service", "customers"]
+    : ["save_guest_profile", "save_guest_note", "append_guest_notes"].includes(input?.action) ? ["customer_service", "customers"]
       : input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
     : ["save_detail", "save_change", "cancel", "payment"].includes(input?.action) ? ["customer_service"]
       : ["customer_service", "operations"];
   const client = await storage(request, required);
   if (client instanceof Response) return client;
   if (input?.action === "edit_customer") return updateCustomerDirectory(client, input);
+  if (["save_guest_note", "append_guest_notes"].includes(input?.action)) {
+    return saveInternalGuestNotes(client, request.cookies.get(ownerWorkspaceCookie)?.value, input);
+  }
   if (input?.action === "save_guest_profile") {
     return saveInternalGuestProfile(client, request.cookies.get(ownerWorkspaceCookie)?.value, input);
   }

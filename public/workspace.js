@@ -991,6 +991,7 @@ function renderOrderList() {
 }
 
 const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", internal_guest_profile: "Nhập hồ sơ khách trong Admin", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền" };
+orderChangeLabels.internal_guest_note = "Cập nhật ghi chú nội bộ";
 
 async function loadOrderHistory(panel) {
   panel.textContent = "Đang tải lịch sử đơn…";
@@ -2893,7 +2894,8 @@ async function openGuestForms(orderId) {
   dialog.innerHTML = `<h3>Form thông tin khách · ${esc(order.id)}</h3>
     <p><strong>Đã điền ${completed}/${order.guests.length} hồ sơ.</strong></p>
     <p class="muted">Chọn khách để nhập hoặc cập nhật hồ sơ trên đơn. Khách tự điền qua trang Tracking.</p>
-    <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button></p>
+    <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button>
+      <button type="button" class="alt" data-bulk-guest-notes>Nhập ghi chú hàng loạt</button></p>
     ${order.guests.filter((guest) => guest.status !== "Đã hủy").map((guest, index) => `<p>
       ${esc(guest.name || "Khách " + (index + 1))} · ${money(guest.price)} · ${guest.profile ? "Đã điền" : "Chưa điền"}
       <button type="button" class="alt" data-guest-booking="${esc(guest.id)}" aria-label="Form riêng khách ${index + 1}">Form riêng</button>
@@ -2902,8 +2904,72 @@ async function openGuestForms(orderId) {
   for (const button of dialog.querySelectorAll("[data-guest-booking]")) {
     button.addEventListener("click", () => openForm(order.id, button.dataset.guestBooking));
   }
+  dialog.querySelector("[data-bulk-guest-notes]").onclick = () => openBulkGuestNotes(order);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
+}
+
+function openBulkGuestNotes(order) {
+  const dialog = $("dlg");
+  const guests = order.guests.filter((guest) => guest.status !== "Đã hủy");
+  dialog.innerHTML = `<form id="bulkGuestNotes">
+    <h3>Nhập ghi chú hàng loạt</h3>
+    <label>Nội dung ghi chú<textarea name="note" rows="4" maxlength="1000" required></textarea></label>
+    <fieldset class="bulk-guest-notes-list"><legend>Chọn khách</legend>
+      ${guests.map((guest, index) => `<label><input type="checkbox" name="booking" value="${esc(guest.id)}">
+        ${esc(guest.name || "Khách " + (index + 1))}</label>`).join("")}
+    </fieldset>
+    <p role="status"></p>
+    <button type="button" class="alt" data-notes-back>Quay lại</button>
+    <button type="submit" class="gold">Thêm ghi chú</button>
+  </form>`;
+  const form = $("bulkGuestNotes");
+  const status = form.querySelector("[role=status]");
+  const back = form.querySelector("[data-notes-back]");
+  const submit = form.querySelector('[type="submit"]');
+  let previousPayload;
+  let requestId;
+  back.onclick = () => openGuestForms(order.id);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const bookings = new FormData(form).getAll("booking");
+    const internalNote = form.elements.note.value.trim();
+    if (!internalNote || !bookings.length) {
+      status.textContent = "Nhập ghi chú và chọn ít nhất một khách.";
+      return;
+    }
+    const payload = JSON.stringify([bookings, internalNote]);
+    if (payload !== previousPayload) requestId = crypto.randomUUID();
+    previousPayload = payload;
+    submit.disabled = back.disabled = true;
+    status.textContent = "Đang lưu ghi chú…";
+    try {
+      await saveGuestNotes({ action: "append_guest_notes", orderId: order.id, bookings, internalNote, noteRequest: requestId });
+      if (form.isConnected && dialog.open) {
+        await openGuestForms(order.id);
+        workspaceStatus("Đã thêm ghi chú trên Supabase.", "success");
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = back.disabled = false;
+    }
+  };
+  dialog.scrollTop = 0;
+  form.elements.note.focus();
+}
+
+async function saveGuestNotes(input) {
+  const response = await workspaceFetch("/api/admin/workspace", {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error((await response.json()).error || "Chưa lưu được ghi chú.");
+}
+
+async function loadGuestNotes(params) {
+  const response = await workspaceFetch("/api/admin/workspace?" + new URLSearchParams(params), { cache: "no-store" });
+  if (!response.ok) throw new Error("Chưa tải được ghi chú nội bộ.");
+  return response.json();
 }
 
 const guestFormFields = [
@@ -2941,9 +3007,10 @@ function guestChoiceInput(key, label, config, value) {
   const choicesHtml = choices.map((choice, index) => config.multiple
     ? `<label><input type="checkbox" data-choice-item ${saved.includes(choice) ? "checked" : ""} data-value="${esc(choice)}"> ${esc(choice)}</label>`
     : `<option value="${index}" data-value="${esc(choice)}" ${saved.includes(choice) ? "selected" : ""}>${esc(choice)}</option>`).join("");
+  const checkboxes = choicesHtml + (allowOther ? '<label><input type="checkbox" data-choice-other> Khác</label>' : "");
   const control = config.multiple
-    ? `<details><summary>${saved.length ? `Đã chọn ${saved.length} mục` : "Chọn một hoặc nhiều mục"}</summary>
-        ${choicesHtml}${allowOther ? '<label><input type="checkbox" data-choice-other> Khác</label>' : ""}</details>`
+    ? ["healthHistory", "diet"].includes(key) ? `<div class="guest-inline-choices">${checkboxes}</div>`
+      : `<details><summary>${saved.length ? `Đã chọn ${saved.length} mục` : "Chọn một hoặc nhiều mục"}</summary>${checkboxes}</details>`
     : `<select data-choice-select aria-label="${title}"><option value="">Chọn ${title}</option>${choicesHtml}
         ${allowOther ? '<option value="other">Khác</option>' : ""}</select>`;
   return `<div data-guest-choice><span>${title}</span>${control}
@@ -2989,6 +3056,7 @@ function openForm(k, b) {
   const { personalFields, emergencyFields, tripInformationFields, healthFields, sheetOptions, optionsForRoute } = trackingFormConfig;
   const fieldOptions = { ...optionsForRoute(db.points, o.tour), ...sheetOptions, ...optionsForRoute(db.routeTracking, o.tour) };
   const sections = [personalFields.concat(emergencyFields), tripInformationFields, healthFields];
+  const inlineHealthFields = new Set(["healthHistory", "diet"]);
   const fieldInput = ([key, label, type]) => {
     const defaultValue = key === "phone" ? g.phone :
       key === "name" && !/^Khách \d+$/.test(g.name) ? g.name : "";
@@ -3002,25 +3070,57 @@ function openForm(k, b) {
       ${key === "dob" ? 'placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday"' : ""}
       value="${esc(key === "dob" ? travelDocuments.formatBirthDate(value) : value)}"></label></div>`;
   };
-  $("dlg").innerHTML = `<h3>NEXA | Thông tin tham gia</h3>
-    <p>${esc(o.tour)} · ${esc(o.date)} · ${money(g.price)}</p>
-    <form id="guestForm">
-      ${["Thông tin cá nhân", "Thông tin chuyến đi", "Thông tin sức khỏe"].map((title, index) =>
-        `<h3>${title}</h3><div class="grid">${sections[index].map(fieldInput).join("")}</div>`).join("")}
+  const dialog = $("dlg");
+  dialog.innerHTML = `<form id="guestForm" aria-labelledby="guestFormTitle" novalidate>
+    <header class="guest-form-header">
+      <div><h3 id="guestFormTitle" tabindex="-1">Thông tin tham gia · ${esc(g.name)}</h3>
+        <p>${esc(o.id)} · ${esc(o.tour)} · ${esc(o.date)} · ${money(g.price)}</p></div>
+      <button type="button" class="alt" data-close-guest-form>Đóng</button>
+    </header>
+    <div class="guest-form-content">
+      ${["Thông tin cá nhân", "Thông tin chuyến đi"].map((title, index) =>
+        `<section class="guest-form-section">
+          <h4>${title}</h4><div class="guest-form-grid">${sections[index].map(fieldInput).join("")}</div>
+        </section>`).join("")}
+      <section class="guest-form-section">
+        <h4>Thông tin sức khỏe</h4>
+        <div class="guest-form-grid guest-form-health">${healthFields.slice(0, 2).map(fieldInput).join("")}</div>
+        <div class="guest-form-grid guest-form-health">${healthFields.filter(([key]) => inlineHealthFields.has(key)).map(fieldInput).join("")}</div>
+        <label>Ghi chú nội bộ<textarea id="internalGuestNote" rows="3" maxlength="10000" disabled></textarea></label>
+        <small id="internalGuestNoteStatus" role="status">Đang tải ghi chú…</small>
+        <div class="guest-form-grid guest-form-health">${healthFields.slice(4).map(fieldInput).join("")}</div>
+      </section>
+    </div>
+    <footer class="guest-form-footer">
       <p role="status" class="muted"></p>
-      <button class="gold" type="submit">Lưu hồ sơ</button>
       <button type="button" class="alt" onclick="openGuestForms('${k}')">Quay lại</button>
-    </form>`;
+      <button class="gold" type="submit">Lưu hồ sơ</button>
+    </footer>
+  </form>`;
+  dialog.scrollTop = 0;
+  $("guestFormTitle").focus();
   const form = $("guestForm");
+  form.querySelector("[data-close-guest-form]").onclick = () => dialog.close();
   for (const type of ["change", "input"]) form.addEventListener(type, (event) => {
     const group = event.target.closest("[data-guest-choice]");
     if (group) updateGuestChoice(group);
   });
-  const initial = Object.fromEntries(new FormData(form));
+  const originalFields = Object.fromEntries(new FormData(form));
+  const initial = { ...originalFields };
   initial.dob = travelDocuments.parseBirthDate(initial.dob) ?? initial.dob;
   const revision = workspaceRevision;
-  const status = form.querySelector("[role=status]");
+  const status = form.querySelector(".guest-form-footer [role=status]");
   const submit = form.querySelector('[type="submit"]');
+  const note = $("internalGuestNote");
+  const noteStatus = $("internalGuestNoteStatus");
+  let initialNote;
+  let noteRequest;
+  let previousNote;
+  void loadGuestNotes({ guestNotesOrder: k }).then((notes) => {
+    note.value = initialNote = notes[b] ?? "";
+    note.disabled = false;
+    noteStatus.textContent = "";
+  }).catch((error) => { noteStatus.textContent = error.message; });
 
   let lookupRevision = 0;
   const prefilled = new Map();
@@ -3073,8 +3173,17 @@ function openForm(k, b) {
     event.preventDefault();
     if (submit.disabled || savingWorkspace || pendingWorkspace) return;
     const profile = Object.fromEntries(new FormData(form));
-    if (!normalizeBirthDateForSave(profile, form, status)) return;
-    if (normalize(profile.phone) !== normalize(g.phone) && db.credits.some((credit) =>
+    const noteChanged = !note.disabled && note.value.trim() !== initialNote;
+    const profileChanged = !sameWorkspaceValue(profile, originalFields);
+    const noteFields = noteChanged ? { internalNote: note.value.trim() } : {};
+    if (noteChanged) {
+      if (noteFields.internalNote !== previousNote) noteRequest = crypto.randomUUID();
+      previousNote = noteFields.internalNote;
+      noteFields.noteRequest = noteRequest;
+    }
+    if (!profileChanged && !noteChanged) { dialog.close(); return; }
+    if (profileChanged && (!normalizeBirthDateForSave(profile, form, status) || !form.reportValidity())) return;
+    if (profileChanged && normalize(profile.phone) !== normalize(g.phone) && db.credits.some((credit) =>
       credit.booking === b || (normalize(credit.phone) === normalize(g.phone) && balance(credit) > 0))) {
       status.textContent = "Có bảo lưu liên quan. Đối soát danh tính trước khi đổi SĐT.";
       return;
@@ -3086,11 +3195,14 @@ function openForm(k, b) {
       const changes = Object.fromEntries(Object.entries(profile).filter(([key, value]) => initial[key] !== value));
       let saveRevision = revision;
       let nextProfile = profile;
-      for (let attempt = 0; attempt < 4; attempt++) {
+      if (!profileChanged) {
+        await saveGuestNotes({ action: "save_guest_note", orderId: k, booking: b, ...noteFields });
+      }
+      for (let attempt = 0; profileChanged && attempt < 4; attempt++) {
         const response = await workspaceFetch(path, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "save_guest_profile", orderId: k, booking: b,
-            revision: saveRevision, profile: nextProfile }),
+            revision: saveRevision, profile: nextProfile, ...noteFields }),
         });
         const result = await response.json();
         if (response.ok) break;
@@ -3875,6 +3987,7 @@ function openOperationsTrip(trip) {
     }]),
     ...Object.entries(operationsDocuments).map(([key, title]) => [title, (guest, index) => operationsDocumentCell(guest, key, index)]),
     ...manifestFields.slice(documentPosition).map(([label, value]) => [label, (guest) => esc(value(guest) || "—")]),
+    ["Ghi chú nội bộ", (guest) => `<span data-operation-guest-note="${esc(guest.id)}">…</span>`],
   ];
   const detail = $("main");
   detail.insertAdjacentHTML("beforeend", `<section class="panel operations-trip-page">
@@ -3908,6 +4021,14 @@ function openOperationsTrip(trip) {
     </div>
   </section>`);
   detail.querySelector("[data-close-operations]").onclick = returnToOperationsList;
+  const guestNoteCells = detail.querySelectorAll("[data-operation-guest-note]");
+  if (guestNoteCells.length) {
+    void loadGuestNotes({ guestNotesTour: trip.tour, guestNotesDate: trip.date }).then((notes) => {
+      for (const cell of guestNoteCells) cell.textContent = notes[cell.dataset.operationGuestNote] || "—";
+    }).catch(() => {
+      for (const cell of guestNoteCells) cell.textContent = "Chưa tải được";
+    });
+  }
   for (const button of detail.querySelectorAll("[data-operation-document]")) {
     button.onclick = () => {
       const key = button.dataset.operationDocument;
