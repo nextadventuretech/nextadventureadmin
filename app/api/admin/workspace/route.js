@@ -9,6 +9,7 @@ import { validRoutePhotos } from "../../../route-photos";
 import { validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors } from "../../../scoped-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory, readCustomerProfile, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
+import { readBusinessCodes } from "../../../business-codes";
 
 function identity(user) {
   return user ? { id: user.id, name: user.user_metadata?.full_name ?? null, email: user.email ?? null } : null;
@@ -75,15 +76,18 @@ export async function GET(request) {
     return reply(data);
   }
   if (params.get("operationsState") === "1") {
-    const { data, error } = await client.rpc("nexa_read_admin_workspace");
-    if (error || !data) return reply({ error: "Chưa tải được dữ liệu chuyến." }, 503);
-    return reply({ revision: data.revision, state: data.state });
+    const [{ data, error }, businessCodes] = await Promise.all([
+      client.rpc("nexa_read_admin_workspace"), readBusinessCodes(client, ["operations"]),
+    ]);
+    if (error || !data || !businessCodes) return reply({ error: "Chưa tải được dữ liệu chuyến." }, 503);
+    return reply({ revision: data.revision, state: data.state, businessCodes });
   }
-  const [{ data, error }, { data: auth }] = await Promise.all([
+  const [{ data, error }, { data: auth }, businessCodes] = await Promise.all([
     client.rpc("nexa_read_admin_workspace"),
     client.auth.getUser(request.cookies.get(ownerWorkspaceCookie)?.value),
+    readBusinessCodes(client),
   ]);
-  if (error || !data || !auth?.user) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
+  if (error || !data || !auth?.user || !businessCodes) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
 
   const creators = new Map();
   const ids = data.staffOrders.map((order) => order.id);
@@ -118,7 +122,7 @@ export async function GET(request) {
     order.id, profiles.get(legacyCreatorId(order)) ?? order.creator,
   ]));
   return reply({
-    ...data, legacyCreators, legacyOrderCreatedAt: createdAt, viewer: identity(auth.user),
+    ...data, businessCodes, legacyCreators, legacyOrderCreatedAt: createdAt, viewer: identity(auth.user),
     permissions: { owner: true, pages: Object.values(workspaceModules).flat() },
   });
 }
@@ -244,5 +248,5 @@ export async function PUT(request) {
     .eq("id", 1).eq("revision", revision).select("revision").maybeSingle();
   if (error) return reply({ error: "Chưa ghi được dữ liệu Supabase." }, 503);
   if (!data) return reply({ error: "Dữ liệu đã thay đổi trên thiết bị khác." }, 409);
-  return reply(data);
+  return reply({ ...data, businessCodes: await readBusinessCodes(client) });
 }

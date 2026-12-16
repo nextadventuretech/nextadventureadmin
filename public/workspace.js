@@ -146,6 +146,17 @@ let customerDirectoryState = "idle";
 let customerOrdersState = "loading";
 let operationsReady = false;
 let selectedOperationsTrip = null;
+let businessCodes = {};
+const businessCode = (kind, key) => businessCodes[kind]?.[key] ?? key;
+const businessCodeMarkup = (kind, key) => `<span data-business-kind="${kind}" data-business-key="${esc(key)}">${esc(businessCode(kind, key))}</span>`;
+
+function updateBusinessCodes(codes) {
+  if (!codes) return;
+  businessCodes = { ...businessCodes, ...codes };
+  for (const element of document.querySelectorAll("[data-business-kind]")) {
+    element.textContent = businessCode(element.dataset.businessKind, element.dataset.businessKey);
+  }
+}
 let operationsView = "routes";
 let showPastOperationsTrips = false;
 let lastOperationsTour = null;
@@ -307,7 +318,9 @@ async function flushWorkspace() {
         throw new Error("Dữ liệu đã thay đổi. Tải lại để kiểm tra trước khi lưu thao tác này.");
       }
       if (!response.ok) throw new Error("Chưa lưu lên Supabase. Mở Cài đặt → Đồng bộ để thử lại.");
-      workspaceRevision = (await response.json()).revision;
+      const accepted = await response.json();
+      workspaceRevision = accepted.revision;
+      updateBusinessCodes(accepted.businessCodes);
       workspaceBaseline = JSON.parse(JSON.stringify(saved));
       if (saved !== proposed) {
         if (pendingWorkspace !== state) {
@@ -348,7 +361,8 @@ async function loadWorkspace({ savedMessage = "" } = {}) {
   try {
     const response = await workspaceFetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) throw new Error("Chưa mở được dữ liệu Supabase. Tải lại trang hoặc đăng nhập lại.");
-    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators, legacyOrderCreatedAt: onlineCreatedAt, permissions } = await response.json();
+    const { revision, state, staffOrders: onlineOrders, viewer, legacyCreators: onlineCreators, legacyOrderCreatedAt: onlineCreatedAt, permissions, businessCodes: codes } = await response.json();
+    updateBusinessCodes(codes);
     db = normalizeWorkspace(state ?? {});
     workspaceBaseline = JSON.parse(JSON.stringify(db));
     staffOrders = onlineOrders;
@@ -544,7 +558,8 @@ async function refreshOperationsState() {
   try {
     const response = await workspaceFetch(operationsStatePath(), { cache: "no-store" });
     if (!response.ok) return false;
-    const { revision, state } = await response.json();
+    const { revision, state, businessCodes: codes } = await response.json();
+    updateBusinessCodes(codes);
     if (!pendingWorkspace && !savingWorkspace && revision >= workspaceRevision) {
       db = normalizeWorkspace(state ?? {});
       workspaceBaseline = JSON.parse(JSON.stringify(db));
@@ -621,6 +636,7 @@ async function refreshSharedOrders() {
     const response = await workspaceFetch("/api/admin/workspace", { cache: "no-store" });
     if (!response.ok) return;
     const online = await response.json();
+    updateBusinessCodes(online.businessCodes);
     workspaceViewer = online.viewer ?? workspaceViewer;
     legacyCreators = online.legacyCreators ?? {};
     legacyOrderCreatedAt = online.legacyOrderCreatedAt ?? {};
@@ -765,7 +781,7 @@ function render() {
     updateDetailSave();
   }
   if (page === "Bảo lưu")
-    m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
+    m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${businessCodeMarkup("BL", c.id)}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
   if (page === "Danh sách Cung") {
     if (db.routes.includes(priceRoute)) renderRouteDetail();
     else routeCatalog();
@@ -893,11 +909,16 @@ function orderListRows() {
       status: orderListStatus(order.cancelled, reservedOrders.has(order.id), num(order.guest_count), num(order.total_vnd), staffOutstanding(order)),
     })),
   );
+  orders.sort((a, b) => {
+    const first = businessCodes.ORD?.[a.id];
+    const second = businessCodes.ORD?.[b.id];
+    return first && second ? second.localeCompare(first, "en", { numeric: true }) : 0;
+  });
   return orders.filter((order) =>
     (!orderTourFilter || order.tour === orderTourFilter) && (!orderDateFilter || order.date === orderDateFilter)
-    && customerName([order.id, order.name, order.phone, order.tour].join(" ")).includes(query))
+    && customerName([order.id, businessCode("ORD", order.id), order.name, order.phone, order.tour].join(" ")).includes(query))
     .map((order) => `<tr>
-      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button></th>
+      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${businessCodeMarkup("ORD", order.id)}</button></th>
       <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
       <td>${coloredTourName(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
@@ -923,7 +944,7 @@ function renderOrderList() {
       <header class="nexa-order-head">
         <div>
           <button type="button" class="order-back" data-back-to-orders>← Danh sách đơn hàng</button>
-          <h2>${esc(current.id)}</h2>
+          <h2>${businessCodeMarkup("ORD", current.id)}</h2>
           <p>${coloredTourName(current.tour)} · ${esc((o?.date ?? order?.departure_date)?.split("-").reverse().join("/"))}</p>
         </div>
         <div class="nexa-order-actions">
@@ -944,7 +965,7 @@ function renderOrderList() {
               ${!current.cancelled ? `<button type="button" class="alt" data-guest-form-order="${esc(current.id)}" aria-haspopup="dialog">Form khách hàng</button>` : ""}
             </div></div>
             <div data-expanded-guests></div>
-            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span>${contractNumberLabel(o.id, g.id)}</td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
+            ${o ? `<div class="scroll"><table class="detail-guests-table"><thead><tr><th>Khách</th><th>Gói</th><th>Giá</th><th>Đã trả</th><th>Còn lại</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${o.guests.map((g) => `<tr><td><span data-guest-name>${esc(g.name)}</span> <small>${businessCodeMarkup("BK", g.id)}</small>${contractNumberLabel(o.id, g.id)}</td><td data-label="Gói" data-guest-service>${esc(serviceLabel(g.service) || "—")}</td><td data-label="Giá" data-guest-price="${num(g.price)}">${money(g.price)}</td><td data-label="Đã trả" data-guest-paid>${money(g.paid)}</td><td data-label="Còn lại" data-guest-due>${money(g.status === "Xác nhận" ? g.price - g.paid : 0)}</td><td data-label="Trạng thái">${g.status}</td><td><div class="guest-row-actions">${g.status === "Xác nhận" ? `<button class="alt" onclick="pay('${o.id}','${g.id}')">Thu tiền</button> <button onclick="reserve('${o.id}','${g.id}')">Bảo lưu</button>` : ""}${!o.cancelled && g.status === "Xác nhận" ? guestPencil(g.id,g.name,g.phone ?? g.profile?.phone,g.service,g.paid) : ""}</div></td></tr>`).join("")}</tbody></table></div>${inlinePayment(o)}` : '<div data-staff-order-detail aria-live="polite"></div>'}
           </section>
         </div>
         <div class="nexa-order-side">
@@ -1068,7 +1089,7 @@ function renderOrderHistory(panel, context, message = "") {
       <label>Lý do<input name="note" required maxlength="500"></label><button type="submit">Lưu</button></form></details>` : ""}
     ${context.canRefund && context.credits.some((credit) => credit.balance > 0) ? `<details><summary>Ghi nhận hoàn tiền</summary>
       <form data-save-order-change="refund"><label>Khoản bảo lưu<select name="credit" required><option value="">Chọn khoản bảo lưu</option>
-        ${context.credits.filter((credit) => credit.balance > 0).map((credit) => `<option value="${esc(credit.id)}">${esc(credit.id)} · ${esc(credit.name)} · ${money(credit.balance)}</option>`).join("")}</select></label>
+        ${context.credits.filter((credit) => credit.balance > 0).map((credit) => `<option value="${esc(credit.id)}">${esc(businessCode("BL", credit.id))} · ${esc(credit.name)} · ${money(credit.balance)}</option>`).join("")}</select></label>
       <label>Số tiền đã hoàn<input name="amount" data-money inputmode="numeric" required></label>
       <label>Mã giao dịch hoặc lý do<input name="note" required maxlength="500"></label>
       <button type="submit">Lưu</button></form></details>` : ""}`;
@@ -1231,7 +1252,7 @@ function renderExpandedOrder(context) {
   restoreDetailDraft(form, context.code, "options");
   const payments = $("main").querySelector("[data-expanded-payments]");
   payments.innerHTML = receipts.length ? `<details><summary>Người thanh toán và ghi chú</summary>
-    ${receipts.map((receipt) => `<p>${esc(receipt.payer || "Người thanh toán")} · ${money(receipt.amount)}
+    ${receipts.map((receipt) => `<p>${businessCodeMarkup("PAY", receipt.id)} · ${esc(receipt.payer || "Người thanh toán")} · ${money(receipt.amount)}
       <button type="button" class="alt" data-edit-detail-receipt="${esc(receipt.id)}">Sửa giao dịch</button></p>`).join("")}</details>` : "";
 }
 
@@ -1383,7 +1404,7 @@ function openDetailGuest(button, adding = false) {
       const phone = normalize(editForm.elements.phone.value);
       creditSelect.innerHTML = '<option value="">Không áp dụng</option>' + db.credits
         .filter((credit) => credit.id === current || (phone && valid(credit) && normalize(credit.phone) === phone))
-        .map((credit) => `<option value="${esc(credit.id)}">${esc(credit.id)} · ${money(balance(credit))}</option>`).join("");
+        .map((credit) => `<option value="${esc(credit.id)}">${esc(businessCode("BL", credit.id))} · ${money(balance(credit))}</option>`).join("");
       if (current && ![...creditSelect.options].some((option) => option.value === current)) creditSelect.add(new Option(current, current));
       creditSelect.value = current;
     };
@@ -1597,7 +1618,7 @@ async function loadStaffOrderDetail(panel) {
       <caption>Danh sách khách</caption>
       <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>${guests.map((guest) => `<tr>
-        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span>${contractNumberLabel(data.id, guest.id)}</td>
+        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span> <small>${businessCodeMarkup("BK", guest.id)}</small>${contractNumberLabel(data.id, guest.id)}</td>
         <td data-label="Điện thoại" data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
         <td data-label="Gói" data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
         <td data-label="Giá" data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
@@ -1921,12 +1942,6 @@ async function loadRetiredServices(route) {
   return changed;
 }
 
-const tourPalette = [
-  ["Xanh dương", "#2563eb"], ["Xanh ngọc", "#0f766e"], ["Xanh lá", "#15803d"],
-  ["Vàng", "#b77900"], ["Cam", "#c2410c"], ["Đỏ", "#b91c1c"],
-  ["Hồng", "#be185d"], ["Tím", "#7e22ce"], ["Xám", "#475569"],
-];
-
 const validTourColor = (color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
 
 function coloredTourName(tour) {
@@ -1970,24 +1985,18 @@ function openTourPalette(tour) {
   if (!db.routes.includes(tour)) return;
   const dialog = $("dlg");
   const color = validTourColor(db.routeColors[tour]) ? db.routeColors[tour] : "";
-  const choices = validTourColor(color) && !tourPalette.some(([, value]) => value === color)
-    ? [...tourPalette, ["Màu hiện tại", color]] : tourPalette;
   dialog.innerHTML = `<form id="tourPaletteForm">
     <h3>Chọn màu · ${esc(tour)}</h3>
-    <fieldset class="tour-palette"><legend>Màu cung</legend>
-      ${[["Mặc định", ""], ...choices].map(([label, value]) => `<label>
-        <input type="radio" name="color" value="${value}" ${color === value ? "checked" : ""}>
-        <i style="--tour-color:${value || "#cbd5e1"}" aria-hidden="true"></i>${label}
-      </label>`).join("")}
-    </fieldset>
+    <label class="tour-color-control">Màu cung <input type="color" name="color" value="${color || "#2563eb"}"></label>
     <div class="tour-palette-actions"><button type="button" class="alt" data-cancel-color>Quay lại</button>
+      <button type="submit" class="alt" data-reset-color>Màu mặc định</button>
       <button type="submit">Lưu màu</button></div>
   </form>`;
   const form = $("tourPaletteForm");
   form.querySelector("[data-cancel-color]").onclick = () => dialog.close();
   form.onsubmit = (event) => {
     event.preventDefault();
-    const value = form.elements.color.value;
+    const value = event.submitter?.hasAttribute("data-reset-color") ? "" : form.elements.color.value;
     if (value && !validTourColor(value)) return;
     const updated = { ...db.routeColors, [tour]: value };
     if (!value) delete updated[tour];
@@ -2946,7 +2955,7 @@ async function openGuestForms(orderId) {
 
   const dialog = $("dlg");
   const completed = order.guests.filter((guest) => guest.profile).length;
-  dialog.innerHTML = `<h3>Form thông tin khách · ${esc(order.id)}</h3>
+  dialog.innerHTML = `<h3>Form thông tin khách · ${businessCodeMarkup("ORD", order.id)}</h3>
     <p><strong>Đã điền ${completed}/${order.guests.length} hồ sơ.</strong></p>
     <p class="muted">Chọn khách để nhập hoặc cập nhật hồ sơ trên đơn. Khách tự điền qua trang Tracking.</p>
     <p><button type="button" data-guest-booking="">Chọn suất chưa điền</button>
@@ -3129,7 +3138,7 @@ function openForm(k, b) {
   dialog.innerHTML = `<form id="guestForm" aria-labelledby="guestFormTitle" novalidate>
     <header class="guest-form-header">
       <div><h3 id="guestFormTitle" tabindex="-1">Thông tin tham gia · ${esc(g.name)}</h3>
-        <p>${esc(o.id)} · ${esc(o.tour)} · ${esc(o.date)} · ${money(g.price)}</p></div>
+        <p>${businessCodeMarkup("ORD", o.id)} · ${esc(o.tour)} · ${esc(o.date)} · ${money(g.price)}</p></div>
       <button type="button" class="alt" data-close-guest-form>Đóng</button>
     </header>
     <div class="guest-form-content">
@@ -3457,7 +3466,7 @@ function syncCredits() {
       matches
         .map(
           (c) =>
-            `<option value="${esc(c.id)}">${esc(c.id)} · ${money(balance(c))}</option>`,
+            `<option value="${esc(c.id)}">${esc(businessCode("BL", c.id))} · ${money(balance(c))}</option>`,
         )
         .join("");
     el.value = g.credit;
@@ -3586,7 +3595,7 @@ function accounting() {
     </div>
   </section>`);
   $("main").innerHTML +=
-    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
+    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${businessCodeMarkup("PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
   window.accountRows = a;
 }
 function exportAccounting() {
@@ -3835,7 +3844,7 @@ function openExpense(selectedTrip) {
   function showRecordedExpenses() {
     $("recordedExpenses").innerHTML = db.expenses
       .filter(expense => expense.trip === trip.value)
-      .map(expense => `<p><strong>${esc(expense.cat)}</strong> · Dự toán ${money(expense.plan)} · Thực tế ${money(expense.actual)} ${esc(expense.note)}</p>`)
+      .map(expense => `<p>${businessCodeMarkup("EX", expense.id)} · <strong>${esc(expense.cat)}</strong> · Dự toán ${money(expense.plan)} · Thực tế ${money(expense.actual)} ${esc(expense.note)}</p>`)
       .join("") || '<p class="muted">Chưa có khoản chi cho chuyến đã chọn.</p>';
   }
   trip.addEventListener("change", showRecordedExpenses);
@@ -4022,7 +4031,7 @@ function operationsDocumentCell(guest, key, index) {
 
 function openOperationsTrip(trip) {
   const manifestFields = [
-    ["Mã đơn", (guest) => guest.order.id],
+    ["Mã đơn", (guest) => businessCode("ORD", guest.order.id)],
     ["Gói dịch vụ", (guest) => guest.service ? routeServiceLabel(trip.tour, guest.service) : ""],
     ...trackingFormConfig.manifestFields
       .map(([key, label]) => [label, (guest) => {
@@ -4035,7 +4044,7 @@ function openOperationsTrip(trip) {
   const canOpenOrder = allowed().includes("Đơn hàng");
   const columns = [
     ...manifestFields.slice(0, documentPosition).map(([label, value]) => [label, (guest) => {
-      const text = esc(value(guest) || "—");
+      const text = label === "Mã đơn" ? businessCodeMarkup("ORD", guest.order.id) : esc(value(guest) || "—");
       if (label !== "Mã đơn" || !canOpenOrder) return text;
       const href = manageRoutes.href("Đơn hàng", guest.order.id);
       return `<a href="${esc(href)}" target="_top" data-open-order="${esc(guest.order.id)}">${text}</a>`;
@@ -4219,10 +4228,10 @@ function templateSettings() {
 }
 
 function contractNumberLabel(orderId, bookingId) {
-  const number = esc(bookingId);
+  const number = businessCodeMarkup("HD", bookingId);
   const code = allowed().includes("Hợp đồng")
     ? `<a class="document-link" href="${esc(manageRoutes.href("Hợp đồng", orderId, bookingId))}" target="_top"
-        data-open-contract data-order-id="${esc(orderId)}" data-booking-id="${number}">${number}</a>`
+        data-open-contract data-order-id="${esc(orderId)}" data-booking-id="${esc(bookingId)}">${number}</a>`
     : `<strong>${number}</strong>`;
   return `<small class="guest-contract-number">Mã hợp đồng ${code}</small>`;
 }
@@ -4232,10 +4241,10 @@ function documentsPage() {
   $("main").insertAdjacentHTML("beforeend", orders.map((order) => {
     const signed = order.guests.filter((guest) => db.documents[guest.id]).length;
     return `<details class="panel order-panel">
-      <summary><strong>${esc(order.tour)}</strong> · ${esc(order.date)} · ${esc(order.id)} · ${signed}/${order.guests.length} đã ký thử</summary>
+      <summary><strong>${esc(order.tour)}</strong> · ${esc(order.date)} · ${businessCodeMarkup("ORD", order.id)} · ${signed}/${order.guests.length} đã ký thử</summary>
       <div class="order-details">${order.guests.map((guest) => `<p>
         ${esc(guest.name)} · ${db.documents[guest.id] ? "Đã ký thử" : "Chưa ký"}
-        <span class="guest-contract-number">Mã hợp đồng <button type="button" class="document-link" data-document-order="${esc(order.id)}" data-document-guest="${esc(guest.id)}">${esc(guest.id)}</button></span>
+        <span class="guest-contract-number">Mã hợp đồng <button type="button" class="document-link" data-document-order="${esc(order.id)}" data-document-guest="${esc(guest.id)}">${businessCodeMarkup("HD", guest.id)}</button></span>
       </p>`).join("")}</div>
     </details>`;
   }).join("") || '<p class="panel">Chưa có văn bản theo khách.</p>');
@@ -4250,7 +4259,7 @@ function documentsPage() {
 
 const nexaLegalName = travelDocuments.legalName;
 function docText(o, g) {
-  return travelDocuments.build(o, g, db.templates, vietnamDate.format(new Date()).split("-").reverse().join("/"));
+  return travelDocuments.build(o, { ...g, contractCode: businessCode("HD", g.id) }, db.templates, vietnamDate.format(new Date()).split("-").reverse().join("/"));
 }
 function documentCard(title, key, consentId, signed) {
   return `<div class="confirmation-card">
@@ -4488,11 +4497,11 @@ function refundPage() {
       .filter((c) => balance(c) > 0)
       .map(
         (c) =>
-          `<p>${esc(c.id)} · ${esc(c.name)} · ${money(balance(c))} <button onclick="refundCredit('${c.id}')">Ghi hoàn tiền</button></p>`,
+          `<p>${businessCodeMarkup("BL", c.id)} · ${esc(c.name)} · ${money(balance(c))} <button onclick="refundCredit('${c.id}')">Ghi hoàn tiền</button></p>`,
       )
       .join(
         "",
-      ) || '<p class="muted">Chưa có khoản cần hoàn.</p>'}<details><summary>Lịch sử hoàn tiền (${db.refunds.length})</summary>${db.refunds.map((r) => `<p>${esc(r.id)} · ${esc(r.credit)} · ${money(r.amount)} · ${esc(r.note)}</p>`).join("") || '<p class="muted">Chưa có giao dịch.</p>'}</details></div>`;
+      ) || '<p class="muted">Chưa có khoản cần hoàn.</p>'}<details><summary>Lịch sử hoàn tiền (${db.refunds.length})</summary>${db.refunds.map((r) => `<p>${businessCodeMarkup("RF", r.id)} · ${businessCodeMarkup("BL", r.credit)} · ${money(r.amount)} · ${esc(r.note)}</p>`).join("") || '<p class="muted">Chưa có giao dịch.</p>'}</details></div>`;
 }
 async function refundCredit(k) {
   if (!allowed().includes("Hoàn tiền")) return;

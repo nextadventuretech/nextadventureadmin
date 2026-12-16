@@ -44,7 +44,7 @@ CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
 
 HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA
-Số: ${g.id}
+Số: ${g.contractCode ?? g.id}
 TP. Hồ Chí Minh, ngày ${date.replace(/^(..)\/(..)\/(....)$/, "$1 tháng $2 năm $3")}
 Mẫu thử nghiệm
 

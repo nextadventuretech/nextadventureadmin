@@ -8,6 +8,7 @@ import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
+import { readBusinessCodes } from "../../../business-codes";
 
 async function session(request) {
   const scope = request.nextUrl.searchParams.get("module");
@@ -61,8 +62,10 @@ export async function GET(request) {
       if (data.length < 500) return reply(bookings);
     }
   }
-  const { data, error } = await client.rpc("nexa_read_admin_workspace");
-  if (error || !data) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
+  const [{ data, error }, businessCodes] = await Promise.all([
+    client.rpc("nexa_read_admin_workspace"), readBusinessCodes(client, scopes),
+  ]);
+  if (error || !data || !businessCodes) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
   const state = pick(data.state, policy.read);
   if (state.bookingForms) {
     const bookingFields = scopes.includes("customers") ? ["name", "phone", "profile", "guestLink"] : ["name", "phone", "profile"];
@@ -83,12 +86,12 @@ export async function GET(request) {
     const keys = trackingFormConfig.manifestFields.map(([key]) => key);
     const bookingForms = Object.fromEntries(Object.entries(data.state?.bookingForms ?? {}).map(([id, form]) =>
       [id, { profile: pick(form?.profile, keys) }]));
-    return reply({ revision: data.revision, state: { ...state, documents: data.state?.documents ?? {}, bookingForms } });
+    return reply({ revision: data.revision, state: { ...state, documents: data.state?.documents ?? {}, bookingForms }, businessCodes });
   }
   const createdAt = ordersAccess ? await readLegacyOrderTimes(client, state.orders) : {};
   if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
   return reply({
-    revision: data.revision, state, legacyOrderCreatedAt: createdAt,
+    revision: data.revision, state, legacyOrderCreatedAt: createdAt, businessCodes,
     staffOrders: includeOrders ? data.staffOrders : [],
     permissions: { owner: false, pages: policy.pages },
   });
@@ -238,5 +241,5 @@ export async function PUT(request) {
     .eq("id", 1).eq("revision", revision).select("revision").maybeSingle();
   if (result.error) return reply({ error: "Chưa lưu được dữ liệu module." }, 503);
   if (!result.data) return reply({ error: "Dữ liệu đã thay đổi trên thiết bị khác." }, 409);
-  return reply(result.data);
+  return reply({ ...result.data, businessCodes: await readBusinessCodes(client, scopes) });
 }

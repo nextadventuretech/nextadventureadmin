@@ -139,9 +139,9 @@ function signatureImage(strokes) {
 
 const documentDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh" });
 
-function buildDocuments(context, profile, date, verified) {
+function buildDocuments(context, profile, date, verified, contractCode) {
   return travelDocuments.build({ id: context.order, tour: context.tour, date: context.date.split("-").reverse().join("/") },
-    { id: context.booking, profile, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
+    { id: context.booking, contractCode, profile, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
     context.templates, date, { showPayment: verified, maskIdentity: true });
 }
 
@@ -233,9 +233,13 @@ async function documentsAction(client, key, ticket, input) {
     if (error) return trackingError(null, error);
     if (!context) return reply({ error: "Đơn này không còn suất trống để ký." }, 409);
     const date = documentDate.format(new Date());
-    const documents = buildDocuments(context, profile, date, existing);
+    const { data: contractCode, error: codeError } = await client.rpc("nexa_read_business_code", {
+      p_kind: "HD", p_key: context.booking,
+    });
+    if (codeError) return trackingError(null, codeError);
+    const documents = buildDocuments(context, profile, date, existing, contractCode);
     const digest = documentDigest(documents);
-    return reply({ documents, proof: seal(key, "documents", { binding, context, date, digest, expires: ticket.expires }) });
+    return reply({ documents, proof: seal(key, "documents", { binding, context, date, digest, contractCode, expires: ticket.expires }) });
   }
 
   const preview = unseal(key, "documents", input.proof, 64_000);
@@ -244,7 +248,7 @@ async function documentsAction(client, key, ticket, input) {
   if (input.contract !== true || input.waiver !== true || !signature) {
     return reply({ error: "Đồng ý với cả hai văn bản và ký tên trước khi xác nhận." }, 400);
   }
-  const documents = buildDocuments(preview.context, profile, preview.date, existing);
+  const documents = buildDocuments(preview.context, profile, preview.date, existing, preview.contractCode);
   if (documentDigest(documents) !== preview.digest) return trackingError({ error: "changed" });
   const rpc = documentsOnly ? "nexa_tracking_sign_existing_documents" : "nexa_tracking_sign_documents";
   const { data, error } = await client.rpc(rpc, {
