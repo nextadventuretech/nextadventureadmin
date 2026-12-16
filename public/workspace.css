@@ -1184,11 +1184,66 @@ dialog[open]:has([data-close-document]) {
 .operations-section-heading h3 { margin-block: 10px; }
 .operations-manifest-scroll { max-height: 65dvh; }
 .operations-manifest-scroll th { position: sticky; top: 0; background: #edf3fa; }
+.operations-manifest-scroll .operations-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  max-width: 155px;
+}
+.operations-column-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.operations-filter-arrow { flex: none; }
+.operations-filter-arrow::before { content: "▾"; }
+[aria-sort="ascending"] .operations-filter-arrow::before { content: "↑"; }
+[aria-sort="descending"] .operations-filter-arrow::before { content: "↓"; }
+.operations-manifest-scroll .operations-filter:hover,
+.operations-manifest-scroll .operations-filter.is-filtered {
+  background: #cfe0fb;
+  color: #164a92;
+}
+.operations-manifest-scroll form.operations-filter-inline {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  width: min(250px, calc(100vw - 48px));
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 20px #172d4826;
+  text-align: left;
+  font-weight: 400;
+}
+.operations-manifest-scroll th:has(.operations-filter-inline) { z-index: 2; }
+.operations-filter-values {
+  max-height: min(25dvh, 180px);
+  overflow: auto;
+  margin: 6px 0 10px;
+}
+.operations-filter-inline label { display: flex; align-items: start; gap: 6px; white-space: normal; }
+.operations-filter-inline input[type="checkbox"] { flex: none; width: auto; margin: 3px 0 0; }
+.operations-filter-actions, .operations-filter-sort { display: flex; gap: 4px; }
+.operations-filter-sort { margin-bottom: 8px; }
+.operations-filter-actions button, .operations-filter-sort button { padding: 4px 7px; }
+.operations-filter-sort button[aria-pressed="true"] { background: #cfe0fb; color: #164a92; }
 .operations-manifest-scroll :is(td, th) {
   min-width: 110px;
   text-align: center;
   vertical-align: middle;
 }
+.operations-manifest-scroll th { vertical-align: top; }
 @media (max-width: 600px) {
   .operations-trip-header, .operations-trip-body { padding-inline: 14px; }
   .operations-trip-page button { min-height: 44px; }

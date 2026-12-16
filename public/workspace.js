@@ -4236,6 +4236,146 @@ function operationsPointCounts(guests, field) {
   ];
 }
 
+function bindOperationsManifestSort(table, columns) {
+  const rows = [...table.tBodies[0].rows];
+  const headers = [...table.tHead.rows[0].cells];
+  const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
+  let activeColumn = -1;
+  let descending = false;
+  const filters = new Map();
+  let openFilter = null;
+
+  function cellValue(cell) {
+    if (cell.querySelector("[data-operation-document]")) return "Đã ký";
+    if (cell.querySelector(".operations-unsigned")) return "Chưa ký";
+    const note = cell.querySelector("[data-operation-guest-note]");
+    if (note) return note.dataset.filterValue ?? "";
+    const text = cell.textContent.trim();
+    return text === "—" ? "" : text;
+  }
+
+  function value(cell, label) {
+    const text = cellValue(cell);
+    if (!text) return "";
+    if (label === "Ngày sinh") return travelDocuments.parseBirthDate(text) ?? text;
+    if (/^(Chiều cao|Cân nặng)/.test(label)) {
+      const number = Number(text.replace(",", "."));
+      if (Number.isFinite(number)) return number;
+    }
+    return text;
+  }
+
+  function sortRows() {
+    for (const row of rows) {
+      row.hidden = [...filters].some(([index, selected]) => !selected.has(cellValue(row.cells[index])));
+    }
+    table.tBodies[1].hidden = rows.some((row) => !row.hidden);
+    if (activeColumn === -1) return;
+    const [label] = columns[activeColumn];
+    const sorted = rows.map((row) => ({ row, key: value(row.cells[activeColumn], label) }));
+    sorted.sort((a, b) => {
+      if (a.key === "" || b.key === "") return Number(a.key === "") - Number(b.key === "");
+      const order = typeof a.key === "number" && typeof b.key === "number"
+        ? a.key - b.key : collator.compare(a.key, b.key);
+      return descending ? -order : order;
+    });
+    table.tBodies[0].append(...sorted.map(({ row }) => row));
+  }
+
+  headers.forEach((header, index) => {
+    const filterButton = header.querySelector(".operations-filter");
+    filterButton.onclick = () => {
+      const wasOpen = filterButton.getAttribute("aria-expanded") === "true";
+      openFilter?.();
+      if (wasOpen) return;
+      const values = [...new Set(rows.map((row) => cellValue(row.cells[index])))];
+      values.sort((a, b) => a && b ? collator.compare(a, b) : Number(!a) - Number(!b));
+      const selected = filters.get(index);
+      const form = document.createElement("form");
+      form.className = "operations-filter-inline";
+      form.setAttribute("aria-label", "Lọc theo " + columns[index][0]);
+      form.innerHTML = `
+        <div class="operations-filter-sort">
+          <button type="button" class="alt" data-sort-direction="ascending" aria-label="Sắp xếp A đến Z">A → Z</button>
+          <button type="button" class="alt" data-sort-direction="descending" aria-label="Sắp xếp Z đến A">Z → A</button>
+        </div>
+        <label><input type="checkbox" data-select-all> Chọn tất cả</label>
+        <div class="operations-filter-values">
+          ${values.map((value, i) => `<label><input type="checkbox" name="filterValue" value="${i}" ${!selected || selected.has(value) ? "checked" : ""}> ${esc(value || "(Trống)")}</label>`).join("")}
+        </div>
+        <div class="operations-filter-actions"><button type="button" class="alt" data-close>Hủy</button> <button type="submit">Áp dụng</button></div>`;
+      header.append(form);
+      filterButton.setAttribute("aria-expanded", "true");
+      form.style.insetBlockStart = `${filterButton.offsetTop + filterButton.offsetHeight + 4}px`;
+      const tableBounds = table.closest(".operations-manifest-scroll").getBoundingClientRect();
+      const menuBounds = form.getBoundingClientRect();
+      const shift = Math.max(tableBounds.left - menuBounds.left,
+        Math.min(0, tableBounds.right - menuBounds.right - 10));
+      form.style.marginInlineStart = `${shift}px`;
+      const dismissOutside = (event) => {
+        if (!header.contains(event.target)) close();
+      };
+      const close = () => {
+        form.remove();
+        filterButton.setAttribute("aria-expanded", "false");
+        document.removeEventListener("click", dismissOutside);
+        openFilter = null;
+      };
+      openFilter = close;
+      document.addEventListener("click", dismissOutside);
+      const selectAll = form.querySelector("[data-select-all]");
+      const checkboxes = [...form.querySelectorAll('[name="filterValue"]')];
+      const sortButtons = [...form.querySelectorAll("[data-sort-direction]")];
+      const updateDirection = () => {
+        for (const button of sortButtons) {
+          button.setAttribute("aria-pressed", String(header.getAttribute("aria-sort") === button.dataset.sortDirection));
+        }
+      };
+      for (const button of sortButtons) {
+        button.onclick = () => {
+          if (activeColumn !== -1) headers[activeColumn].removeAttribute("aria-sort");
+          activeColumn = index;
+          descending = button.dataset.sortDirection === "descending";
+          header.setAttribute("aria-sort", button.dataset.sortDirection);
+          updateDirection();
+          sortRows();
+        };
+      }
+      const updateAll = () => {
+        const checked = checkboxes.filter((checkbox) => checkbox.checked).length;
+        selectAll.checked = checked === values.length;
+        selectAll.indeterminate = checked > 0 && checked < values.length;
+      };
+      form.onchange = (event) => {
+        if (event.target === selectAll) for (const checkbox of checkboxes) checkbox.checked = selectAll.checked;
+        updateAll();
+      updateDirection();
+      };
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const checked = checkboxes.filter((checkbox) => checkbox.checked);
+        if (checked.length === values.length) filters.delete(index);
+        else filters.set(index, new Set(checked.map((checkbox) => values[Number(checkbox.value)])));
+        filterButton.classList.toggle("is-filtered", filters.has(index));
+        filterButton.title = columns[index][0] + (filters.has(index) ? " · Đang lọc" : "");
+        close();
+        filterButton.focus();
+        sortRows();
+      };
+      form.querySelector("[data-close]").onclick = () => {
+        close();
+        filterButton.focus();
+      };
+      form.onkeydown = (event) => {
+        if (event.key === "Escape") form.querySelector("[data-close]").click();
+      };
+      updateAll();
+      dialog.showModal();
+    };
+  });
+  return sortRows;
+}
+
 function openOperationsTrip(trip) {
   const manifestFields = [
     ["Mã đơn", (guest) => businessCode("ORD", guest.order.id)],
@@ -4285,8 +4425,12 @@ function openOperationsTrip(trip) {
         <span data-export-status role="status"></span>
         ${trip.guests.length ? `<div class="scroll operations-manifest-scroll" tabindex="0" role="region" aria-label="Bảng thông tin khách">
           <table>
-            <thead><tr>${columns.map(([label]) => `<th scope="col">${esc(label)}</th>`).join("")}</tr></thead>
+            <thead><tr>${columns.map(([label]) => `<th scope="col"><button class="operations-filter" type="button"
+              aria-expanded="false" aria-label="Lọc theo ${esc(label)}" title="${esc(label)}">
+              <span class="operations-column-label">${esc(label)}</span><span class="operations-filter-arrow" aria-hidden="true"></span>
+              </button></th>`).join("")}</tr></thead>
             <tbody>${trip.guests.map((guest, index) => `<tr>${columns.map(([, renderCell]) => `<td>${renderCell(guest, index)}</td>`).join("")}</tr>`).join("")}</tbody>
+            <tbody hidden><tr><td colspan="${columns.length}">Không có khách phù hợp với bộ lọc.</td></tr></tbody>
           </table>
         </div>` : '<p class="muted">Chưa có khách xác nhận.</p>'}
       </section>
@@ -4301,12 +4445,19 @@ function openOperationsTrip(trip) {
     </div>
   </section>`);
   detail.querySelector("[data-close-operations]").onclick = returnToOperationsList;
+  const table = detail.querySelector(".operations-manifest-scroll table");
+  const refreshSort = table ? bindOperationsManifestSort(table, columns) : null;
   const guestNoteCells = detail.querySelectorAll("[data-operation-guest-note]");
   if (guestNoteCells.length) {
     void loadGuestNotes({ guestNotesTour: trip.tour, guestNotesDate: trip.date }).then((notes) => {
-      for (const cell of guestNoteCells) cell.textContent = notes[cell.dataset.operationGuestNote] || "—";
+      for (const cell of guestNoteCells) {
+        cell.dataset.filterValue = (notes[cell.dataset.operationGuestNote] || "").trim();
+        cell.textContent = cell.dataset.filterValue || "—";
+      }
+      refreshSort?.();
     }).catch(() => {
       for (const cell of guestNoteCells) cell.textContent = "Chưa tải được";
+      refreshSort?.();
     });
   }
   for (const button of detail.querySelectorAll("[data-operation-document]")) {
