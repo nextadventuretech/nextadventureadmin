@@ -3240,6 +3240,16 @@ function openForm(k, b) {
     const defaultValue = key === "phone" ? g.phone :
       key === "name" && !/^Khách \d+$/.test(g.name) ? g.name : "";
     const value = g.profile?.[key] ?? (reusableGuestFields.has(key) ? reusable[key] : undefined) ?? defaultValue;
+    if (key === "gender") {
+      const savedGender = String(value ?? "").trim();
+      const normalizedGender = savedGender.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+      const selectedGender = normalizedGender === "nam" ? "Nam" : normalizedGender === "nu" ? "Nữ" : savedGender;
+      const legacyOption = selectedGender && !["Nam", "Nữ"].includes(selectedGender)
+        ? `<option value="${esc(selectedGender)}" selected>${esc(selectedGender)}</option>` : "";
+      return `<div><label>Giới tính<select name="gender"><option value="">Chọn giới tính</option>
+        ${["Nam", "Nữ"].map((option) => `<option ${selectedGender === option ? "selected" : ""}>${option}</option>`).join("")}
+        ${legacyOption}</select></label></div>`;
+    }
     if (fieldOptions[key]?.options?.length) return guestChoiceInput(key, label, fieldOptions[key], String(value ?? ""));
     if (type === "textarea" || (type === "text" && value?.includes("\n") && trackingFormConfig.multiValueFields.includes(key))) {
       return `<div><label>${label}<textarea name="${key}" rows="3" maxlength="${type === "textarea" ? 500 : trackingFormConfig.maxMultiLength}">${esc(value)}</textarea></label></div>`;
