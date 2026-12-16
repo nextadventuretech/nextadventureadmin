@@ -3565,20 +3565,60 @@ function accountSettings() {
 }
 
 function sourceSettings() {
+  const initial = [...db.sources];
+  let draft = [...initial];
   $("main").insertAdjacentHTML("beforeend", `<section class="panel"><h3>Nguồn khách hàng</h3>
-    <ul class="settings-sources">${db.sources.map((source) => `<li>${esc(source)}</li>`).join("")}</ul>
-    <label>Nguồn mới<input id="newSource" maxlength="100"></label>
-    <p><button onclick="addSource()">Thêm nguồn</button></p>
+    <ul class="settings-sources operations-role-list" id="sourceList"></ul>
+    <form id="addSourceForm">
+      <label for="newSource">Nguồn mới</label>
+      <input id="newSource" maxlength="100" required>
+      <p role="status"></p>
+      <button type="submit" class="alt">Thêm nguồn</button>
+      <button type="button" id="saveSources" disabled>Lưu</button>
+    </form>
   </section>`);
-}
-
-function addSource() {
-  if (!canEditSettings()) return;
-  const value = $("newSource").value.trim();
-  if (!value || db.sources.includes(value)) return;
-  db.sources.push(value);
-  save();
-  render();
+  const form = $("addSourceForm");
+  const list = $("sourceList");
+  const input = $("newSource");
+  const saveButton = $("saveSources");
+  const status = form.querySelector("[role=status]");
+  const renderSources = () => {
+    list.innerHTML = draft.map((source, index) => `<li>${esc(source)}
+      <button type="button" class="operation-role-remove" data-source-index="${index}"
+        aria-label="Xóa nguồn ${esc(source)}" title="Xóa nguồn">×</button></li>`).join("");
+    saveButton.disabled = sameWorkspaceValue(initial, draft);
+  };
+  list.onclick = (event) => {
+    const button = event.target.closest("[data-source-index]");
+    if (!button || !canEditSettings()) return;
+    const index = Number(button.dataset.sourceIndex);
+    draft.splice(index, 1);
+    status.textContent = "";
+    renderSources();
+    (list.querySelectorAll("button")[Math.min(index, draft.length - 1)] ?? input).focus();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!value || !canEditSettings()) return;
+    if (draft.includes(value)) {
+      status.textContent = "Nguồn này đã có trong danh sách.";
+      return;
+    }
+    draft.push(value);
+    input.value = "";
+    status.textContent = "";
+    renderSources();
+    input.focus();
+  };
+  saveButton.onclick = () => {
+    if (!canEditSettings()) return;
+    db.sources = draft;
+    save();
+    render();
+    $("newSource")?.focus();
+  };
+  renderSources();
 }
 
 function auditSettings() {

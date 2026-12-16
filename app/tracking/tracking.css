@@ -76,8 +76,12 @@
 .tracking-carousel-actions button {
   display: grid; place-items: center; width: 36px; height: 36px; padding: 0; cursor: pointer;
   border: 1px solid #aebbb5; border-radius: 50%; color: var(--ink); background: #fff;
-  font: 22px/1 system-ui, sans-serif;
 }
+.tracking-carousel-actions button::before {
+  content: ""; width: 7px; height: 12px; background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 0 76%, 60% 50%, 0 24%);
+}
+.tracking-carousel-actions button:first-child::before { transform: scaleX(-1); }
 .tracking-carousel-actions button:disabled { opacity: .42; cursor: default; }
 .tracking-route-grid {
   display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 24px) / 2.65); gap: 10px;

@@ -419,8 +419,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               <legend>Chọn cung đường</legend>
               {routes.length > 0 && <>
                 <div className="tracking-carousel-actions">
-                  <button type="button" aria-label="Xem cung trước" disabled={edges.start} onClick={() => scrollRoutes(-1)}>‹</button>
-                  <button type="button" aria-label="Xem cung tiếp theo" disabled={edges.end} onClick={() => scrollRoutes(1)}>›</button>
+                  <button type="button" aria-label="Xem cung trước" disabled={edges.start} onClick={() => scrollRoutes(-1)} />
+                  <button type="button" aria-label="Xem cung tiếp theo" disabled={edges.end} onClick={() => scrollRoutes(1)} />
                 </div>
                 <div className="tracking-route-grid" ref={routeList} onScroll={measureRoutes}>
                   {routes.map(({ name, photo }) => {
