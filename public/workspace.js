@@ -149,12 +149,31 @@ let selectedOperationsTrip = null;
 let businessCodes = {};
 const businessCode = (kind, key) => businessCodes[kind]?.[key] ?? key;
 const businessCodeMarkup = (kind, key) => `<span data-business-kind="${kind}" data-business-key="${esc(key)}">${esc(businessCode(kind, key))}</span>`;
+const businessKey = (kind, code) => code
+  ? Object.keys(businessCodes[kind] ?? {}).find((key) => businessCodes[kind][key] === code) ?? null : null;
+
+function workspaceHref(target, orderId, contractId, trip, record = {}) {
+  return manageRoutes.href(target, orderId, contractId, trip, {
+    orderCode: businessCodes.ORD?.[orderId], contractCode: businessCodes.HD?.[contractId], ...record,
+  });
+}
+
+function businessRecordLink(target, kind, key) {
+  const display = businessCodes[kind]?.[key];
+  return display && allowed().includes(target)
+    ? `<a class="document-link" href="${esc(workspaceHref(target, null, null, null, { recordCode: display }))}"
+        target="_top" data-record-code="${esc(display)}">${esc(display)}</a>`
+    : businessCodeMarkup(kind, key);
+}
 
 function updateBusinessCodes(codes) {
   if (!codes) return;
   businessCodes = { ...businessCodes, ...codes };
   for (const element of document.querySelectorAll("[data-business-kind]")) {
     element.textContent = businessCode(element.dataset.businessKind, element.dataset.businessKey);
+  }
+  for (const link of document.querySelectorAll("a[data-open-order]")) {
+    link.href = workspaceHref("Đơn hàng", link.dataset.openOrder);
   }
 }
 let operationsView = "routes";
@@ -476,7 +495,8 @@ function toggleMobileMenu(open = !$("mobile-menu-toggle").closest("aside").class
 function syncWorkspacePath(mode) {
   if (window.parent === window) return;
   const { location, history } = window.parent;
-  const path = manageRoutes.href(page, selectedContract?.orderId ?? selectedOrderId, selectedContract?.bookingId, selectedOperationsTrip);
+  const path = workspaceHref(page, selectedContract?.orderId ?? selectedOrderId, selectedContract?.bookingId,
+    selectedOperationsTrip, activeRecordLink ?? {});
   if (path && location.pathname + location.search !== path) {
     if (mode === "replace") history.replaceState(null, "", path);
     else history.pushState(null, "", path);
@@ -501,7 +521,9 @@ function restoreWorkspacePage(initial = false) {
     render();
     return;
   }
-  go(destination, permitted ? route.orderId : null, "replace", initial, permitted ? route.contractId : null, permitted ? route.trip : null);
+  const orderId = permitted ? route.orderCode ? businessKey("ORD", route.orderCode) : route.orderId : null;
+  const contractId = permitted ? route.contractCode ? businessKey("HD", route.contractCode) : route.contractId : null;
+  go(destination, orderId, "replace", initial, contractId, permitted ? route.trip : null, permitted ? route : null);
 }
 
 window.addEventListener("message", (event) => {
@@ -509,7 +531,9 @@ window.addEventListener("message", (event) => {
       event.data?.type === "nexa:restore-page" && workspacePermissions) restoreWorkspacePage();
 });
 
-function go(p, orderId = null, historyMode = "push", initial = false, contractId = null, trip = null) {
+let activeRecordLink = null;
+
+function go(p, orderId = null, historyMode = "push", initial = false, contractId = null, trip = null, record = null) {
   if (!allowed().includes(p)) return;
   if ($("mobile-menu-toggle")) toggleMobileMenu(false);
   if (p === "Danh sách Cung") priceRoute = "";
@@ -521,7 +545,10 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   selectedContract = p === "Hợp đồng" && orderId && contractId ? { orderId, bookingId: contractId } : null;
   pendingContractOpen = Boolean(selectedContract);
   selectedOperationsTrip = p === "Điều hành" ? trip : null;
+  activeRecordLink = record?.recordCode || record?.recordId
+    ? { recordCode: record.recordCode, recordId: record.recordId } : null;
   if (!initial || page !== "Khách hàng" || p !== page) expandedCustomerId = null;
+  if (p === "Khách hàng" && activeRecordLink) resolveCustomerLink();
   if (p === "Điều hành") {
     operationsReady = false;
     operationsFailed = false;
@@ -529,6 +556,7 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   page = p;
   syncWorkspacePath(historyMode);
   render();
+  if (p !== "Khách hàng") showLinkedRecord();
   const group = $("nav").querySelector('[aria-current="page"]')?.closest("details");
   if (group) group.open = true;
   if (p === "Điều hành") {
@@ -546,6 +574,37 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   if (["Khách hàng", "Kế toán", "Hợp đồng", "Đơn hàng"].includes(p)) {
     void refreshSharedRoster(p, { refreshDirectory: !initial || customerDirectoryState !== "ready" });
   }
+}
+
+function resolveCustomerLink() {
+  if (!activeRecordLink) return;
+  const { recordCode, recordId } = activeRecordLink;
+  const customer = sharedCustomerDirectory.find((entry) => recordCode
+    ? entry.customer_code === recordCode : entry.id === recordId);
+  if (!customer) return;
+  expandedCustomerId = customer.id;
+  activeRecordLink = customer.customer_code ? { recordCode: customer.customer_code } : { recordId: customer.id };
+}
+
+function showLinkedRecord() {
+  if (!activeRecordLink || !Object.hasOwn(manageRoutes.recordLinks, page)) return;
+  const [kind] = manageRoutes.recordLinks[page];
+  const key = activeRecordLink.recordCode ? businessKey(kind, activeRecordLink.recordCode) : activeRecordLink.recordId;
+  if (!key) return;
+  const recordCode = businessCodes[kind]?.[key];
+  if (recordCode) {
+    activeRecordLink = { recordCode };
+    syncWorkspacePath("replace");
+  }
+  if (page === "Chi phí & P&L") {
+    const expense = db.expenses.find((item) => item.id === key);
+    if (expense && !$("dlg").open) openExpense(expense.trip);
+  }
+  const root = $("dlg").open ? $("dlg") : $("main");
+  const link = root.querySelector(`[data-record-code="${CSS.escape(recordCode ?? "")}"]`);
+  const details = link?.closest("details");
+  if (details) details.open = true;
+  link?.focus();
 }
 
 function operationsStatePath() {
@@ -609,6 +668,10 @@ async function refreshCustomerDirectory() {
     if (!Array.isArray(customersFromSupabase)) throw new Error();
     sharedCustomerDirectory = customersFromSupabase;
     customerDirectoryState = "ready";
+    if (page === "Khách hàng" && activeRecordLink) {
+      resolveCustomerLink();
+      syncWorkspacePath("replace");
+    }
     if (!workspacePermissions && window.parent !== window && requestedWorkspacePage()?.page === "Khách hàng") {
       page = "Khách hàng";
       renderCustomerList();
@@ -781,7 +844,7 @@ function render() {
     updateDetailSave();
   }
   if (page === "Bảo lưu")
-    m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${businessCodeMarkup("BL", c.id)}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
+    m.innerHTML += `<div class="panel scroll"><table><tr><th>Mã</th><th>Khách</th><th>Giá trị</th><th>Số dư</th><th>Hạn</th><th>Trạng thái</th><th></th></tr>${db.credits.map((c) => `<tr><td>${businessRecordLink("Bảo lưu", "BL", c.id)}</td><td>${esc(c.name)}</td><td>${money(c.amount)}</td><td>${money(balance(c))}</td><td>${c.expiry || "Vĩnh viễn"}</td><td>${balance(c) === 0 ? "Đã tất toán" : valid(c) ? "Còn hiệu lực" : "Hết hạn"}</td><td>${balance(c) > 0 ? `<button class="alt" onclick="settle('${c.id}')">Xử lý số dư</button>` : ""}</td></tr>`).join("")}</table></div>`;
   if (page === "Danh sách Cung") {
     if (db.routes.includes(priceRoute)) renderRouteDetail();
     else routeCatalog();
@@ -918,7 +981,8 @@ function orderListRows() {
     (!orderTourFilter || order.tour === orderTourFilter) && (!orderDateFilter || order.date === orderDateFilter)
     && customerName([order.id, businessCode("ORD", order.id), order.name, order.phone, order.tour].join(" ")).includes(query))
     .map((order) => `<tr>
-      <th scope="row"><button type="button" class="order-code" data-open-order="${esc(order.id)}">${businessCodeMarkup("ORD", order.id)}</button></th>
+      <th scope="row"><a class="order-code" href="${esc(workspaceHref("Đơn hàng", order.id))}" target="_top"
+        data-open-order="${esc(order.id)}">${businessCodeMarkup("ORD", order.id)}</a></th>
       <td class="order-customer"><strong title="${esc(order.name || "—")}">${esc(order.name || "—")}</strong>${order.phone ? `<small>${esc(order.phone)}</small>` : ""}</td>
       <td>${coloredTourName(order.tour)}</td><td>${esc(order.date?.split("-").reverse().join("/") || "—")}</td>
       <td class="order-count">${esc(order.count)}</td><td class="order-total">${money(order.total)}</td>
@@ -1252,7 +1316,7 @@ function renderExpandedOrder(context) {
   restoreDetailDraft(form, context.code, "options");
   const payments = $("main").querySelector("[data-expanded-payments]");
   payments.innerHTML = receipts.length ? `<details><summary>Người thanh toán và ghi chú</summary>
-    ${receipts.map((receipt) => `<p>${businessCodeMarkup("PAY", receipt.id)} · ${esc(receipt.payer || "Người thanh toán")} · ${money(receipt.amount)}
+    ${receipts.map((receipt) => `<p>${businessRecordLink("Kế toán", "PAY", receipt.id)} · ${esc(receipt.payer || "Người thanh toán")} · ${money(receipt.amount)}
       <button type="button" class="alt" data-edit-detail-receipt="${esc(receipt.id)}">Sửa giao dịch</button></p>`).join("")}</details>` : "";
 }
 
@@ -1794,8 +1858,9 @@ function customers() {
     }
     return `<tr data-customer-id="${esc(customer.id)}">
       <td class="customer-code"><code>${esc(customer.customer_code || "—")}</code></td>
-      <th scope="row"><button type="button" class="order-code" data-customer-detail="${esc(customer.id)}"
-        aria-controls="${esc(detailsId)}" aria-expanded="${expanded}">${esc(guestName)}</button></th>
+      <th scope="row"><a class="order-code" data-customer-detail="${esc(customer.id)}"
+        href="${esc(workspaceHref("Khách hàng", null, null, null, { recordCode: customer.customer_code, recordId: customer.id }))}" target="_top"
+        aria-controls="${esc(detailsId)}" aria-expanded="${expanded}">${esc(guestName)}</a></th>
       <td>${esc(customer.phone)}</td><td class="order-count">${ordersReady ? orders.length : "—"}</td>
       <td>${esc(recent?.tour || "—")}</td><td>${recent?.date ? esc(calendarDateLabel(recent.date)) : "—"}</td>
     </tr><tr id="${esc(detailsId)}" class="customer-detail-row" ${expanded ? "" : "hidden"}><td colspan="6">
@@ -1805,8 +1870,9 @@ function customers() {
       ${!ordersReady ? `<p class="muted" role="status">${ordersStatus}</p>` : `<h3>Đơn hàng đã liên kết (${orders.length})</h3>
       ${orders.map(({ order, bookings }) => `<article class="customer-linked-order">
         <p>${canOpenOrder
-          ? `<button type="button" class="order-code" data-open-order="${esc(order.id)}">${esc(order.id)}</button>`
-          : `<strong>${esc(order.id)}</strong>`}
+          ? `<a class="order-code" href="${esc(workspaceHref("Đơn hàng", order.id))}" target="_top"
+              data-open-order="${esc(order.id)}">${businessCodeMarkup("ORD", order.id)}</a>`
+          : `<strong>${businessCodeMarkup("ORD", order.id)}</strong>`}
           · ${esc(order.tour || "—")} · ${order.date ? esc(calendarDateLabel(order.date)) : "—"}</p>
         ${bookings.map((booking) => `<details class="guest-roster-trip">
           <summary>${esc(booking.name || guestName)} · ${esc(booking.status || "—")}
@@ -3595,7 +3661,7 @@ function accounting() {
     </div>
   </section>`);
   $("main").innerHTML +=
-    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${businessCodeMarkup("PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
+    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền thực nhận · Toàn hệ thống</h3><p>${money(db.payments.reduce((s, t) => s + t.amount, 0))} · ${db.payments.length} giao dịch</p>${db.payments.map((t) => `<p>${businessRecordLink("Kế toán", "PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`).join("")}<p>Số dư bảo lưu: ${money(db.credits.reduce((s, c) => s + balance(c), 0))}</p><small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
   window.accountRows = a;
 }
 function exportAccounting() {
@@ -3844,7 +3910,7 @@ function openExpense(selectedTrip) {
   function showRecordedExpenses() {
     $("recordedExpenses").innerHTML = db.expenses
       .filter(expense => expense.trip === trip.value)
-      .map(expense => `<p>${businessCodeMarkup("EX", expense.id)} · <strong>${esc(expense.cat)}</strong> · Dự toán ${money(expense.plan)} · Thực tế ${money(expense.actual)} ${esc(expense.note)}</p>`)
+      .map(expense => `<p>${businessRecordLink("Chi phí & P&L", "EX", expense.id)} · <strong>${esc(expense.cat)}</strong> · Dự toán ${money(expense.plan)} · Thực tế ${money(expense.actual)} ${esc(expense.note)}</p>`)
       .join("") || '<p class="muted">Chưa có khoản chi cho chuyến đã chọn.</p>';
   }
   trip.addEventListener("change", showRecordedExpenses);
@@ -4046,7 +4112,7 @@ function openOperationsTrip(trip) {
     ...manifestFields.slice(0, documentPosition).map(([label, value]) => [label, (guest) => {
       const text = label === "Mã đơn" ? businessCodeMarkup("ORD", guest.order.id) : esc(value(guest) || "—");
       if (label !== "Mã đơn" || !canOpenOrder) return text;
-      const href = manageRoutes.href("Đơn hàng", guest.order.id);
+      const href = workspaceHref("Đơn hàng", guest.order.id);
       return `<a href="${esc(href)}" target="_top" data-open-order="${esc(guest.order.id)}">${text}</a>`;
     }]),
     ...Object.entries(operationsDocuments).map(([key, title]) => [title, (guest, index) => operationsDocumentCell(guest, key, index)]),
@@ -4230,7 +4296,7 @@ function templateSettings() {
 function contractNumberLabel(orderId, bookingId) {
   const number = businessCodeMarkup("HD", bookingId);
   const code = allowed().includes("Hợp đồng")
-    ? `<a class="document-link" href="${esc(manageRoutes.href("Hợp đồng", orderId, bookingId))}" target="_top"
+    ? `<a class="document-link" href="${esc(workspaceHref("Hợp đồng", orderId, bookingId))}" target="_top"
         data-open-contract data-order-id="${esc(orderId)}" data-booking-id="${esc(bookingId)}">${number}</a>`
     : `<strong>${number}</strong>`;
   return `<small class="guest-contract-number">Mã hợp đồng ${code}</small>`;
@@ -4244,7 +4310,7 @@ function documentsPage() {
       <summary><strong>${esc(order.tour)}</strong> · ${esc(order.date)} · ${businessCodeMarkup("ORD", order.id)} · ${signed}/${order.guests.length} đã ký thử</summary>
       <div class="order-details">${order.guests.map((guest) => `<p>
         ${esc(guest.name)} · ${db.documents[guest.id] ? "Đã ký thử" : "Chưa ký"}
-        <span class="guest-contract-number">Mã hợp đồng <button type="button" class="document-link" data-document-order="${esc(order.id)}" data-document-guest="${esc(guest.id)}">${businessCodeMarkup("HD", guest.id)}</button></span>
+        ${contractNumberLabel(order.id, guest.id)}
       </p>`).join("")}</div>
     </details>`;
   }).join("") || '<p class="panel">Chưa có văn bản theo khách.</p>');
@@ -4497,11 +4563,11 @@ function refundPage() {
       .filter((c) => balance(c) > 0)
       .map(
         (c) =>
-          `<p>${businessCodeMarkup("BL", c.id)} · ${esc(c.name)} · ${money(balance(c))} <button onclick="refundCredit('${c.id}')">Ghi hoàn tiền</button></p>`,
+          `<p>${businessRecordLink("Bảo lưu", "BL", c.id)} · ${esc(c.name)} · ${money(balance(c))} <button onclick="refundCredit('${c.id}')">Ghi hoàn tiền</button></p>`,
       )
       .join(
         "",
-      ) || '<p class="muted">Chưa có khoản cần hoàn.</p>'}<details><summary>Lịch sử hoàn tiền (${db.refunds.length})</summary>${db.refunds.map((r) => `<p>${businessCodeMarkup("RF", r.id)} · ${businessCodeMarkup("BL", r.credit)} · ${money(r.amount)} · ${esc(r.note)}</p>`).join("") || '<p class="muted">Chưa có giao dịch.</p>'}</details></div>`;
+      ) || '<p class="muted">Chưa có khoản cần hoàn.</p>'}<details><summary>Lịch sử hoàn tiền (${db.refunds.length})</summary>${db.refunds.map((r) => `<p>${businessRecordLink("Hoàn tiền", "RF", r.id)} · ${businessRecordLink("Bảo lưu", "BL", r.credit)} · ${money(r.amount)} · ${esc(r.note)}</p>`).join("") || '<p class="muted">Chưa có giao dịch.</p>'}</details></div>`;
 }
 async function refundCredit(k) {
   if (!allowed().includes("Hoàn tiền")) return;
@@ -4704,8 +4770,13 @@ $("main").addEventListener("click", (event) => {
   if (editProfile) editCustomerProfile(editProfile.dataset.editCustomerProfile, JSON.parse(editProfile.dataset.currentProfile));
   const customer = event.target.closest("[data-customer-detail]");
   if (customer) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
     const customerId = customer.dataset.customerDetail;
     expandedCustomerId = expandedCustomerId === customerId ? null : customerId;
+    const code = sharedCustomerDirectory.find((entry) => entry.id === expandedCustomerId)?.customer_code;
+    activeRecordLink = expandedCustomerId ? { recordCode: code, recordId: expandedCustomerId } : null;
+    syncWorkspacePath("push");
     customers();
   }
 });
