@@ -8,16 +8,29 @@ const ownerWorkspacePaths = new Set([
   "/workspace.html", "/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
 const workspaceAssets = new Set(["/workspace.css", "/legal-documents.css", "/workspace.js", "/workspace-xlsx.js", "/travel-documents.js", "/manage-routes.js", "/tracking-form-config.js", "/nexa-brand.png", "/nexa-mountain.png"]);
+const trackingHostname = "tracking.nextadventure.vn";
 
 export async function middleware(request) {
   const headers = {
     "Cache-Control": "private, no-store",
     "X-Robots-Tag": "noindex",
   };
-  if (["/booking", "/api/booking", "/tracking", "/api/tracking"].includes(request.nextUrl.pathname)) {
-    return NextResponse.next({ headers: { ...headers, "Referrer-Policy": "no-referrer" } });
-  }
   const path = request.nextUrl.pathname;
+  const publicHeaders = { ...headers, "Referrer-Policy": "no-referrer" };
+  const hostname = request.headers.get("host")?.split(":")[0].toLowerCase();
+  if (hostname === trackingHostname) {
+    if (path === "/") {
+      const portal = request.nextUrl.clone();
+      portal.pathname = "/tracking";
+      return NextResponse.rewrite(portal, { headers: publicHeaders });
+    }
+    if (!["/tracking", "/api/tracking", "/favicon.ico", "/nexa-mountain.png"].includes(path)) {
+      return new NextResponse(null, { status: 404, headers: publicHeaders });
+    }
+  }
+  if (["/booking", "/api/booking", "/tracking", "/api/tracking"].includes(path)) {
+    return NextResponse.next({ headers: publicHeaders });
+  }
   // These static files contain only the interface. The workspace and its data remain protected.
   if (workspaceAssets.has(path)) return NextResponse.next({ headers: { "X-Robots-Tag": "noindex" } });
   if (routes.parse(path) || ["/login", "/api/admin/session", "/api/admin/accounts", "/api/admin/workspace",
