@@ -523,7 +523,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
                   </ul>} />
                 {prefillMessage && <p className="tracking-helper" role="status">{prefillMessage}</p>}
               </fieldset>
-              <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripInformationFields} values={edit?.profile} fieldOptions={route.trackingOptions} /></fieldset>
+              <fieldset className="tracking-trip-information" disabled={sending || edit?.readOnly}><legend>Thông tin chuyến đi</legend><Fields fields={tripInformationFields} values={edit?.profile} fieldOptions={route.trackingOptions} /></fieldset>
               <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin sức khỏe</legend><Fields fields={healthFields} values={edit?.profile} fieldOptions={route.trackingOptions} /></fieldset>
             </div>
             <DocumentReview key={reviewRevision} documents={edit?.documents} guestName={edit?.profile.name}

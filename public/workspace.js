@@ -4291,11 +4291,11 @@ function openOperationsTrip(trip) {
         </div>` : '<p class="muted">Chưa có khách xác nhận.</p>'}
       </section>
       <form data-guide-form>
-        <h3>Phân công guide và hậu cần</h3>
+        <h3>Phân công guide và ghi chú vận hành</h3>
         <div class="operations-people" data-operations-people>${operationsPeople(guide).map(operationsPersonRow).join("")}</div>
         <p><button type="button" class="alt" data-add-operation-person>+ Thêm nhân sự</button></p>
         <label>Ghi chú phân công<textarea name="notes" maxlength="500">${esc(guide.notes)}</textarea></label>
-        <label>Hậu cần<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
+        <label>Ghi chú vận hành<textarea name="logistics">${esc(db.assignments[trip.key])}</textarea></label>
         <p><button type="submit">Lưu phân công</button> <span data-guide-status role="status"></span></p>
       </form>
     </div>
