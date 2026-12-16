@@ -326,13 +326,16 @@ export async function POST(request) {
     const current = await verifiedProfile(client, profile, parameters.p_phone);
     const safeProfile = maskedProfile(current);
     let documents = data.documents;
-    if (documents?.waiver && !documents.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n")) {
+    const oldWaiver = documents?.waiver && !documents.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n");
+    const oldContract = documents?.contract && !travelDocuments.isBuGiaMapContract(documents.contract);
+    if (oldWaiver || oldContract) {
       const { data: departure, error: departureError } = await client.from("nexa_departures")
         .select("tour,departure_date").eq("id", ticket.departure).maybeSingle();
-      if (departureError || !departure) return reply({ error: "Chưa tải được biên bản cam kết." }, 503);
-      documents = travelDocuments.withCurrentWaiver(documents,
-        { tour: departure.tour, date: departure.departure_date.split("-").reverse().join("/") },
-        { profile: current }, {}, documentDate.format(new Date()), { maskIdentity: true });
+      if (departureError || !departure) return reply({ error: "Chưa tải được văn bản của chuyến." }, 503);
+      const order = { tour: departure.tour, date: departure.departure_date.split("-").reverse().join("/") };
+      const today = documentDate.format(new Date());
+      documents = travelDocuments.withCurrentContract(documents, order, { profile: current }, today, { maskIdentity: true });
+      documents = travelDocuments.withCurrentWaiver(documents, order, { profile: current }, {}, today, { maskIdentity: true });
     }
     if (documents) documents = { ...documents, companySeal: await companyDocumentSealUri(client) };
     return reply({ profile: safeProfile, version: data.version, readOnly: data.readOnly !== false, documents });

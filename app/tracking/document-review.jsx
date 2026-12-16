@@ -60,24 +60,27 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
   const isWaiver = travelDocuments.waiverTitle.test(source);
   const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
   const sections = [];
+  const appendix = [];
+  let target = sections;
   let parties = ["Đại diện Nexa", "Khách hàng"];
   for (const block of blocks) {
     const [heading, ...lines] = block.split("\n");
-    if (sections.length === 0 && heading === travelDocuments.legalName && lines.length) {
-      sections.push(<header className="legal-letterhead" key={sections.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
+    if (heading === "PHỤ LỤC 01") target = appendix;
+    if (target.length === 0 && heading === travelDocuments.legalName && lines.length) {
+      target.push(<header className="legal-letterhead" key={target.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
     } else if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       parties = heading.split(" · ");
-      if (lines.length) sections.push(<p key={sections.length}>{lines.join("\n")}</p>);
+      if (lines.length) target.push(<p key={target.length}>{lines.join("\n")}</p>);
     } else if (/^(ĐIỀU \d+\.|BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
-      sections.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
-        key={sections.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
-    } else if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
-      sections.push(<div className="legal-title" key={sections.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
+      target.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
+        key={target.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
+    } else if (/^(HỢP ĐỒNG (?:DU LỊCH TRONG NƯỚC|DỊCH VỤ DU LỊCH NỘI ĐỊA)|PHỤ LỤC 01|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
+      target.push(<div className="legal-title" key={target.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
     } else if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
-      sections.push(<p key={sections.length}><strong>{block}</strong></p>);
+      target.push(<p key={target.length}><strong>{block}</strong></p>);
     } else {
-      sections.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
-        key={sections.length}>{block}</p>);
+      target.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
+        key={target.length}>{block}</p>);
     }
   }
   return <article className={`legal-sheet tracking-document-paper${isWaiver ? " legal-waiver" : ""}`} aria-label={title}>
@@ -93,6 +96,7 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
         {name && <span>{name}</span>}
       </div>
     </footer>
+    {appendix.length > 0 && <section className="legal-appendix">{appendix}</section>}
   </article>;
 }
 

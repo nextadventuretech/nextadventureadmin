@@ -4504,7 +4504,7 @@ function documentLayout(source, signature = "", guestName = "") {
     if (index === 0 && heading === nexaLegalName && lines.length) {
       return `<header class="legal-letterhead"><strong>${esc(heading)}</strong><p>${body}</p></header>`;
     }
-    if (/^(HỢP ĐỒNG DỊCH VỤ DU LỊCH NỘI ĐỊA|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
+    if (/^(HỢP ĐỒNG (?:DU LỊCH TRONG NƯỚC|DỊCH VỤ DU LỊCH NỘI ĐỊA)|PHỤ LỤC 01|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
       return `<div class="legal-title"><h4>${esc(heading)}</h4><p>${body}</p></div>`;
     }
     if (/^(BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
@@ -4688,8 +4688,10 @@ function signDoc(k, b, text) {
   docView(k, b);
 }
 function currentSignedDocuments(signed, order, guest) {
-  return travelDocuments.withCurrentWaiver(signed, order, guest, {},
-    vietnamDate.format(new Date()).split("-").reverse().join("/"));
+  const date = vietnamDate.format(new Date()).split("-").reverse().join("/");
+  const contract = travelDocuments.withCurrentContract(signed, order,
+    { ...guest, contractCode: businessCode("HD", guest.id) }, date);
+  return travelDocuments.withCurrentWaiver(contract, order, guest, {}, date);
 }
 function printDoc(k, b) {
   const order = orderWithGuests(k);
