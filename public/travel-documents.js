@@ -400,9 +400,24 @@ function documentGuestName(source, fallback = "") {
   return name && name !== "Chưa cung cấp" ? name : fallback;
 }
 
+function documentBlocks(source) {
+  const text = formatDocumentBirthDate(withoutWaiverAppendix(source)).trim();
+  const formatted = isBuGiaMapContract(text) ? text
+    .replace(/([;.])\s+(?=Căn cứ (?:Luật|Bộ luật))/g, "$1\n")
+    .replace(/\n\s*\n(?=(?:Dịch vụ bao gồm|Dịch vụ không bao gồm)\n)/g, "\n") : text;
+  return formatted.split(/\n\s*\n/);
+}
+
+function itineraryRows(block) {
+  const headings = ["Lịch trình tóm tắt", "Dịch vụ bao gồm", "Dịch vụ không bao gồm"];
+  const parts = block.split(/^(Lịch trình tóm tắt|Dịch vụ bao gồm|Dịch vụ không bao gồm)\n/gm);
+  if (parts.length !== 7 || parts[0] || headings.some((heading, index) => parts[index * 2 + 1] !== heading)) return null;
+  return headings.map((heading, index) => [heading, parts[index * 2 + 2].trim()]);
+}
+
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, withCurrentContract, isBuGiaMapContract, withCurrentWaiver, withoutWaiverAppendix, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, withCurrentContract, isBuGiaMapContract, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, itineraryRows, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;

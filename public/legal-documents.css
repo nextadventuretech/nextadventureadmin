@@ -63,6 +63,29 @@
   border-radius: 8px;
 }
 
+.legal-sheet .legal-itinerary {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 6px 0 0;
+  color: inherit;
+  font: inherit;
+}
+
+.legal-sheet .legal-itinerary :is(th, td) {
+  padding: 6px 8px;
+  border: 1px solid #737373;
+  background: #fff;
+  color: inherit;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.legal-sheet .legal-itinerary th { width: 25%; }
+.legal-appendix > * + * { margin-top: 12px; }
+
 .legal-clause {
   padding-top: 10px;
   border-top: 1px solid #dce5ef;

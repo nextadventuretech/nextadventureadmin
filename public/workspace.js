@@ -4496,9 +4496,13 @@ function documentLayout(source, signature = "", guestName = "") {
     alt="Chữ ký và con dấu Next Adventure" onerror="this.hidden=true">`;
   const nameLabel = name ? `<span class="legal-signature-name">${esc(name)}</span>` : "";
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
+  const blocks = travelDocuments.documentBlocks(source);
   let hasSignatureBlock = false;
   const sections = blocks.map((block, index) => {
+    const itinerary = travelDocuments.itineraryRows(block);
+    if (itinerary) return `<table class="legal-itinerary" aria-label="Lịch trình và dịch vụ"><tbody>
+      ${itinerary.map(([label, content]) => `<tr><th scope="row">${esc(label)}</th><td>${esc(content)}</td></tr>`).join("")}
+    </tbody></table>`;
     const [heading, ...lines] = block.split("\n");
     const body = esc(lines.join("\n"));
     if (index === 0 && heading === nexaLegalName && lines.length) {
@@ -4513,6 +4517,7 @@ function documentLayout(source, signature = "", guestName = "") {
     if (/^ĐIỀU \d+\./.test(heading)) {
       return `<section class="legal-clause"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
     }
+    if (heading === "2. LỊCH TRÌNH VÀ DỊCH VỤ") return `<h5>${esc(heading)}</h5>`;
     if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       hasSignatureBlock = true;
       const [company, customer] = heading.split(" · ");

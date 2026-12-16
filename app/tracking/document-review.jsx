@@ -58,7 +58,7 @@ function PaperSignature({ signature, draftSignature }) {
 function DocumentPaper({ title, source, signature, draftSignature, guestName, companySeal }) {
   const name = travelDocuments.documentGuestName(source, guestName);
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = travelDocuments.formatDocumentBirthDate(travelDocuments.withoutWaiverAppendix(source)).trim().split(/\n\s*\n/);
+  const blocks = travelDocuments.documentBlocks(source);
   const sections = [];
   const appendix = [];
   let target = sections;
@@ -66,7 +66,14 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
   for (const block of blocks) {
     const [heading, ...lines] = block.split("\n");
     if (heading === "PHỤ LỤC 01") target = appendix;
-    if (target.length === 0 && heading === travelDocuments.legalName && lines.length) {
+    const itinerary = travelDocuments.itineraryRows(block);
+    if (itinerary) {
+      target.push(<table className="legal-itinerary" aria-label="Lịch trình và dịch vụ" key={target.length}><tbody>
+        {itinerary.map(([label, content]) => <tr key={label}><th scope="row">{label}</th><td>{content}</td></tr>)}
+      </tbody></table>);
+    } else if (heading === "2. LỊCH TRÌNH VÀ DỊCH VỤ") {
+      target.push(<h5 key={target.length}>{heading}</h5>);
+    } else if (target.length === 0 && heading === travelDocuments.legalName && lines.length) {
       target.push(<header className="legal-letterhead" key={target.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
     } else if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       parties = heading.split(" · ");
