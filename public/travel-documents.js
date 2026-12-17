@@ -731,9 +731,10 @@ const appendixEndOffsets = new Map([
   ["langbiang", 0],
   ["bu gia map", 0],
   ["lomburr", 0],
-  ["chu bluk trekking", 0],
-  ["bidoup - ta giang", 1],
-  ["ta nang - phan dung", 0],
+  ["chu bluk trekking", 1],
+  ["chu bluk abseiling", 1],
+  ["bidoup - ta giang", 2],
+  ["ta nang - phan dung", 1],
 ]);
 const plainContractText = (text) => String(text ?? "").replace(/\[\/?[biu]\]/g, "");
 const isRouteContract = (contract) => /^HỢP ĐỒNG DU LỊCH TRONG NƯỚC$/m.test(plainContractText(contract))
