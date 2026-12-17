@@ -2311,41 +2311,57 @@ function renderRouteContract() {
   const tour = priceRoute;
   const template = travelDocuments.routeContractTemplate(tour, db.routeContracts)
     || "HỢP ĐỒNG DU LỊCH TRONG NƯỚC\nSố: {{so_hop_dong}}\n\nHọ và tên: {{ho_ten_khach_hang}}";
-  const blocks = travelDocuments.documentBlocks(template);
   const localToday = vietnamDate.format(new Date());
   const today = calendarDateLabel(localToday);
   const sampleDate = db.routeSchedules[tour]?.find((day) => day >= localToday) || localToday;
   const order = { tour, date: sampleDate, endDate: db.routeScheduleEnds[tour]?.[sampleDate] };
   const sample = { contractCode: "NX-HD-MẪU", name: "Khách mẫu" };
+  renderDocumentEditor({
+    id: "routeContractForm", label: "hợp đồng", template, sampleName: sample.name,
+    previewFields: `<div class="grid">
+      <label>Ngày khởi hành xem trước<select name="previewDate">${departureOptions(tour, sampleDate)}</select></label>
+    </div>`,
+    preview(blocks, form, markFields) {
+      order.date = form.elements.previewDate.value || sampleDate;
+      order.endDate = (scheduleEndDrafts.get(tour) ?? db.routeScheduleEnds[tour])?.[order.date];
+      sample.listPrice = travelDocuments.listedRoutePrice(db.prices, tour, order.date);
+      return blocks.map((block) => travelDocuments.fillRouteContract(block, order, sample, today, { markFields }));
+    },
+    store(value) {
+      const next = { ...db.routeContracts, [tour]: value };
+      if (!value) delete next[tour];
+      if (!travelDocuments.validRouteContracts(next)) return "Kiểm tra nội dung hợp đồng.";
+      db.routeContracts = next;
+    },
+  });
+}
+
+function renderDocumentEditor({ id, label, template, sampleName, previewFields = "", preview, store }) {
+  const blocks = travelDocuments.documentBlocks(template);
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<section class="panel">
-    <form id="routeContractForm" class="route-contract-editor">
+    <form id="${id}" class="route-contract-editor">
       <div class="route-contract-toolbar">
-        <p class="muted">Bản xem trước dùng dữ liệu mẫu. Bấm Sửa đoạn để chỉnh trực tiếp trên trang hợp đồng.</p>
+        <p class="muted">Bản xem trước dùng dữ liệu mẫu. Bấm Sửa đoạn để chỉnh nội dung ${label}.</p>
         <button type="button" class="alt" data-add-contract-block>+ Thêm đoạn</button>
-        <button type="submit">Lưu hợp đồng</button>
+        <button type="submit">Lưu ${label}</button>
       </div>
-      <div class="grid">
-        <label>Ngày khởi hành xem trước<select name="previewDate">${departureOptions(tour, sampleDate)}</select></label>
-      </div>
+      ${previewFields}
       <label class="route-contract-field-toggle"><input name="markFields" type="checkbox"> Đánh dấu dữ liệu tự điền bằng {…}</label>
       <p role="status"></p>
       <div data-contract-canvas></div>
     </form>
   </section>`);
-  const form = $("routeContractForm");
+  const form = $(id);
+  const status = form.querySelector('[role="status"]');
   const canvas = form.querySelector("[data-contract-canvas]");
   let editing = -1;
   const syncBlock = () => {
     if (editing !== -1) blocks[editing] = $("routeContractText").value.trim();
   };
   const renderPaper = () => {
-    order.date = form.elements.previewDate.value || sampleDate;
-    order.endDate = (scheduleEndDrafts.get(tour) ?? db.routeScheduleEnds[tour])?.[order.date];
-    sample.listPrice = travelDocuments.listedRoutePrice(db.prices, tour, order.date);
-    const markFields = form.elements.markFields.checked;
-    const rendered = blocks.map((block) => travelDocuments.fillRouteContract(block, order, sample, today, { markFields }));
-    canvas.innerHTML = documentLayout(rendered.join("\n\n"), "", sample.name, rendered);
+    const rendered = preview(blocks, form, form.elements.markFields.checked);
+    canvas.innerHTML = documentLayout(rendered.join("\n\n"), "", sampleName, rendered);
     if (editing === -1) return;
     const section = canvas.querySelector(`[data-contract-block="${editing}"]`);
     section.classList.add("is-editing");
@@ -2358,11 +2374,11 @@ function renderRouteContract() {
       </div>
       <label for="routeContractText">Nội dung đoạn</label>
       <textarea id="routeContractText" rows="8" maxlength="18000">${esc(blocks[editing])}</textarea>
-      <small>Giữ các ô {{...}} để hợp đồng tự điền thông tin từ đơn.</small>
+      <small>Giữ các ô {{...}} để văn bản tự điền thông tin.</small>
     </div>`);
     $("routeContractText").focus();
   };
-  for (const field of [form.elements.previewDate, form.elements.markFields]) {
+  for (const field of form.querySelectorAll("select, input[name=markFields]")) {
     field.onchange = () => {
       syncBlock();
       renderPaper();
@@ -2401,13 +2417,9 @@ function renderRouteContract() {
     event.preventDefault();
     syncBlock();
     const value = blocks.filter(Boolean).join("\n\n");
-    const next = { ...db.routeContracts, [tour]: value };
-    if (!value) delete next[tour];
-    if (!travelDocuments.validRouteContracts(next)) {
-      form.querySelector('[role="status"]').textContent = "Kiểm tra nội dung hợp đồng.";
-      return;
-    }
-    db.routeContracts = next;
+    const error = store(value);
+    status.textContent = error || "";
+    if (error) return;
     save();
     editing = -1;
     renderPaper();
@@ -4005,6 +4017,7 @@ function settings() {
   const sections = {
     "Nguồn khách": sourceSettings,
     "Mẫu hợp đồng": templateSettings,
+    "Bản cam kết": waiverSettings,
     "Cấu hình form": configPage,
     "Chức vụ vận hành tour": operationRoleSettings,
     ...(isOwner() ? {
@@ -4787,10 +4800,9 @@ function removeField(index) {
 
 function templateSettings() {
   $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="documentTemplates">
-    <h3>Mẫu văn bản</h3>
-    <p class="muted">Nội dung bổ sung cho văn bản dự thảo. Các bản đã ký giữ nội dung lúc ký.</p>
+    <h3>Mẫu hợp đồng</h3>
+    <p class="muted">Nội dung bổ sung cho hợp đồng dự thảo. Các bản đã ký giữ nội dung lúc ký.</p>
     <label>Hợp đồng<textarea name="contract" rows="6">${esc(db.templates.contract)}</textarea></label>
-    <label>Bản cam kết<textarea name="waiver" rows="6">${esc(db.templates.waiver)}</textarea></label>
     <p><button type="submit">Lưu mẫu</button> <span role="status"></span></p>
   </form>`);
   $("documentTemplates").addEventListener("submit", (event) => {
@@ -4800,6 +4812,24 @@ function templateSettings() {
     db.templates = { ...db.templates, ...Object.fromEntries(new FormData(form)) };
     save();
     form.querySelector('[role="status"]').textContent = "Đã lưu mẫu.";
+  });
+}
+
+function waiverSettings() {
+  const sample = { profile: { name: "Khách mẫu", dob: "1995-04-12", identity: "000000000001" } };
+  const today = calendarDateLabel(vietnamDate.format(new Date()));
+  renderDocumentEditor({
+    id: "waiverTemplateForm", label: "bản cam kết", template: travelDocuments.waiverTemplate(db.templates),
+    sampleName: sample.profile.name,
+    preview: (blocks, form, markFields) => blocks.map((block) =>
+      travelDocuments.fillWaiver(block, sample, today, { markFields, maskIdentity: true })),
+    store(value) {
+      if (!canEditSettings()) return "Bạn chưa được cấp quyền chỉnh Cài đặt.";
+      if (!travelDocuments.validWaiverTemplate(value)) {
+        return "Giữ tiêu đề chính, các ô tự điền ngày ký, họ tên, ngày sinh, số giấy tờ và giới hạn 18.000 ký tự.";
+      }
+      db.templates = { ...db.templates, waiverBody: value };
+    },
   });
 }
 
@@ -4858,7 +4888,7 @@ function documentLayout(source, signature = "", guestName = "", editableBlocks) 
   const companySeal = `<img src="${location.origin}/api/admin/workspace?documentSeal=1"
     alt="Chữ ký và con dấu Next Adventure" onerror="this.hidden=true">`;
   const nameLabel = name ? `<span class="legal-signature-name">${esc(name)}</span>` : "";
-  const isWaiver = travelDocuments.waiverTitle.test(source);
+  const isWaiver = travelDocuments.waiverTitle.test(travelDocuments.plainContractText(source));
   const blocks = editableBlocks ?? travelDocuments.documentBlocks(source);
   const styled = (value) => travelDocuments.documentTextRuns(value).map(({ style, text }) =>
     style ? `<${style}>${esc(text)}</${style}>` : esc(text)).join("");
@@ -4911,7 +4941,7 @@ function documentLayout(source, signature = "", guestName = "", editableBlocks) 
       </footer>`;
     }
     if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
-      return `<p><strong>${esc(block)}</strong></p>`;
+      return `<p><strong>${styled(block)}</strong></p>`;
     }
     const tone = heading.startsWith("Căn cứ ") ? "legal-basis" :
       heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : "";

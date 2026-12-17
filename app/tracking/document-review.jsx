@@ -62,7 +62,7 @@ function StyledText({ children }) {
 
 function DocumentPaper({ title, source, signature, draftSignature, guestName, companySeal }) {
   const name = travelDocuments.documentGuestName(source, guestName);
-  const isWaiver = travelDocuments.waiverTitle.test(source);
+  const isWaiver = travelDocuments.waiverTitle.test(travelDocuments.plainContractText(source));
   const blocks = travelDocuments.documentBlocks(source.replace(/\{\{[a-z_]+\}\}/g, "Chưa cập nhật"));
   const sections = [];
   const appendix = [];
@@ -106,7 +106,7 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
     } else if (/^(HỢP ĐỒNG (?:DU LỊCH TRONG NƯỚC|DỊCH VỤ DU LỊCH NỘI ĐỊA)|PHỤ LỤC 01|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
       target.push(<div className="legal-title" key={target.length}><h4><StyledText>{titleText}</StyledText></h4><p><StyledText>{lines.join("\n")}</StyledText></p></div>);
     } else if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
-      target.push(<p key={target.length}><strong>{block}</strong></p>);
+      target.push(<p key={target.length}><strong><StyledText>{block}</StyledText></strong></p>);
     } else {
       target.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
         key={target.length}><StyledText>{block}</StyledText></p>);

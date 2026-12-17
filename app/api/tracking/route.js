@@ -337,7 +337,7 @@ export async function POST(request) {
     const current = await verifiedProfile(client, profile, parameters.p_phone);
     const safeProfile = maskedProfile(current);
     let documents = data.documents;
-    const oldWaiver = documents?.waiver && !documents.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n");
+    const oldWaiver = documents?.waiver && !travelDocuments.isCurrentWaiver(documents.waiver);
     if (oldWaiver) {
       const { data: departure, error: departureError } = await client.from("nexa_departures")
         .select("tour,departure_date").eq("id", ticket.departure).maybeSingle();

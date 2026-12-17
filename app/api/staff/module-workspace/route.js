@@ -2,7 +2,7 @@ import trackingFormConfig from "../../../../public/tracking-form-config";
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
 import { validRoutePhotos } from "../../../route-photos";
-import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts, validRouteScheduleEnds } from "../../../scoped-workspace";
+import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts, validRouteScheduleEnds, validWaiverTemplate } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
@@ -141,6 +141,9 @@ export async function PUT(request) {
   }
   if (Object.hasOwn(changes, "routeContracts") && !validRouteContracts(changes.routeContracts)) {
     return reply({ error: "Nội dung hợp đồng theo cung không hợp lệ." }, 400);
+  }
+  if (changes.templates?.waiverBody !== undefined && !validWaiverTemplate(changes.templates.waiverBody)) {
+    return reply({ error: "Nội dung bản cam kết không hợp lệ." }, 400);
   }
   if (Object.hasOwn(changes, "routePhotos") && !validRoutePhotos(changes.routePhotos)) {
     return reply({ error: "Ảnh cung không hợp lệ." }, 400);

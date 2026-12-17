@@ -4,6 +4,7 @@ import travelDocuments from "../public/travel-documents";
 
 export const validRouteContracts = travelDocuments.validRouteContracts;
 export const validRouteScheduleEnds = travelDocuments.validRouteScheduleEnds;
+export const validWaiverTemplate = travelDocuments.validWaiverTemplate;
 
 // Write scopes deliberately cover data owned by each page, not dependency data.
 export const scopedModules = {

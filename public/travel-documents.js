@@ -674,10 +674,6 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
 Điện thoại · ${profile.phone || g.phone || "Chưa cung cấp"}
 Địa chỉ · ${profile.address || "Chưa cung cấp"}`;
 
-  const rawIdentity = String(profile.identity || "").trim();
-  const identity = rawIdentity && maskIdentity
-    ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
-    : rawIdentity || "Chưa cung cấp";
   return {
     contract: routeTemplate ? fillRouteContract(routeTemplate, o, g, date, { maskIdentity }) : `${company}
 
@@ -737,18 +733,22 @@ Khi áp dụng chính thức, hình thức giao kết điện tử, việc xác 
 
 ĐẠI DIỆN BÊN A · XÁC NHẬN CỦA BÊN B
 ${templates.contract || ""}`,
-    waiver: `${nexaLegalName}
+    waiver: fillWaiver(waiverTemplate(templates), { profile, name: g.name }, date, { maskIdentity }),
+  };
+}
+
+const defaultWaiver = `${nexaLegalName}
 Địa chỉ: Lầu 3, số 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh
 Mã số thuế: 0319637178 Điện thoại: 0902580375
 
 BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR
-“Biên bản cam kết và xác nhận” này được lập và thực hiện vào ngày ${date}, bởi Công ty Cổ phần Thương mại và Dịch vụ Du lịch Next Adventure (sau đây gọi là “NEXA”), và:
+“Biên bản cam kết và xác nhận” này được lập và thực hiện vào ngày {{ngay_ky}}, bởi Công ty Cổ phần Thương mại và Dịch vụ Du lịch Next Adventure (sau đây gọi là “NEXA”), và:
 
-Ông/Bà: ${profile.name || g.name || "Chưa cung cấp"}
+Ông/Bà: {{ho_ten_khach_hang}}
 
-Ngày sinh: ${formatBirthDate(profile.dob) || "Chưa cung cấp"}
+Ngày sinh: {{ngay_sinh}}
 
-Số CMND / Hộ chiếu / CCCD: ${identity}
+Số CMND / Hộ chiếu / CCCD: {{so_giay_to}}
 
 (sau đây được gọi là “Khách hàng”).
 
@@ -841,12 +841,41 @@ Trước khi tích chọn vào ô “Tôi đã đọc, hiểu và đồng ý v�
 NEXA và Khách hàng cùng đồng ý thực hiện và ký tên (dưới hình thức online) và có hiệu lực từ thời điểm ký kết. Biên bản cam kết này được lưu online trên hệ thống của NEXA, khi cần thiết sẽ được in ra và sử dụng.
 
 ĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG
-${templates.waiver || ""}`,
+`;
+
+const waiverFields = ["ngay_ky", "ho_ten_khach_hang", "ngay_sinh", "so_giay_to"];
+const isCurrentWaiver = (source) => /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR$/m.test(plainContractText(source));
+
+function waiverTemplate(templates = {}) {
+  return templates.waiverBody || defaultWaiver + (templates.waiver || "");
+}
+
+function validWaiverTemplate(template) {
+  if (typeof template !== "string" || template.length > 18000 || !isCurrentWaiver(template)) return false;
+  const fields = new Set(Array.from(template.matchAll(/\{\{([^{}]*)\}\}/g), ([, field]) => field));
+  return fields.size === waiverFields.length && waiverFields.every((field) => fields.has(field));
+}
+
+function fillWaiver(template, guest, date, { maskIdentity = false, markFields = false } = {}) {
+  const profile = guest.profile ?? {};
+  const rawIdentity = String(profile.identity || "").trim();
+  const identity = rawIdentity && maskIdentity
+    ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
+    : rawIdentity || "Chưa cung cấp";
+  const fields = {
+    ngay_ky: date,
+    ho_ten_khach_hang: profile.name || guest.name || "Chưa cung cấp",
+    ngay_sinh: formatBirthDate(profile.dob) || "Chưa cung cấp",
+    so_giay_to: identity,
   };
+  return template.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => {
+    if (!Object.hasOwn(fields, field)) return token;
+    return markFields ? `{${fields[field]}}` : fields[field];
+  });
 }
 
 function withCurrentWaiver(signed, order, guest, templates, date, options) {
-  if (!signed?.waiver || signed.waiver.includes("\nBIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA TOUR\n")) return signed;
+  if (!signed?.waiver || isCurrentWaiver(signed.waiver)) return signed;
   const archivedDob = signed.waiver.match(/^Ngày sinh[ 	]*(?:·|:)[ 	]*([^\r\n]+)$/m)?.[1]?.trim();
   const profile = {
     ...guest.profile,
@@ -861,12 +890,12 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
 }
 
 function withoutWaiverAppendix(source) {
-  if (!waiverTitle.test(source)) return source;
+  if (!waiverTitle.test(plainContractText(source))) return source;
   return source.replace(/^PHỤ LỤC 01[^\S\r\n]*\r?\n[\s\S]*?(?=^ĐẠI DIỆN NEXA · XÁC NHẬN|(?![\s\S]))/m, "");
 }
 
 function documentGuestName(source, fallback = "") {
-  const name = source.match(/^(?:Họ và tên\s*[·:]|Ông\/Bà:)\s*([^\r\n]+)$/m)?.[1]?.trim();
+  const name = plainContractText(source).match(/^(?:Họ và tên\s*[·:]|Ông\/Bà:)\s*([^\r\n]+)$/m)?.[1]?.trim();
   return name && name !== "Chưa cung cấp" ? name : fallback;
 }
 
@@ -927,6 +956,6 @@ function itineraryRows(block) {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, validRouteScheduleEnds, listedRoutePrice, vietnameseMoneyWords, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, validRouteScheduleEnds, listedRoutePrice, vietnameseMoneyWords, waiverTemplate, validWaiverTemplate, fillWaiver, isCurrentWaiver, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;
