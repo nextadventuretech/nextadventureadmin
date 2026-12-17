@@ -4151,10 +4151,8 @@ function settings() {
   if (!canEditSettings()) return;
   const sections = {
     "Nguồn khách": sourceSettings,
-    "Mẫu hợp đồng": templateSettings,
     "Bản cam kết": waiverSettings,
     "Quản trị Tracking": trackingCatalogSettings,
-    "Cấu hình form": configPage,
     "Chức vụ vận hành tour": operationRoleSettings,
     ...(isOwner() ? {
       "Quản lý tài khoản": accountSettings,
@@ -4971,68 +4969,6 @@ async function exportManifest(trip, manifestFields, button, status) {
   } finally {
     button.disabled = false;
   }
-}
-
-function configPage() {
-  $("main").innerHTML +=
-    `<div class="panel"><h3>Điểm đón trả theo cung</h3><label>Cung</label><select id="pointTour" onchange="loadPoints()">${options(db.routes)}</select><label>Điểm đón (mỗi dòng một điểm)</label><textarea id="pickList"></textarea><label>Điểm trả</label><textarea id="dropList"></textarea><button onclick="savePoints()">Lưu điểm</button></div><div class="panel"><h3>Trường bổ sung cho form</h3>${db.fields.map((f, i) => `<p>${esc(f.label)} · ${f.required ? "Bắt buộc" : "Tùy chọn"} <button onclick="removeField(${i})">Xóa</button></p>`).join("")}<label>Tên câu hỏi</label><input id="fieldLabel"><label><input style="width:auto" type="checkbox" id="fieldRequired"> Bắt buộc</label><button onclick="addField()">Thêm câu hỏi</button></div>`;
-  loadPoints();
-}
-function loadPoints() {
-  let p = db.points[$("pointTour").value] || {};
-  $("pickList").value = (p.pickup || []).join("\n");
-  $("dropList").value = (p.dropoff || []).join("\n");
-}
-function savePoints() {
-  if (!canEditSettings() || !$("pointTour")?.value) return;
-  db.points[$("pointTour").value] = {
-    pickup: $("pickList")
-      .value.split("\n")
-      .map((x) => x.trim())
-      .filter(Boolean),
-    dropoff: $("dropList")
-      .value.split("\n")
-      .map((x) => x.trim())
-      .filter(Boolean),
-  };
-  save();
-  render();
-}
-function addField() {
-  if (!canEditSettings()) return;
-  let l = $("fieldLabel").value.trim();
-  if (!l) return;
-  db.fields.push({
-    key: "field-" + crypto.randomUUID(),
-    label: l,
-    required: $("fieldRequired").checked,
-  });
-  save();
-  render();
-}
-function removeField(index) {
-  if (!canEditSettings() || !db.fields[index]) return;
-  if (!confirm("Bỏ câu hỏi này khỏi form? Câu trả lời đã lưu vẫn nằm trong hồ sơ cũ.")) return;
-  db.fields.splice(index, 1);
-  save();
-  render();
-}
-
-function templateSettings() {
-  $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="documentTemplates">
-    <h3>Mẫu hợp đồng</h3>
-    <p class="muted">Nội dung bổ sung cho hợp đồng dự thảo. Các bản đã ký giữ nội dung lúc ký.</p>
-    <label>Hợp đồng<textarea name="contract" rows="6">${esc(db.templates.contract)}</textarea></label>
-    <p><button type="submit">Lưu mẫu</button> <span role="status"></span></p>
-  </form>`);
-  $("documentTemplates").addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!canEditSettings()) return;
-    const form = event.currentTarget;
-    db.templates = { ...db.templates, ...Object.fromEntries(new FormData(form)) };
-    save();
-    form.querySelector('[role="status"]').textContent = "Đã lưu mẫu.";
-  });
 }
 
 function waiverSettings() {
