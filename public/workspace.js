@@ -198,14 +198,19 @@ let pendingWorkspace = null;
 let savingWorkspace = false;
 let workspaceConflict = false;
 const workspaceReads = new Map();
+let workspaceStatusTimer;
 
 function workspaceStatus(message, tone = "") {
+  clearTimeout(workspaceStatusTimer);
   const status = $("workspace-save-status");
   status.hidePopover?.();
   status.dataset.tone = tone;
   status.hidden = !message;
   status.textContent = message;
   if (message) status.showPopover?.();
+  if (message && tone === "success") {
+    workspaceStatusTimer = setTimeout(() => workspaceStatus(""), 5000);
+  }
 }
 
 async function workspaceFetch(path, options) {
@@ -313,7 +318,7 @@ function save() {
 async function flushWorkspace() {
   if (savingWorkspace || !pendingWorkspace || workspaceRevision === null || workspaceConflict) return;
   savingWorkspace = true;
-  workspaceStatus("Đang cập nhật dữ liệu trên Supabase…", "success");
+  workspaceStatus("Đang cập nhật dữ liệu trên Supabase…", "pending");
   try {
     while (pendingWorkspace) {
       const state = pendingWorkspace;
@@ -1186,7 +1191,7 @@ function departureOptions(tour, current = "") {
       `<option value="${esc(date)}" ${date === current ? "selected" : ""}>${esc(date.split("-").reverse().join("/"))}</option>`).join("");
 }
 
-function renderOrderHistory(panel, context, message = "") {
+function renderOrderHistory(panel, context) {
   const activeGuests = context.guests.filter((guest) => guest.active);
   const guestOptions = activeGuests.map((guest) => `<option value="${esc(guest.id)}">${esc(guest.name)} · ${esc(serviceLabel(guest.service))}</option>`).join("");
   const time = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
@@ -1215,7 +1220,7 @@ function renderOrderHistory(panel, context, message = "") {
     updateDetailSave();
   }
   panel.innerHTML = `<h3>Lịch sử thay đổi</h3>
-    <p data-change-status role="status">${esc(message)}</p>
+    <p data-change-status role="status"></p>
     ${context.history.length ? `<ul>${context.history.map((entry) => `<li>
       <strong>${esc(entry.actor_name || entry.actor_email || "Tài khoản cũ")}</strong> · ${esc(entry.changes?.documentsSigned ? "Khách gửi hồ sơ và ký hai văn bản qua Tracking" : orderChangeLabels[entry.action] ?? entry.action)} · ${time.format(new Date(entry.at))}
       ${entry.changes.date ? `<div>Ngày ${esc(entry.changes.date.join(" → "))}</div>` : ""}
@@ -1273,8 +1278,8 @@ function renderOrderHistory(panel, context, message = "") {
       if (!response.ok) throw new Error(updated.error);
       await loadWorkspace();
       const current = $("main").querySelector("[data-order-changes]");
-      if (current?.dataset.orderChanges === context.code) renderOrderHistory(current, updated, "Đã lưu trên Supabase.");
-      workspaceStatus("Đã lưu thay đổi trên Supabase.");
+      if (current?.dataset.orderChanges === context.code) renderOrderHistory(current, updated);
+      workspaceStatus("Đã lưu thay đổi trên Supabase.", "success");
     } catch (error) {
       status.textContent = error.message || "Chưa lưu được thay đổi.";
     } finally {
@@ -1727,7 +1732,7 @@ async function saveOrderDetail() {
   savingOrderDetail = true;
   for (const input of inputs) input.disabled = true;
   updateDetailSave();
-  workspaceStatus("Đang cập nhật đơn trên Supabase…", "success");
+  workspaceStatus("Đang cập nhật đơn trên Supabase…", "pending");
   try {
     const response = await workspaceFetch("/api/admin/workspace", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -1736,9 +1741,7 @@ async function saveOrderDetail() {
     for (const kind of ["contact", "itinerary", "options"]) orderDetailDrafts.delete(orderId + ":" + kind);
     orderGuestDrafts.delete(orderId);
     orderReceiptDrafts.delete(orderId);
-    const savedMessage = "Đã lưu thay đổi trên Supabase.";
-    workspaceStatus(savedMessage, "success");
-    await loadWorkspace({ savedMessage });
+    await loadWorkspace({ savedMessage: "Đã lưu thay đổi trên Supabase." });
   } catch (error) {
     workspaceStatus(error.message || "Chưa lưu được thay đổi.", "error");
   } finally {
@@ -1867,7 +1870,7 @@ async function recordSharedPayment(button) {
     }
     pendingReceipts.delete(booking);
     await loadWorkspace();
-    workspaceStatus("Đã ghi nhận thanh toán trên Supabase.");
+    workspaceStatus("Đã ghi nhận thanh toán trên Supabase.", "success");
   } catch (error) {
     workspaceStatus(error.message || "Chưa xác nhận được giao dịch.");
   } finally {
@@ -2095,7 +2098,7 @@ function editCustomerProfile(id, displayedProfile) {
         customers();
         $("results").querySelector(`[data-customer-detail="${CSS.escape(id)}"]`)?.focus();
       }
-      workspaceStatus("Đã lưu thông tin khách.");
+      workspaceStatus("Đã lưu thông tin khách.", "success");
     } catch (error) {
       status.textContent = error.message || "Chưa lưu được hồ sơ khách.";
     } finally {
@@ -2795,7 +2798,7 @@ async function addPrice(event) {
   savingTourPrice = true;
   button.disabled = true;
   $("priceSaveStatus").textContent = "Đang cập nhật bảng giá lên Supabase…";
-  let message;
+  let errorMessage = "";
   try {
     const response = await fetch("/api/admin/tour-prices", {
       method: "POST",
@@ -2809,18 +2812,19 @@ async function addPrice(event) {
     if (currentIndex === -1) db.prices.push(entry);
     else db.prices[currentIndex] = entry;
     save();
-    message = "Đã cập nhật bảng giá trên Supabase.";
   } catch {
-    message = "Chưa xác nhận được bảng giá đã lưu. Hãy thử lưu lại.";
+    errorMessage = "Chưa xác nhận được bảng giá đã lưu. Hãy thử lưu lại.";
   } finally {
     savingTourPrice = false;
-    if (message.startsWith("Đã") && form.isConnected) {
+    if (!errorMessage && form.isConnected) {
       editPriceDate = "";
       render();
     }
     const currentForm = $("priceForm");
     if (currentForm) currentForm.querySelector('button[type="submit"]').disabled = false;
-    if (priceRoute === name && $("priceSaveStatus")) $("priceSaveStatus").textContent = message;
+    if (priceRoute === name && $("priceSaveStatus")) {
+      $("priceSaveStatus").textContent = errorMessage;
+    }
   }
 }
 function orderCustomerField(id, label, type, { name, value, canSuggest = true, required = true } = {}) {
@@ -3186,7 +3190,7 @@ async function saveOrderDirect(orderId, change, fields) {
   });
   if (!response.ok) throw new Error((await response.json()).error);
   await loadWorkspace();
-  workspaceStatus("Đã lưu thay đổi trên Supabase.");
+  workspaceStatus("Đã lưu thay đổi trên Supabase.", "success");
 }
 
 function creditOrder(credit) {

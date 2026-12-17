@@ -22,7 +22,8 @@ body {
   border-radius: 6px;
   background: #fff;
 }
-#workspace-save-status[data-tone="success"] {
+#workspace-save-status[data-tone="success"],
+#workspace-save-status[data-tone="pending"] {
   color: #fff;
   background: #166534;
   border-color: #166534;
