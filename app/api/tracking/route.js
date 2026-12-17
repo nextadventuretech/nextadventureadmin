@@ -140,18 +140,16 @@ function signatureImage(strokes) {
   return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
 }
 
-const documentDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh" });
-
-async function buildDocuments(client, context, profile, date, verified, contractCode) {
+async function documentBuilder(client, context, date, verified, contractCode) {
   const { data, error } = await client.from("nexa_workspace_state")
     .select("contracts:state->routeContracts,prices:state->prices,ends:state->routeScheduleEnds")
     .eq("id", 1).single();
   if (error) return null;
   const listPrice = travelDocuments.listedRoutePrice(data.prices, context.tour, context.date);
-  return travelDocuments.build({ id: context.order, tour: context.tour, date: travelDocuments.formatBirthDate(context.date),
+  return (profile, { hideIdentity = false } = {}) => travelDocuments.build({ id: context.order, tour: context.tour, date: travelDocuments.formatBirthDate(context.date),
     endDate: data.ends?.[context.tour]?.[context.date] },
     { id: context.booking, contractCode, profile, listPrice, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
-    context.templates, date, { showPayment: verified, maskIdentity: true, routeContracts: data.contracts ?? {} });
+    context.templates, date, { showPayment: verified, hideIdentity, routeContracts: data.contracts ?? {} });
 }
 
 function documentDigest(documents) {
@@ -190,6 +188,7 @@ async function documentsAction(client, key, ticket, input) {
   if (!profile || !uuid.test(input.submission ?? "") || (existing && (!slot || !/^[a-f0-9]{32}$/.test(input.version ?? "")))) {
     return reply({ error: "Kiểm tra lại thông tin và số điện thoại trước khi ký." }, 400);
   }
+  const enteredIdentity = profile.identity;
   if (profile.identity.startsWith("****")) {
     try {
       const canonical = await directoryProfile(client, profile.phone);
@@ -218,7 +217,10 @@ async function documentsAction(client, key, ticket, input) {
   }
   const order = { p_order: ticket.order, p_departure: ticket.departure, p_slot: slot?.p_slot ?? null };
   const binding = createHash("sha256").update(JSON.stringify([ticket.order, ticket.departure, order.p_slot,
-    input.version ?? null, input.submission, profile, documentsOnly])).digest("hex");
+    input.version ?? null, input.submission, profile, enteredIdentity, documentsOnly])).digest("hex");
+  // A directory match by itself only proves that the phone number was entered.
+  const draftProfile = !slot && enteredIdentity.startsWith("****")
+    ? { ...profile, identity: enteredIdentity } : profile;
 
   if (input.action === "preview-documents") {
     if (slot) {
@@ -241,13 +243,14 @@ async function documentsAction(client, key, ticket, input) {
     const { data: context, error } = await client.rpc("nexa_tracking_document_context", order);
     if (error) return trackingError(null, error);
     if (!context) return reply({ error: "Đơn này không còn suất trống để ký." }, 409);
-    const date = documentDate.format(new Date());
+    const date = travelDocuments.documentDate();
     const { data: contractCode, error: codeError } = await client.rpc("nexa_read_business_code", {
       p_kind: "HD", p_key: context.booking,
     });
     if (codeError) return trackingError(null, codeError);
-    const documents = await buildDocuments(client, context, profile, date, existing, contractCode);
-    if (!documents) return reply({ error: "Chưa tải được mẫu hợp đồng." }, 503);
+    const build = await documentBuilder(client, context, date, existing, contractCode);
+    if (!build) return reply({ error: "Chưa tải được mẫu hợp đồng." }, 503);
+    const documents = build(draftProfile);
     const digest = documentDigest(documents);
     return reply({ documents: { ...documents, companySeal: await companyDocumentSealUri(client) },
       proof: seal(key, "documents", { binding, context, date, digest, contractCode, expires: ticket.expires }) });
@@ -255,12 +258,17 @@ async function documentsAction(client, key, ticket, input) {
 
   const preview = unseal(key, "documents", input.proof, 64_000);
   if (!preview || preview.binding !== binding) return reply({ error: "Hãy xem lại hai văn bản trước khi ký." }, 409);
+  const signedDate = travelDocuments.documentDate();
+  if (preview.date !== signedDate) {
+    return reply({ code: "document-date-changed", error: "Đã sang ngày mới. Vui lòng mở lại hai văn bản trước khi ký." }, 409);
+  }
   const signature = signatureImage(input.signature);
   if (input.contract !== true || input.waiver !== true || !signature) {
     return reply({ error: "Đồng ý với cả hai văn bản và ký tên trước khi xác nhận." }, 400);
   }
-  const documents = await buildDocuments(client, preview.context, profile, preview.date, existing, preview.contractCode);
-  if (!documents) return reply({ error: "Chưa tải được mẫu hợp đồng." }, 503);
+  const build = await documentBuilder(client, preview.context, signedDate, existing, preview.contractCode);
+  if (!build) return reply({ error: "Chưa tải được mẫu hợp đồng." }, 503);
+  const documents = build(draftProfile);
   if (documentDigest(documents) !== preview.digest) return trackingError({ error: "changed" });
   if (/\{\{[a-z_]+\}\}/.test(documents.contract)) {
     return reply({ error: "Hợp đồng còn thông tin chưa điền. Vui lòng liên hệ Nexa trước khi ký." }, 409);
@@ -270,7 +278,7 @@ async function documentsAction(client, key, ticket, input) {
     ...order, p_phone: slot?.p_phone ?? null, p_version: existing ? input.version : null,
     p_submission: input.submission, p_context: preview.context,
     ...(!documentsOnly && { p_profile: profile }),
-    p_documents: { ...documents, signature,
+    p_documents: { ...build(profile, { hideIdentity: true }), signature,
       consent: { contract: true, waiver: true }, photo: false, source: "tracking" },
   });
   return trackingError(data, error) || reply({ slot: data.slot });
@@ -338,15 +346,18 @@ export async function POST(request) {
     const safeProfile = maskedProfile(current);
     let documents = data.documents;
     const oldWaiver = documents?.waiver && !travelDocuments.isCurrentWaiver(documents.waiver);
-    if (oldWaiver) {
+    const signedDate = travelDocuments.documentDate(documents?.at ?? null);
+    if (oldWaiver && signedDate) {
       const { data: departure, error: departureError } = await client.from("nexa_departures")
         .select("tour,departure_date").eq("id", ticket.departure).maybeSingle();
       if (departureError || !departure) return reply({ error: "Chưa tải được văn bản của chuyến." }, 503);
       const order = { tour: departure.tour, date: departure.departure_date.split("-").reverse().join("/") };
-      const today = documentDate.format(new Date());
-      documents = travelDocuments.withCurrentWaiver(documents, order, { profile: current }, {}, today, { maskIdentity: true });
+      documents = travelDocuments.withCurrentWaiver(documents, order, { profile: current }, {}, signedDate, { hideIdentity: true });
     }
-    if (documents) documents = { ...documents, companySeal: await companyDocumentSealUri(client) };
+    if (documents) {
+      safeProfile.identity = current.identity ? "Đã ẩn" : "";
+      documents = { ...travelDocuments.signedDocumentView(documents), companySeal: await companyDocumentSealUri(client) };
+    }
     return reply({ profile: safeProfile, version: data.version, readOnly: data.readOnly !== false, documents });
   } catch {
     return reply({ error: "Chưa tải được hồ sơ khách." }, 503);

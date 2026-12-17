@@ -4822,7 +4822,7 @@ function waiverSettings() {
     id: "waiverTemplateForm", label: "bản cam kết", template: travelDocuments.waiverTemplate(db.templates),
     sampleName: sample.profile.name,
     preview: (blocks, form, markFields) => blocks.map((block) =>
-      travelDocuments.fillWaiver(block, sample, today, { markFields, maskIdentity: true })),
+      travelDocuments.fillWaiver(block, sample, today, { markFields })),
     store(value) {
       if (!canEditSettings()) return "Bạn chưa được cấp quyền chỉnh Cài đặt.";
       if (!travelDocuments.validWaiverTemplate(value)) {
@@ -4864,11 +4864,11 @@ function documentsPage() {
 }
 
 const nexaLegalName = travelDocuments.legalName;
-function docText(o, g) {
+function docText(o, g, { date = travelDocuments.documentDate(), hideIdentity = false } = {}) {
   const order = { ...o, endDate: db.routeScheduleEnds[o.tour]?.[o.date] };
   const listPrice = travelDocuments.listedRoutePrice(db.prices, o.tour, o.date);
   return travelDocuments.build(order, { ...g, listPrice, contractCode: businessCode("HD", g.id) }, db.templates,
-    calendarDateLabel(vietnamDate.format(new Date())), { routeContracts: db.routeContracts });
+    date, { routeContracts: db.routeContracts, hideIdentity });
 }
 function documentCard(title, key, consentId, signed) {
   return `<div class="confirmation-card">
@@ -5095,7 +5095,9 @@ function signDoc(k, b, text) {
   if (/\{\{[a-z_]+\}\}/.test(text.contract))
     return alert("Hợp đồng còn thông tin chưa điền. Kiểm tra mẫu trước khi ký.");
   if (db.documents[b]) return;
-  if (orderWithGuests(k)?.guests.find((guest) => guest.id === b)?.status !== "Xác nhận")
+  const order = orderWithGuests(k);
+  const guest = order?.guests.find((entry) => entry.id === b);
+  if (guest?.status !== "Xác nhận")
     return alert("Chỉ suất đã xác nhận mới có thể ký văn bản.");
   if (["acceptContract", "acceptWaiver"].some((key) => $(key).disabled || !$(key).checked))
     return alert("Vui lòng xác nhận đã đọc và đồng ý với từng văn bản.");
@@ -5103,19 +5105,26 @@ function signDoc(k, b, text) {
     return alert("Vui lòng xác nhận thông báo bảo vệ dữ liệu cá nhân.");
   if ($("sig").dataset.ink !== "1")
     return alert("Vui lòng ký vào ô chữ ký.");
+  const signedAt = new Date();
+  const date = travelDocuments.documentDate(signedAt);
+  const current = docText(order, guest, { date });
+  if (current.contract !== text.contract || current.waiver !== text.waiver)
+    return alert("Thông tin văn bản đã thay đổi. Vui lòng mở lại và kiểm tra trước khi ký.");
   db.documents[b] = {
-    ...text,
+    ...docText(order, guest, { date, hideIdentity: true }),
     signature: $("sig").toDataURL(),
     consent: { contract: true, waiver: true, privacy: demoPrivacyNotice },
     photo: $("photoConsent").checked,
-    at: new Date().toISOString(),
+    at: signedAt.toISOString(),
   };
   save();
   docView(k, b);
 }
 function currentSignedDocuments(signed, order, guest) {
-  const date = vietnamDate.format(new Date()).split("-").reverse().join("/");
-  return travelDocuments.withCurrentWaiver(signed, order, guest, {}, date);
+  const date = travelDocuments.documentDate(signed?.at ?? null);
+  return travelDocuments.signedDocumentView(date
+    ? travelDocuments.withCurrentWaiver(signed, order, guest, {}, date, { hideIdentity: true })
+    : signed);
 }
 function printDoc(k, b) {
   const order = orderWithGuests(k);

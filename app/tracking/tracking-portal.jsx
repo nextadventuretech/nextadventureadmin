@@ -192,7 +192,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       body: JSON.stringify({ action, token: leader.token, ...fields }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    if (!response.ok) throw Object.assign(new Error(result.error), { code: result.code });
     return result;
   }
 
@@ -359,6 +359,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       submission.current = null;
       setStep(2);
     } catch (error) {
+      if (error.code === "document-date-changed") invalidateReview();
       setSubmitError(error.message || "Chưa lưu được thông tin.");
     } finally {
       setSending(false);

@@ -622,16 +622,22 @@ function vietnameseMoneyWords(amount) {
   return text[0].toLocaleUpperCase("vi") + text.slice(1);
 }
 
-function fillRouteContract(template, order, guest, date, { showPayment = true, maskIdentity = false, markFields = false } = {}) {
+function documentIdentity(value, { maskIdentity = false, hideIdentity = false } = {}) {
+  const identity = String(value ?? "").trim();
+  if (!identity) return "Chưa cung cấp";
+  if (hideIdentity) return "Đã ẩn";
+  if (maskIdentity) return "••••" + (identity.length > 4 ? identity.slice(-4) : "");
+  return identity;
+}
+
+function fillRouteContract(template, order, guest, date, { showPayment = true, markFields = false, ...identityOptions } = {}) {
   const profile = guest.profile ?? {};
-  const rawIdentity = String(profile.identity ?? "").trim();
-  const identity = rawIdentity && maskIdentity ? "••••" + rawIdentity.slice(rawIdentity.length > 4 ? -4 : rawIdentity.length) : rawIdentity;
   const fields = {
     so_hop_dong: guest.contractCode || guest.id,
     nam: date.match(/\d{4}$/)?.[0],
     ngay_ky: date,
     ho_ten_khach_hang: profile.name || guest.name || "Chưa cung cấp",
-    so_giay_to: identity || "Chưa cung cấp",
+    so_giay_to: documentIdentity(profile.identity, identityOptions),
     so_dien_thoai: profile.phone || guest.phone || "Chưa cung cấp",
     ngay_khoi_hanh: formatBirthDate(order.date),
     ngay_ket_thuc: order.endDate ? formatBirthDate(order.endDate) : undefined,
@@ -663,7 +669,7 @@ function formatDocumentBirthDate(source) {
     (_, label, date) => label + formatBirthDate(date));
 }
 
-function build(o, g, templates, date, { showPayment = true, maskIdentity = false, routeContracts } = {}) {
+function build(o, g, templates, date, { showPayment = true, routeContracts, ...identityOptions } = {}) {
   const routeTemplate = routeContractTemplate(o.tour, routeContracts);
   const profile = g.profile || {};
   const tour = `${o.tour} · Khởi hành ${o.date}`;
@@ -675,7 +681,7 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
 Địa chỉ · ${profile.address || "Chưa cung cấp"}`;
 
   return {
-    contract: routeTemplate ? fillRouteContract(routeTemplate, o, g, date, { maskIdentity }) : `${company}
+    contract: routeTemplate ? fillRouteContract(routeTemplate, o, g, date, identityOptions) : `${company}
 
 CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
@@ -697,6 +703,7 @@ Chủ tài khoản · CTCP TM VA DV DU LICH NEXT ADVENTURE
 
 BÊN B · KHÁCH HÀNG THAM GIA
 ${guest}
+Số CCCD/CMND/Hộ chiếu: ${documentIdentity(profile.identity, identityOptions)}.
 
 ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
 ${tour}
@@ -733,7 +740,7 @@ Khi áp dụng chính thức, hình thức giao kết điện tử, việc xác 
 
 ĐẠI DIỆN BÊN A · XÁC NHẬN CỦA BÊN B
 ${templates.contract || ""}`,
-    waiver: fillWaiver(waiverTemplate(templates), { profile, name: g.name }, date, { maskIdentity }),
+    waiver: fillWaiver(waiverTemplate(templates), { profile, name: g.name }, date, identityOptions),
   };
 }
 
@@ -856,17 +863,13 @@ function validWaiverTemplate(template) {
   return fields.size === waiverFields.length && waiverFields.every((field) => fields.has(field));
 }
 
-function fillWaiver(template, guest, date, { maskIdentity = false, markFields = false } = {}) {
+function fillWaiver(template, guest, date, { markFields = false, ...identityOptions } = {}) {
   const profile = guest.profile ?? {};
-  const rawIdentity = String(profile.identity || "").trim();
-  const identity = rawIdentity && maskIdentity
-    ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
-    : rawIdentity || "Chưa cung cấp";
   const fields = {
     ngay_ky: date,
     ho_ten_khach_hang: profile.name || guest.name || "Chưa cung cấp",
     ngay_sinh: formatBirthDate(profile.dob) || "Chưa cung cấp",
-    so_giay_to: identity,
+    so_giay_to: documentIdentity(profile.identity, identityOptions),
   };
   return template.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => {
     if (!Object.hasOwn(fields, field)) return token;
@@ -887,6 +890,31 @@ function withCurrentWaiver(signed, order, guest, templates, date, options) {
     "\nBản dùng để kiểm thử nội bộ. Chữ ký bên dưới lấy từ biên bản cũ.\n\nĐẠI DIỆN NEXA · XÁC NHẬN CỦA KHÁCH HÀNG",
   );
   return { ...signed, waiver };
+}
+
+const documentDateFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh" });
+
+function documentDate(value = new Date()) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? documentDateFormat.format(date) : "";
+}
+
+function signedDocumentView(signed) {
+  if (!signed) return signed;
+  const date = documentDate(signed.at ?? null);
+  const format = (source) => {
+    if (typeof source !== "string") return source;
+    // Older snapshots may contain all or part of the number.
+    const hidden = source.replace(/^(\s*(?:\[b\])?Số\s+(?:CCCD|CMND|Hộ chiếu)(?:\s*\/\s*(?:CCCD|CMND|Hộ chiếu))*\s*(?::|·)\s*(?:\[(?:b|i|u)\])?)(?:Chưa cung cấp|Đã ẩn|[•*]+[\p{L}\d]*|[\p{L}\d]+(?:[ -][\d]+)*)/gimu,
+      (match, label) => match.endsWith("Chưa cung cấp") ? match : label + "Đã ẩn");
+    if (!date) return hidden;
+    const [day, month, year] = date.split("/");
+    return hidden
+      .replace(/^(Hôm nay, ngày |“Biên bản cam kết và xác nhận” này được lập và thực hiện vào ngày )\d{1,2}\/\d{1,2}\/\d{4}(?=,)/gm, (_, prefix) => prefix + date)
+      .replace(/^(TP\. Hồ Chí Minh, ngày )\d{1,2} tháng \d{1,2} năm \d{4}/gm, (_, prefix) => `${prefix}${day} tháng ${month} năm ${year}`);
+  };
+  return { ...signed, contract: format(signed.contract), waiver: format(signed.waiver) };
 }
 
 function withoutWaiverAppendix(source) {
@@ -956,6 +984,6 @@ function itineraryRows(block) {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, validRouteScheduleEnds, listedRoutePrice, vietnameseMoneyWords, waiverTemplate, validWaiverTemplate, fillWaiver, isCurrentWaiver, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, validRouteScheduleEnds, listedRoutePrice, vietnameseMoneyWords, waiverTemplate, validWaiverTemplate, fillWaiver, isCurrentWaiver, withCurrentWaiver, documentDate, signedDocumentView, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, formatBirthDate, parseBirthDate, formatDocumentBirthDate, documentGuestName, waiverTitle, waiverPersonalLine, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;
