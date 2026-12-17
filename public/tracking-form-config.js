@@ -72,11 +72,48 @@ const trackingFormConfig = (() => {
     }));
   }
 
+  function validCatalogEntry(value) {
+    if (!isRecord(value)) return false;
+    const keys = Object.keys(value);
+    return keys.length > 0 && keys.every((key) => key === "position"
+      ? Number.isSafeInteger(value.position) && value.position >= 0
+      : key === "visible" && typeof value.visible === "boolean");
+  }
+
+  function routeCatalog(routes, settings) {
+    return [...new Set(Array.isArray(routes) ? routes : [])]
+      .filter((name) => typeof name === "string" && name.trim())
+      .map((name) => {
+        const catalog = routeSettings(settings, name)?.catalog;
+        const configured = validCatalogEntry(catalog);
+        return {
+          name,
+          position: configured ? catalog.position ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER,
+          visible: !configured || catalog.visible !== false,
+        };
+      })
+      .sort((first, second) => first.position - second.position);
+  }
+
+  function mergeScopedSettings(current, proposed, canEditFields, canEditCatalog) {
+    if (canEditFields && canEditCatalog) return proposed;
+    const fields = canEditFields ? proposed : current;
+    const catalogs = canEditCatalog ? proposed : current;
+    return Object.fromEntries([...new Set([...Object.keys(fields), ...Object.keys(catalogs)])].flatMap((route) => {
+      const settings = { ...routeSettings(fields, route) };
+      const catalog = routeSettings(catalogs, route)?.catalog;
+      if (catalog) settings.catalog = catalog;
+      else delete settings.catalog;
+      return Object.keys(settings).length ? [[route, settings]] : [];
+    }));
+  }
+
   function validSettings(settings) {
     return Boolean(isRecord(settings) && Object.entries(settings).every(([route, fields]) =>
       route.trim() && route.length <= 120 && isRecord(fields) &&
       (!Object.hasOwn(fields, "visible") || typeof fields.visible === "boolean") &&
-      Object.keys(fields).filter((key) => key !== "visible").length === Object.keys(optionsForRoute(settings, route)).length));
+      (!Object.hasOwn(fields, "catalog") || validCatalogEntry(fields.catalog)) &&
+      Object.keys(fields).filter((key) => key !== "visible" && key !== "catalog").length === Object.keys(optionsForRoute(settings, route)).length));
   }
 
   function isUnder16(birth, departure) {
@@ -85,7 +122,7 @@ const trackingFormConfig = (() => {
       Number(departure.slice(5) < birth.slice(5)) < 16;
   }
 
-  return { personalFields, emergencyFields, tripInformationFields, healthFields, manifestFields, sheetOptions, configurable, multiValueFields, formats, maxOptions, maxOptionLength, maxMultiLength, optionsForRoute, validSettings, isUnder16 };
+  return { personalFields, emergencyFields, tripInformationFields, healthFields, manifestFields, sheetOptions, configurable, multiValueFields, formats, maxOptions, maxOptionLength, maxMultiLength, optionsForRoute, routeCatalog, mergeScopedSettings, validSettings, isUnder16 };
 })();
 
 if (typeof module === "object") module.exports = trackingFormConfig;

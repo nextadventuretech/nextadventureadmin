@@ -1619,3 +1619,9 @@ dialog:has(#guestForm) {
 }
 .accounting-table-scroll { max-height: 65dvh; }
 .accounting-table-scroll th { min-width: 106px; }
+.tracking-catalog-table :is(td:first-child, th:first-child, td:nth-child(n+3), th:nth-child(n+3)) {
+  text-align: center;
+}
+.tracking-catalog-table input[type="checkbox"] { width: auto; }
+.tracking-catalog-actions { display: flex; justify-content: center; gap: 6px; }
+.tracking-catalog-actions button { min-width: 44px; min-height: 44px; }

@@ -30,8 +30,8 @@ export const scopedModules = {
   },
   settings: {
     pages: workspaceModules.settings,
-    read: ["sources", "fields", "points", "templates", "routes", "operationRoles", "operationRoleCatalog"],
-    write: ["sources", "fields", "points", "templates", "operationRoles", "operationRoleCatalog"],
+    read: ["sources", "fields", "points", "templates", "routes", "routeTracking", "operationRoles", "operationRoleCatalog"],
+    write: ["sources", "fields", "points", "templates", "routeTracking", "operationRoles", "operationRoleCatalog"],
   },
 };
 

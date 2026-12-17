@@ -2485,6 +2485,8 @@ function renderRouteTracking() {
       const choices = [...new Set(String(fields.get("options-" + key) ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
       return [[key, { format, options: choices, ...visibility }]];
     }));
+    const catalog = Object.hasOwn(db.routeTracking, route) ? db.routeTracking[route]?.catalog : undefined;
+    if (catalog) values.catalog = catalog;
     const updated = { ...db.routeTracking, [route]: values };
     if (!Object.keys(values).length) delete updated[route];
     const status = form.querySelector("[data-tracking-config-status]");
@@ -4151,6 +4153,7 @@ function settings() {
     "Nguồn khách": sourceSettings,
     "Mẫu hợp đồng": templateSettings,
     "Bản cam kết": waiverSettings,
+    "Quản trị Tracking": trackingCatalogSettings,
     "Cấu hình form": configPage,
     "Chức vụ vận hành tour": operationRoleSettings,
     ...(isOwner() ? {
@@ -4165,6 +4168,74 @@ function settings() {
       aria-pressed="${section === settingsSection}">${section}</button>`).join("")}
   </nav>`);
   sections[settingsSection]();
+}
+
+function trackingCatalogSettings() {
+  const routes = trackingFormConfig.routeCatalog(db.routes, db.routeTracking);
+  $("main").insertAdjacentHTML("beforeend", `<form class="panel" id="tracking-catalog-settings">
+    <h3>Quản trị Tracking</h3>
+    <div class="scroll"><table class="tracking-catalog-table">
+      <thead><tr><th scope="col">Thứ tự</th><th scope="col">Cung đường</th>
+        <th scope="col">Hiển thị trên Tracking</th><th scope="col">Sắp xếp</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <p><button type="submit" disabled>Lưu</button></p>
+  </form>`);
+  const form = $("tracking-catalog-settings");
+  const body = form.querySelector("tbody");
+  const submit = form.querySelector('[type="submit"]');
+  let previousRoutes = routes.map((route) => ({ ...route }));
+  const markChanges = () => {
+    submit.disabled = routes.every(({ name, visible }, index) =>
+      previousRoutes[index].name === name && previousRoutes[index].visible === visible);
+  };
+  const paint = () => {
+    body.innerHTML = routes.map(({ name, visible }, index) => `<tr data-tracking-index="${index}">
+      <td>${index + 1}</td><th scope="row">${esc(name)}</th>
+      <td><input type="checkbox" aria-label="Hiển thị ${esc(name)} trên Tracking" ${visible ? "checked" : ""}></td>
+      <td><div class="tracking-catalog-actions">
+        <button type="button" class="alt" data-tracking-move="-1" aria-label="Đưa ${esc(name)} lên" ${index === 0 ? "disabled" : ""}>↑</button>
+        <button type="button" class="alt" data-tracking-move="1" aria-label="Đưa ${esc(name)} xuống" ${index === routes.length - 1 ? "disabled" : ""}>↓</button>
+      </div></td>
+    </tr>`).join("") || '<tr><td colspan="4">Chưa có cung đường.</td></tr>';
+  };
+  body.onchange = (event) => {
+    if (!event.target.matches('input[type="checkbox"]')) return;
+    const index = Number(event.target.closest("tr").dataset.trackingIndex);
+    routes[index].visible = event.target.checked;
+    markChanges();
+  };
+  body.onclick = (event) => {
+    const button = event.target.closest("[data-tracking-move]");
+    if (!button || button.disabled) return;
+    const index = Number(button.closest("tr").dataset.trackingIndex);
+    const direction = button.dataset.trackingMove;
+    const target = index + Number(direction);
+    [routes[index], routes[target]] = [routes[target], routes[index]];
+    paint();
+    const row = body.rows[target];
+    (row.querySelector(`[data-tracking-move="${direction}"]:enabled`) ?? row.querySelector("[data-tracking-move]:enabled"))?.focus();
+    markChanges();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!canEditSettings() || submit.disabled) return;
+    const reordered = routes.some(({ name }, index) => previousRoutes[index].name !== name);
+    const previousVisibility = new Map(previousRoutes.map(({ name, visible }) => [name, visible]));
+    const changes = routes.flatMap(({ name, visible }, position) => {
+      const visibilityChanged = previousVisibility.get(name) !== visible;
+      if (!reordered && !visibilityChanged) return [];
+      const settings = Object.hasOwn(db.routeTracking, name) ? db.routeTracking[name] : {};
+      return [[name, { ...settings, catalog: { ...settings?.catalog,
+        ...(reordered && { position }), ...(visibilityChanged && { visible }),
+      } }]];
+    });
+    db.routeTracking = { ...db.routeTracking, ...Object.fromEntries(changes) };
+    previousRoutes = routes.map((route) => ({ ...route }));
+    markChanges();
+    save();
+  };
+  paint();
 }
 
 const defaultOperationRoles = ["Guide chính", "Guide hỗ trợ", "Porter"];

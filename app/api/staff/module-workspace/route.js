@@ -168,6 +168,10 @@ export async function PUT(request) {
     return reply({ error: "Danh sách nhân sự hoặc chức vụ vận hành chưa hợp lệ." }, 400);
   }
   const current = data.state ?? {};
+  if (Object.hasOwn(changes, "routeTracking")) {
+    changes.routeTracking = trackingFormConfig.mergeScopedSettings(current.routeTracking ?? {}, changes.routeTracking,
+      scopes.includes("operations"), scopes.includes("settings"));
+  }
   const ordersAccess = scopes.includes("customer_service");
   for (const key of ["sources", "fields", "prices", "routes", "credits", "refunds", "expenses", "operationRoles", "operationRoleCatalog"]) {
     if (Object.hasOwn(changes, key) && !Array.isArray(changes[key])) return reply({ error: "Dữ liệu danh sách không hợp lệ." }, 400);
