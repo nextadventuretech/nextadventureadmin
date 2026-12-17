@@ -1,6 +1,13 @@
+import "../public/mobile-form.css";
+
 export const metadata = {
   title: "Quản lý | Next Adventure",
-  icons: { icon: "/nexa-mountain.png" },
+  manifest: "/manage.webmanifest",
+  icons: {
+    icon: "/nexa-mountain.png",
+    apple: { url: "/nexa-app-180.png", sizes: "180x180", type: "image/png" },
+  },
+  appleWebApp: { capable: true, title: "Next Adventure" },
 };
 export default function Layout({ children }) {
   return (

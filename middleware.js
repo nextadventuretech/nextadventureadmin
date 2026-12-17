@@ -7,7 +7,8 @@ import routes from "./public/manage-routes";
 const ownerWorkspacePaths = new Set([
   "/workspace.html", "/accounts", "/api/guest-links", "/api/admin/tour-prices",
 ]);
-const workspaceAssets = new Set(["/workspace.css", "/legal-documents.css", "/workspace.js", "/workspace-xlsx.js", "/travel-documents.js", "/manage-routes.js", "/tracking-form-config.js", "/nexa-brand.png", "/nexa-mountain.png"]);
+const workspaceAssets = new Set(["/workspace.css", "/legal-documents.css", "/mobile-form.css", "/workspace.js", "/workspace-xlsx.js", "/travel-documents.js", "/manage-routes.js", "/tracking-form-config.js", "/nexa-brand.png", "/nexa-mountain.png"]);
+const appIcons = new Set(["/nexa-app-180.png", "/nexa-app-192.png", "/nexa-app-512.png"]);
 const trackingHostname = "tracking.nextadventure.vn";
 
 export async function middleware(request) {
@@ -18,6 +19,9 @@ export async function middleware(request) {
   const path = request.nextUrl.pathname;
   const publicHeaders = { ...headers, "Referrer-Policy": "no-referrer" };
   const hostname = request.headers.get("host")?.split(":")[0].toLowerCase();
+  if (appIcons.has(path) || path === "/tracking.webmanifest" || path === "/manage.webmanifest") {
+    return NextResponse.next({ headers: { "X-Robots-Tag": "noindex" } });
+  }
   if (hostname === "manage.nextadventure.vn" && path === "/tracking") {
     const portal = new URL(`https://${trackingHostname}/`);
     portal.search = request.nextUrl.search;

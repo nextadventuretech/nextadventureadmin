@@ -1,0 +1,5 @@
+@media (max-width: 840px), (hover: none) and (pointer: coarse) {
+  :root body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea, [contenteditable="true"]) {
+    font-size: max(16px, 1em);
+  }
+}

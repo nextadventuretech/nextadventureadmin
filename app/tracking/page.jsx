@@ -9,6 +9,8 @@ import "./tracking.css";
 export const metadata = {
   title: "Thông tin chuyến đi | NEXA",
   description: "Tìm chuyến và điền thông tin tham gia cùng NEXA.",
+  manifest: "/tracking.webmanifest",
+  appleWebApp: { capable: true, title: "Nexa Tracking" },
   robots: { index: false, follow: false },
 };
 
