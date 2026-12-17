@@ -4727,32 +4727,38 @@ function bindColumnFilterMenus(table, labels, state, options, update) {
         <div class="operations-filter-actions"><button type="button" class="alt" data-close>Hủy</button> <button type="submit">Áp dụng</button></div>`;
       header.append(form);
       button.setAttribute("aria-expanded", "true");
-      const anchor = button.getBoundingClientRect();
-      if (typeof form.showPopover === "function") {
-        form.setAttribute("popover", "manual");
-        form.showPopover();
+      const canPopover = typeof form.showPopover === "function";
+      const place = () => {
+        const anchor = button.getBoundingClientRect();
         form.style.left = Math.max(8, Math.min(anchor.left, window.innerWidth - form.offsetWidth - 8)) + "px";
         const below = anchor.bottom + 4;
-        form.style.top = (below + form.offsetHeight <= window.innerHeight - 8
-          ? below : Math.max(8, anchor.top - form.offsetHeight - 4)) + "px";
+        form.style.top = Math.max(8, below + form.offsetHeight <= window.innerHeight - 8
+          ? below : anchor.top - form.offsetHeight - 4) + "px";
+      };
+      if (canPopover) {
+        form.setAttribute("popover", "manual");
+        form.showPopover();
+        place();
       } else {
         form.style.insetBlockStart = `${button.offsetTop + button.offsetHeight + 4}px`;
       }
       const dismissOutside = (event) => { if (!header.contains(event.target)) close(); };
-      const dismissOnScroll = (event) => {
-        if (!(event.target instanceof Node) || !form.contains(event.target)) close();
+      const onScroll = (event) => {
+        if (event.target instanceof Node && form.contains(event.target)) return;
+        if (canPopover) place();
+        else close();
       };
       const close = () => {
         form.remove();
         button.setAttribute("aria-expanded", "false");
         document.removeEventListener("click", dismissOutside);
-        window.removeEventListener("scroll", dismissOnScroll, true);
+        window.removeEventListener("scroll", onScroll, true);
         window.removeEventListener("resize", close);
         closeColumnFilter = null;
       };
       closeColumnFilter = close;
       document.addEventListener("click", dismissOutside);
-      window.addEventListener("scroll", dismissOnScroll, true);
+      window.addEventListener("scroll", onScroll, true);
       window.addEventListener("resize", close);
       const selectAll = form.querySelector("[data-select-all]");
       const checkboxes = [...form.querySelectorAll('[name="filterValue"]')];
