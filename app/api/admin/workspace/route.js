@@ -6,7 +6,7 @@ import { reply } from "../../../guest-links-db";
 import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRoutePhotos } from "../../../route-photos";
-import { validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts } from "../../../scoped-workspace";
+import { validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts, validRouteScheduleEnds } from "../../../scoped-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory, readCustomerProfile, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
 import { readBusinessCodes } from "../../../business-codes";
@@ -236,6 +236,7 @@ export async function PUT(request) {
     || !Array.isArray(state.orders) || !state.orders.every((order) =>
       Array.isArray(order?.guests) && /^NX-ORD-[0-9]+$/.test(order.id))
     || (Object.hasOwn(state, "routeSchedules") && !validRouteSchedules(state.routeSchedules))
+    || (Object.hasOwn(state, "routeScheduleEnds") && !validRouteScheduleEnds(state.routeScheduleEnds))
     || (Object.hasOwn(state, "operationRoleCatalog") && !validOperationRoles(state.operationRoleCatalog))
     || (Object.hasOwn(state, "operationRoles") && !validOperationRoles(state.operationRoles))
     || (Object.hasOwn(state, "guideAssignments") && !validOperationsPeople(state.guideAssignments))

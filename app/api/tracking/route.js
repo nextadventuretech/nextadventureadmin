@@ -143,10 +143,22 @@ function signatureImage(strokes) {
 const documentDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh" });
 
 async function buildDocuments(client, context, profile, date, verified, contractCode) {
-  const { data, error } = await client.from("nexa_workspace_state").select("contracts:state->routeContracts").eq("id", 1).single();
+  const { data, error } = await client.from("nexa_workspace_state")
+    .select("contracts:state->routeContracts,prices:state->prices,ends:state->routeScheduleEnds").eq("id", 1).single();
   if (error) return null;
-  return travelDocuments.build({ id: context.order, tour: context.tour, date: context.date.split("-").reverse().join("/") },
-    { id: context.booking, contractCode, profile, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
+  let listPrice;
+  if (travelDocuments.routeContractTemplate(context.tour, data.contracts ?? {})) {
+    const native = uuid.test(context.order);
+    const booking = native
+      ? await client.from("nexa_bookings").select("service").eq("id", context.booking).eq("order_id", context.order).maybeSingle()
+      : await client.from("nexa_orders").select("guests:legacy_detail->guests").eq("legacy_code", context.order).maybeSingle();
+    if (booking.error) return null;
+    const service = native ? booking.data?.service : booking.data?.guests?.find((guest) => guest.id === context.booking)?.service;
+    listPrice = travelDocuments.listedRoutePrice(data.prices, context.tour, context.date, service);
+  }
+  return travelDocuments.build({ id: context.order, tour: context.tour, date: travelDocuments.formatBirthDate(context.date),
+    endDate: data.ends?.[context.tour]?.[context.date] },
+    { id: context.booking, contractCode, profile, listPrice, price: Number(context.price ?? 0), deposit: context.deposit, paid: Number(context.paid) },
     context.templates, date, { showPayment: verified, maskIdentity: true, routeContracts: data.contracts ?? {} });
 }
 

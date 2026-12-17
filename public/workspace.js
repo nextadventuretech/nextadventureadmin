@@ -50,6 +50,7 @@ const mapFields = [
   "points",
   "routeServices",
   "routeSchedules",
+  "routeScheduleEnds",
   "routePhotos",
   "routeColors",
   "routeTracking",
@@ -100,6 +101,7 @@ function normalizeWorkspace(state) {
     points: {},
     routeServices: {},
     routeSchedules: {},
+    routeScheduleEnds: {},
     routePhotos: {},
     routeColors: {},
     routeTracking: {},
@@ -251,7 +253,7 @@ async function fetchWorkspaceResponse(path, options) {
 }
 
 const mergeableWorkspaceFields = new Set([
-  "assignments", "guideAssignments", "points", "routeServices", "routeSchedules", "routePhotos",
+  "assignments", "guideAssignments", "points", "routeServices", "routeSchedules", "routeScheduleEnds", "routePhotos",
   "routeTracking", "routeContracts", "routeColors", "routeServiceLabels", "retiredRouteServices", "templates", "routes", "sources",
   "operationRoles", "operationRoleCatalog", "vatRate", "prices", "fields",
 ]);
@@ -2107,6 +2109,7 @@ let priceRoute = "";
 let routeDetailTab = "prices";
 let scheduleMonth = "";
 const scheduleDrafts = new Map();
+const scheduleEndDrafts = new Map();
 let editPriceDate = "";
 let savingTourPrice = false;
 const servicePrices = [["base", "Chân núi", "pb"], ["one", "Một chiều", "po"], ["round", "Hai chiều", "pr"]];
@@ -2309,9 +2312,8 @@ function renderRouteContract() {
   const localToday = vietnamDate.format(new Date());
   const today = calendarDateLabel(localToday);
   const sampleDate = db.routeSchedules[tour]?.find((day) => day >= localToday) || localToday;
-  const order = { tour, date: sampleDate, endDate: sampleDate };
-  const sample = { contractCode: "NX-HD-MẪU", name: "Khách mẫu",
-    listPrice: 1190000, listPriceInWords: "Một triệu một trăm chín mươi nghìn" };
+  const order = { tour, date: sampleDate, endDate: db.routeScheduleEnds[tour]?.[sampleDate] };
+  const sample = { contractCode: "NX-HD-MẪU", name: "Khách mẫu" };
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<section class="panel">
     <form id="routeContractForm" class="route-contract-editor">
@@ -2320,6 +2322,11 @@ function renderRouteContract() {
         <button type="button" class="alt" data-add-contract-block>+ Thêm đoạn</button>
         <button type="submit">Lưu hợp đồng</button>
       </div>
+      <div class="grid">
+        <label>Ngày khởi hành xem trước<select name="previewDate">${departureOptions(tour, sampleDate)}</select></label>
+        <label>Gói xem trước<select name="previewService">${activeServices(tour, [...servicePrices, ...customServices(tour).map((name) => [`custom:${name}`, name])]).map(([key]) => `<option value="${esc(key)}">${esc(routeServiceLabel(tour, key))}</option>`).join("")}</select></label>
+      </div>
+      <label class="route-contract-field-toggle"><input name="markFields" type="checkbox"> Đánh dấu dữ liệu tự điền bằng {…}</label>
       <p role="status"></p>
       <div data-contract-canvas></div>
     </form>
@@ -2331,7 +2338,11 @@ function renderRouteContract() {
     if (editing !== -1) blocks[editing] = $("routeContractText").value.trim();
   };
   const renderPaper = () => {
-    const rendered = blocks.map((block) => travelDocuments.fillRouteContract(block, order, sample, today));
+    order.date = form.elements.previewDate.value || sampleDate;
+    order.endDate = (scheduleEndDrafts.get(tour) ?? db.routeScheduleEnds[tour])?.[order.date];
+    sample.listPrice = travelDocuments.listedRoutePrice(db.prices, tour, order.date, form.elements.previewService.value);
+    const markFields = form.elements.markFields.checked;
+    const rendered = blocks.map((block) => travelDocuments.fillRouteContract(block, order, sample, today, { markFields }));
     canvas.innerHTML = documentLayout(rendered.join("\n\n"), "", sample.name, rendered);
     if (editing === -1) return;
     const section = canvas.querySelector(`[data-contract-block="${editing}"]`);
@@ -2349,6 +2360,12 @@ function renderRouteContract() {
     </div>`);
     $("routeContractText").focus();
   };
+  for (const field of [form.elements.previewDate, form.elements.previewService, form.elements.markFields]) {
+    field.onchange = () => {
+      syncBlock();
+      renderPaper();
+    };
+  }
   canvas.onclick = (event) => {
     const format = event.target.closest("[data-contract-format]");
     if (format) {
@@ -2569,7 +2586,8 @@ function renderRouteSchedule() {
   const route = priceRoute;
   const saved = Object.hasOwn(db.routeSchedules, route) ? db.routeSchedules[route] : [];
   const dates = scheduleDrafts.get(route) ?? new Set(saved);
-  const dirty = dates.size !== saved.length || saved.some((date) => !dates.has(date));
+  const ends = scheduleEndDrafts.get(route) ?? { ...db.routeScheduleEnds[route] };
+  const dirty = dates.size !== saved.length || saved.some((date) => !dates.has(date)) || scheduleEndDrafts.has(route);
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<div class="route-schedule">
     <section class="panel route-calendar">
@@ -2581,17 +2599,34 @@ function renderRouteSchedule() {
     <section class="panel route-schedule-dates">
       <h3>Ngày khởi hành đã thêm</h3>
       ${dates.size ? `<ul>${[...dates].sort().map((date) => `<li><time datetime="${esc(date)}">${esc(calendarDateLabel(date))}</time>
+        <label>Ngày kết thúc<input type="date" min="${esc(date)}" data-schedule-end="${esc(date)}" value="${esc(ends[date] ?? "")}"></label>
         <button type="button" class="alt" data-schedule-date="${esc(date)}" aria-label="Bỏ ngày ${esc(calendarDateLabel(date))}">×</button></li>`).join("")}</ul>`
         : '<p class="muted">Cung này chưa có ngày khởi hành.</p>'}
+      <p role="status" data-schedule-status></p>
     </section>
   </div>`);
   const panel = main.lastElementChild;
+  panel.oninput = (event) => {
+    const { scheduleEnd } = event.target.dataset;
+    if (!scheduleEnd) return;
+    if (event.target.value) ends[scheduleEnd] = event.target.value;
+    else delete ends[scheduleEnd];
+    scheduleEndDrafts.set(route, ends);
+    panel.querySelector("[data-schedule-save]").disabled = false;
+  };
   panel.onclick = (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     if (button.hasAttribute("data-schedule-save")) {
+      const next = { ...db.routeScheduleEnds, [route]: ends };
+      if (!travelDocuments.validRouteScheduleEnds(next)) {
+        panel.querySelector("[data-schedule-status]").textContent = "Ngày kết thúc phải bằng hoặc sau ngày khởi hành.";
+        return;
+      }
       db.routeSchedules = { ...db.routeSchedules, [route]: [...dates].sort() };
+      db.routeScheduleEnds = next;
       scheduleDrafts.delete(route);
+      scheduleEndDrafts.delete(route);
       save();
     } else if (button.dataset.scheduleMonth) {
       scheduleMonth = shiftCalendarMonth(scheduleMonth, Number(button.dataset.scheduleMonth));
@@ -4797,7 +4832,9 @@ function documentsPage() {
 
 const nexaLegalName = travelDocuments.legalName;
 function docText(o, g) {
-  return travelDocuments.build(o, { ...g, contractCode: businessCode("HD", g.id) }, db.templates,
+  const order = { ...o, endDate: db.routeScheduleEnds[o.tour]?.[o.date] };
+  const listPrice = travelDocuments.listedRoutePrice(db.prices, o.tour, o.date, g.service);
+  return travelDocuments.build(order, { ...g, listPrice, contractCode: businessCode("HD", g.id) }, db.templates,
     calendarDateLabel(vietnamDate.format(new Date())), { routeContracts: db.routeContracts });
 }
 function documentCard(title, key, consentId, signed) {

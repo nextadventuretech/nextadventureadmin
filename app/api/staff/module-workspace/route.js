@@ -2,7 +2,7 @@ import trackingFormConfig from "../../../../public/tracking-form-config";
 import { createClient } from "@supabase/supabase-js";
 import { ownerWorkspaceCookie } from "../../../owner-workspace";
 import { validRoutePhotos } from "../../../route-photos";
-import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts } from "../../../scoped-workspace";
+import { workspaceAccess, validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts, validRouteScheduleEnds } from "../../../scoped-workspace";
 import { reply } from "../../../guest-links-db";
 import { orderChange, validOrderChange } from "../../../order-change-db";
 import { applyOrderWorkspace } from "../../../staff-order-workspace";
@@ -132,6 +132,9 @@ export async function PUT(request) {
   const changes = pick(state, policy.write);
   if (Object.hasOwn(changes, "routeSchedules") && !validRouteSchedules(changes.routeSchedules)) {
     return reply({ error: "Lịch khởi hành không hợp lệ." }, 400);
+  }
+  if (Object.hasOwn(changes, "routeScheduleEnds") && !validRouteScheduleEnds(changes.routeScheduleEnds)) {
+    return reply({ error: "Ngày kết thúc không hợp lệ." }, 400);
   }
   if (Object.hasOwn(changes, "routeTracking") && !trackingFormConfig.validSettings(changes.routeTracking)) {
     return reply({ error: "Danh sách lựa chọn Tracking không hợp lệ." }, 400);

@@ -578,7 +578,49 @@ function validRouteContracts(value) {
       && typeof text === "string" && text.length <= 18000);
 }
 
-function fillRouteContract(template, order, guest, date, { showPayment = true, maskIdentity = false } = {}) {
+function validRouteScheduleEnds(value) {
+  const date = (text) => typeof text === "string" && /^\d{4}-\d{2}-\d{2}$/.test(text)
+    && parseBirthDate(formatBirthDate(text)) === text;
+  return value && typeof value === "object" && !Array.isArray(value)
+    && Object.entries(value).every(([tour, dates]) => tour.trim() && tour.length <= 120
+      && dates && typeof dates === "object" && !Array.isArray(dates)
+      && Object.entries(dates).every(([start, end]) => date(start) && date(end) && end >= start));
+}
+
+function listedRoutePrice(prices, tour, departure, service) {
+  if (typeof service !== "string" || !service || !/^\d{4}-\d{2}-\d{2}$/.test(departure ?? "")) return undefined;
+  const row = (prices ?? []).filter((item) => item.name === tour && item.from <= departure)
+    .sort((a, b) => b.from.localeCompare(a.from))[0];
+  const price = service.startsWith("custom:") ? row?.extra?.[service] : row?.[service];
+  return Number.isSafeInteger(price) && price >= 0 ? price : undefined;
+}
+
+function vietnameseMoneyWords(amount) {
+  if (!Number.isSafeInteger(amount) || amount < 0) return undefined;
+  if (amount === 0) return "Không";
+  const digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+  const units = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ"];
+  const groups = [];
+  for (let n = amount; n > 0; n = Math.floor(n / 1000)) groups.push(n % 1000);
+  const words = [];
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const group = groups[index];
+    if (!group) continue;
+    const hundreds = Math.floor(group / 100);
+    const tens = Math.floor(group / 10) % 10;
+    const ones = group % 10;
+    if (hundreds || words.length) words.push(digits[hundreds], "trăm");
+    if (tens > 1) words.push(digits[tens], "mươi");
+    else if (tens === 1) words.push("mười");
+    else if (ones && (hundreds || words.length)) words.push("lẻ");
+    if (ones) words.push(ones === 1 && tens > 1 ? "mốt" : ones === 5 && tens > 0 ? "lăm" : digits[ones]);
+    if (units[index]) words.push(units[index]);
+  }
+  const text = words.join(" ");
+  return text[0].toLocaleUpperCase("vi") + text.slice(1);
+}
+
+function fillRouteContract(template, order, guest, date, { showPayment = true, maskIdentity = false, markFields = false } = {}) {
   const profile = guest.profile ?? {};
   const rawIdentity = String(profile.identity ?? "").trim();
   const identity = rawIdentity && maskIdentity ? "••••" + rawIdentity.slice(rawIdentity.length > 4 ? -4 : rawIdentity.length) : rawIdentity;
@@ -594,9 +636,13 @@ function fillRouteContract(template, order, guest, date, { showPayment = true, m
     so_luong_khach: "1",
     gia_niem_yet: showPayment && Number.isFinite(guest.listPrice) ? formatMoney.format(guest.listPrice) : undefined,
     tong_gia_tri_niem_yet: showPayment && Number.isFinite(guest.listPrice) ? formatMoney.format(guest.listPrice) : undefined,
-    tong_gia_tri_niem_yet_bang_chu: showPayment ? guest.listPriceInWords : undefined,
+    tong_gia_tri_niem_yet_bang_chu: showPayment ? vietnameseMoneyWords(guest.listPrice) : undefined,
   };
-  return template.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => Object.hasOwn(fields, field) ? fields[field] ?? token : token);
+  return template.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => {
+    const value = Object.hasOwn(fields, field) ? fields[field] : undefined;
+    if (value == null) return token;
+    return markFields ? `{${value}}` : value;
+  });
 }
 function formatBirthDate(value) {
   return String(value ?? "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
@@ -631,7 +677,7 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
     ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
     : rawIdentity || "Chưa cung cấp";
   return {
-    contract: routeTemplate ? fillRouteContract(routeTemplate, o, g, date, { showPayment, maskIdentity }) : `${company}
+    contract: routeTemplate ? fillRouteContract(routeTemplate, o, g, date, { maskIdentity }) : `${company}
 
 CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
@@ -879,6 +925,6 @@ function itineraryRows(block) {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, validRouteScheduleEnds, listedRoutePrice, vietnameseMoneyWords, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;
