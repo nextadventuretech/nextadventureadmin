@@ -53,6 +53,7 @@ const mapFields = [
   "routePhotos",
   "routeColors",
   "routeTracking",
+  "routeContracts",
   "routeServiceLabels",
   "retiredRouteServices",
   "documents",
@@ -102,6 +103,7 @@ function normalizeWorkspace(state) {
     routePhotos: {},
     routeColors: {},
     routeTracking: {},
+    routeContracts: {},
     routeServiceLabels: {},
     retiredRouteServices: {},
     documents: {},
@@ -250,7 +252,7 @@ async function fetchWorkspaceResponse(path, options) {
 
 const mergeableWorkspaceFields = new Set([
   "assignments", "guideAssignments", "points", "routeServices", "routeSchedules", "routePhotos",
-  "routeTracking", "routeColors", "routeServiceLabels", "retiredRouteServices", "templates", "routes", "sources",
+  "routeTracking", "routeContracts", "routeColors", "routeServiceLabels", "retiredRouteServices", "templates", "routes", "sources",
   "operationRoles", "operationRoleCatalog", "vatRate", "prices", "fields",
 ]);
 
@@ -2262,7 +2264,7 @@ function openRoutePricing(name) {
 }
 
 function renderRouteDetail() {
-  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"], ["photo", "Ảnh cung"], ["tracking", "Tracking"]];
+  const tabs = [["prices", "Bảng giá"], ["schedule", "Lịch trình"], ["photo", "Ảnh cung"], ["tracking", "Tracking"], ["contracts", "Hợp đồng"]];
   const main = $("main");
   main.insertAdjacentHTML("beforeend", `<div class="route-detail-tabs" role="tablist" aria-label="Chi tiết cung">
     ${tabs.map(([key, label]) => `<button type="button" id="route-tab-${key}" role="tab"
@@ -2292,10 +2294,106 @@ function renderRouteDetail() {
   if (routeDetailTab === "prices") priceList();
   else if (routeDetailTab === "schedule") renderRouteSchedule();
   else if (routeDetailTab === "tracking") renderRouteTracking();
+  else if (routeDetailTab === "contracts") renderRouteContract();
   else renderRoutePhoto();
   main.lastElementChild.id = "route-detail-panel";
   main.lastElementChild.setAttribute("role", "tabpanel");
   main.lastElementChild.setAttribute("aria-labelledby", "route-tab-" + routeDetailTab);
+}
+
+function renderRouteContract() {
+  const tour = priceRoute;
+  const template = travelDocuments.routeContractTemplate(tour, db.routeContracts)
+    || "HỢP ĐỒNG DU LỊCH TRONG NƯỚC\nSố: {{so_hop_dong}}\n\nHọ và tên: {{ho_ten_khach_hang}}";
+  const blocks = travelDocuments.documentBlocks(template);
+  const localToday = vietnamDate.format(new Date());
+  const today = calendarDateLabel(localToday);
+  const sampleDate = db.routeSchedules[tour]?.find((day) => day >= localToday) || localToday;
+  const order = { tour, date: sampleDate, endDate: sampleDate };
+  const sample = { contractCode: "NX-HD-MẪU", name: "Khách mẫu",
+    listPrice: 1190000, listPriceInWords: "Một triệu một trăm chín mươi nghìn" };
+  const main = $("main");
+  main.insertAdjacentHTML("beforeend", `<section class="panel">
+    <form id="routeContractForm" class="route-contract-editor">
+      <div class="route-contract-toolbar">
+        <p class="muted">Bản xem trước dùng dữ liệu mẫu. Bấm Sửa đoạn để chỉnh trực tiếp trên trang hợp đồng.</p>
+        <button type="button" class="alt" data-add-contract-block>+ Thêm đoạn</button>
+        <button type="submit">Lưu hợp đồng</button>
+      </div>
+      <p role="status"></p>
+      <div data-contract-canvas></div>
+    </form>
+  </section>`);
+  const form = $("routeContractForm");
+  const canvas = form.querySelector("[data-contract-canvas]");
+  let editing = -1;
+  const syncBlock = () => {
+    if (editing !== -1) blocks[editing] = $("routeContractText").value.trim();
+  };
+  const renderPaper = () => {
+    const rendered = blocks.map((block) => travelDocuments.fillRouteContract(block, order, sample, today));
+    canvas.innerHTML = documentLayout(rendered.join("\n\n"), "", sample.name, rendered);
+    if (editing === -1) return;
+    const section = canvas.querySelector(`[data-contract-block="${editing}"]`);
+    section.classList.add("is-editing");
+    section.insertAdjacentHTML("beforeend", `<div class="route-contract-controls">
+      <div class="route-contract-format" role="group" aria-label="Định dạng chữ">
+        <button type="button" class="alt" data-contract-format="b" aria-label="In đậm"><strong>B</strong></button>
+        <button type="button" class="alt" data-contract-format="i" aria-label="In nghiêng"><em>I</em></button>
+        <button type="button" class="alt" data-contract-format="u" aria-label="Gạch chân"><u>U</u></button>
+        <button type="button" class="alt" data-finish-contract-block>Xong</button>
+      </div>
+      <label for="routeContractText">Nội dung đoạn</label>
+      <textarea id="routeContractText" rows="8" maxlength="18000">${esc(blocks[editing])}</textarea>
+      <small>Giữ các ô {{...}} để hợp đồng tự điền thông tin từ đơn.</small>
+    </div>`);
+    $("routeContractText").focus();
+  };
+  canvas.onclick = (event) => {
+    const format = event.target.closest("[data-contract-format]");
+    if (format) {
+      const input = $("routeContractText");
+      const { selectionStart: start, selectionEnd: end } = input;
+      const selected = input.value.slice(start, end);
+      const style = format.dataset.contractFormat;
+      const marker = "[" + style + "]";
+      const decorated = selected.replace(/[^\n]+/g, (line) => marker + line + "[/" + style + "]");
+      input.setRangeText(decorated || marker + "[/" + style + "]", start, end, "end");
+      if (!selected) input.setSelectionRange(start + marker.length, start + marker.length);
+      input.focus();
+      return;
+    }
+    const trigger = event.target.closest("[data-edit-contract-block]");
+    const done = event.target.closest("[data-finish-contract-block]");
+    if (!trigger && !done) return;
+    syncBlock();
+    const last = editing;
+    editing = done ? -1 : Number(trigger.closest("[data-contract-block]").dataset.contractBlock);
+    renderPaper();
+    if (done) canvas.querySelector(`[data-contract-block="${last}"] button`).focus();
+  };
+  form.querySelector("[data-add-contract-block]").onclick = () => {
+    syncBlock();
+    editing = blocks.length;
+    blocks.push("");
+    renderPaper();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    syncBlock();
+    const value = blocks.filter(Boolean).join("\n\n");
+    const next = { ...db.routeContracts, [tour]: value };
+    if (!value) delete next[tour];
+    if (!travelDocuments.validRouteContracts(next)) {
+      form.querySelector('[role="status"]').textContent = "Kiểm tra nội dung hợp đồng.";
+      return;
+    }
+    db.routeContracts = next;
+    save();
+    editing = -1;
+    renderPaper();
+  };
+  renderPaper();
 }
 
 function renderRouteTracking() {
@@ -4699,7 +4797,8 @@ function documentsPage() {
 
 const nexaLegalName = travelDocuments.legalName;
 function docText(o, g) {
-  return travelDocuments.build(o, { ...g, contractCode: businessCode("HD", g.id) }, db.templates, vietnamDate.format(new Date()).split("-").reverse().join("/"));
+  return travelDocuments.build(o, { ...g, contractCode: businessCode("HD", g.id) }, db.templates,
+    calendarDateLabel(vietnamDate.format(new Date())), { routeContracts: db.routeContracts });
 }
 function documentCard(title, key, consentId, signed) {
   return `<div class="confirmation-card">
@@ -4713,43 +4812,55 @@ function documentCard(title, key, consentId, signed) {
   </div>`;
 }
 
-function documentLayout(source, signature = "", guestName = "") {
+function documentLayout(source, signature = "", guestName = "", editableBlocks) {
   const name = travelDocuments.documentGuestName(source, guestName);
   const signatureImage = signature ? `<img src="${esc(signature)}" alt="Chữ ký khách hàng">` : "";
   const companySeal = `<img src="${location.origin}/api/admin/workspace?documentSeal=1"
     alt="Chữ ký và con dấu Next Adventure" onerror="this.hidden=true">`;
   const nameLabel = name ? `<span class="legal-signature-name">${esc(name)}</span>` : "";
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = travelDocuments.documentBlocks(source);
+  const blocks = editableBlocks ?? travelDocuments.documentBlocks(source);
+  const styled = (value) => travelDocuments.documentTextRuns(value).map(({ style, text }) =>
+    style ? `<${style}>${esc(text)}</${style}>` : esc(text)).join("");
   let hasSignatureBlock = false;
   const sections = blocks.map((block, index) => {
+    const signatureColumns = travelDocuments.contractSignatureColumns(block);
+    if (signatureColumns) {
+      hasSignatureBlock = true;
+      return `<footer class="legal-signatures">${signatureColumns.map(([title, party, instruction, signer], i) =>
+        `<div${i === 0 ? ' class="legal-company-signature"' : ""}><strong>${styled(title)}</strong>
+          <p>${styled(party)}</p><p><i>${styled(instruction)}</i></p>
+          ${i === 0 ? companySeal : signatureImage}<span class="legal-signature-name">${styled(signer)}</span></div>`
+      ).join("")}</footer>`;
+    }
     const cancellation = travelDocuments.cancellationTable(block);
     if (cancellation) return `<section class="legal-cancellation"><h5>${esc(cancellation.heading)}</h5>
       <p>${esc(cancellation.intro)}</p>
       <table class="legal-itinerary" aria-label="Phí hủy tour"><thead><tr>
         ${cancellation.headers.map((label) => `<th scope="col">${esc(label)}</th>`).join("")}
-      </tr></thead><tbody>${cancellation.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      </tr></thead><tbody>${cancellation.rows.map((row) => `<tr>${row.map((cell) => `<td>${styled(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>
       <p>${esc(cancellation.closing)}</p></section>`;
     const itinerary = travelDocuments.itineraryRows(block);
     if (itinerary) return `<table class="legal-itinerary" aria-label="Lịch trình và dịch vụ"><tbody>
-      ${itinerary.map(([label, content]) => `<tr><th scope="row">${esc(label)}</th><td>${esc(content)}</td></tr>`).join("")}
+      ${itinerary.map(([label, content]) => `<tr><th scope="row">${esc(label)}</th><td>${styled(content)}</td></tr>`).join("")}
     </tbody></table>`;
-    const [heading, ...lines] = block.split("\n");
-    const body = esc(lines.join("\n"));
+    const [titleText, ...lines] = block.split("\n");
+    const heading = travelDocuments.plainContractText(titleText);
+    const body = styled(lines.join("\n"));
     if (index === 0 && heading === nexaLegalName && lines.length) {
-      return `<header class="legal-letterhead"><strong>${esc(heading)}</strong><p>${body}</p></header>`;
+      return `<header class="legal-letterhead"><strong>${styled(titleText)}</strong><p>${body}</p></header>`;
     }
     if (/^(HỢP ĐỒNG (?:DU LỊCH TRONG NƯỚC|DỊCH VỤ DU LỊCH NỘI ĐỊA)|PHỤ LỤC 01|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
-      return `<div class="legal-title"><h4>${esc(heading)}</h4><p>${body}</p></div>`;
+      return `<div class="legal-title"><h4>${styled(titleText)}</h4><p>${body}</p></div>`;
     }
-    if (/^(BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
-      return `<section class="legal-party"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
+    if (/^(BÊN [AB](?: ·|:)|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
+      return `<section class="legal-party"><h5>${styled(titleText)}</h5><p>${body}</p></section>`;
     }
     if (/^ĐIỀU \d+\./.test(heading)) {
-      return `<section class="legal-clause"><h5>${esc(heading)}</h5><p>${body}</p></section>`;
+      return `<section class="legal-clause"><h5>${styled(titleText)}</h5><p>${body}</p></section>`;
     }
     if (travelDocuments.buGiaMapSubheading.test(heading)) {
-      return `<section><h5>${esc(heading)}</h5>${body ? `<p>${body}</p>` : ""}</section>`;
+      return `<section><h5>${styled(titleText)}</h5>${body ? `<p>${body}</p>` : ""}</section>`;
     }
     if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       hasSignatureBlock = true;
@@ -4764,12 +4875,17 @@ function documentLayout(source, signature = "", guestName = "") {
     }
     const tone = heading.startsWith("Căn cứ ") ? "legal-basis" :
       heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : "";
-    return `<p class="${tone}">${esc(block)}</p>`;
+    return `<p class="${tone}">${styled(block)}</p>`;
   });
   const archivedSignature = !hasSignatureBlock ?
     `<footer class="legal-signatures"><div class="legal-company-signature"><strong>Đại diện Nexa</strong>${companySeal}</div>
       <div><strong>Khách hàng</strong>${signatureImage}${nameLabel}</div></footer>` : "";
-  return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${sections.join("")}${archivedSignature}</article>`;
+  const content = editableBlocks ? sections.map((section, index) =>
+    `<section class="route-contract-block" data-contract-block="${index}">
+      <button type="button" class="alt" data-edit-contract-block aria-label="Sửa đoạn ${index + 1}">Sửa đoạn</button>
+      <div class="route-contract-block-copy">${section}</div>
+    </section>`).join("") : sections.join("");
+  return `<article class="legal-sheet${isWaiver ? " legal-waiver" : ""}">${content}${archivedSignature}</article>`;
 }
 
 function bindDocumentReader(container, documents, signed, guestName) {
@@ -4906,6 +5022,8 @@ function clearSig() {
   c.dataset.ink = "0";
 }
 function signDoc(k, b, text) {
+  if (/\{\{[a-z_]+\}\}/.test(text.contract))
+    return alert("Hợp đồng còn thông tin chưa điền. Kiểm tra mẫu trước khi ký.");
   if (db.documents[b]) return;
   if (orderWithGuests(k)?.guests.find((guest) => guest.id === b)?.status !== "Xác nhận")
     return alert("Chỉ suất đã xác nhận mới có thể ký văn bản.");
@@ -4927,9 +5045,7 @@ function signDoc(k, b, text) {
 }
 function currentSignedDocuments(signed, order, guest) {
   const date = vietnamDate.format(new Date()).split("-").reverse().join("/");
-  const contract = travelDocuments.withCurrentContract(signed, order,
-    { ...guest, contractCode: businessCode("HD", guest.id) }, date);
-  return travelDocuments.withCurrentWaiver(contract, order, guest, {}, date);
+  return travelDocuments.withCurrentWaiver(signed, order, guest, {}, date);
 }
 function printDoc(k, b) {
   const order = orderWithGuests(k);

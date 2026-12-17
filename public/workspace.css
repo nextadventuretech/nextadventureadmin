@@ -689,6 +689,34 @@ dialog:has(.participation-confirmation) {
   gap: 12px;
   margin-bottom: 14px;
 }
+.route-contract-editor [data-contract-canvas] { max-width: 940px; margin-inline: auto; }
+.route-contract-toolbar,
+.route-contract-format { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.route-contract-toolbar p { flex: 1 1 250px; margin: 0; }
+.route-contract-block {
+  position: relative;
+  min-height: 32px;
+  outline: 1px solid transparent;
+  border-radius: 6px;
+}
+.route-contract-block:hover,
+.route-contract-block:focus-within { outline-color: #b2c8e4; }
+.route-contract-block > button {
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: 1;
+  padding: 4px 7px;
+  opacity: 0;
+}
+.route-contract-block:hover > button,
+.route-contract-block:focus-within > button { opacity: 1; }
+.route-contract-block.is-editing > :is(button, .route-contract-block-copy) { display: none; }
+.route-contract-controls { padding: 10px; background: #f3f7ff; border-radius: 6px; }
+.route-contract-format { margin-bottom: 8px; }
+.route-contract-controls textarea { font: inherit; }
+@media (hover: none) {
+  .route-contract-block > button { position: static; opacity: 1; }
+}
 .overview-heading .overview-create-order {
   padding: 12px 20px;
   font-weight: 700;

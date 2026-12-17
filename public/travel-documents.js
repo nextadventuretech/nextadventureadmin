@@ -4,17 +4,20 @@ const nexaRegisteredAddress = "232A Lê Cao Lãng, Khu phố 12, Phường Phú 
 const nexaTravelLicense = "79-0585/2026/SDL-GP LHNĐ";
 const nexaPolicy = "https://www.nextadventure.vn/chinh-sach";
 
-const buGiaMapContract = `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+const routeContractTemplates = {
+  "bu gia map": `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
 
 HỢP ĐỒNG DU LỊCH TRONG NƯỚC
-Số: {{so_hop_dong}}
+Số: {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
 
-Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015; Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017; Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
+Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015;
+Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017;
+Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
 
 Hôm nay, ngày {{ngay_ky}}, tại TP. Hồ Chí Minh, chúng tôi gồm các bên sau:
 
-BÊN A · CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
+BÊN A: CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
 Địa chỉ: 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh.
 Mã số thuế: 0319637178.
 Giấy phép kinh doanh dịch vụ lữ hành: 79-0585/2026/SDL-GP LHNĐ.
@@ -23,8 +26,8 @@ Người đại diện: Trần Thị Anh Thư.    Chức vụ: Tổng Giám đ�
 Tài khoản: 1069487648, tại Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank).
 Chủ tài khoản: CTCP TM VA DV DU LICH NEXT ADVENTURE.
 
-BÊN B · KHÁCH HÀNG THAM GIA TOUR
-Họ và tên: {{ho_ten_khach_hang}}
+BÊN B: KHÁCH HÀNG THAM GIA TOUR
+Họ và tên: {{ho_ten_khach_hang}}.
 Số CCCD/CMND/Hộ chiếu: {{so_giay_to}}.
 Số điện thoại: {{so_dien_thoai}}.
 Sau khi thỏa thuận, hai bên thống nhất giao kết hợp đồng với các điều khoản cụ thể sau:
@@ -36,7 +39,7 @@ Bên A tổ chức và Bên B đăng ký tham gia chương trình du lịch có 
 Số lượng khách đăng ký tham gia chương trình được xác định tại Phụ lục 01 của hợp đồng.
 
 ĐIỀU 3. GIÁ DỊCH VỤ VÀ PHƯƠNG THỨC THANH TOÁN
-{{gia_hop_dong}}
+Tổng giá trị hợp đồng (đã bao gồm VAT) được tính bằng giá niêm yết {{gia_niem_yet}} đồng/khách × số lượng khách đăng ký tại Phụ lục 01, tương ứng {{tong_gia_tri_niem_yet}} đồng (Bằng chữ: {{tong_gia_tri_niem_yet_bang_chu}}).
 Giá trị thực tế của hợp đồng được điều chỉnh tăng hoặc giảm theo các khoản giảm giá, ưu đãi, giá trị bảo lưu được sử dụng và dịch vụ phát sinh do hai bên thống nhất, được ghi nhận khi quyết toán tour.
 Bên B tham gia thanh toán cho Bên A thành 02 đợt như sau:
 • Đợt 1: Đặt cọc tối thiểu 500.000 đồng/khách (Bằng chữ: Năm trăm nghìn đồng/khách). Tổng tiền cọc tối thiểu bằng 500.000 đồng nhân với số lượng khách đăng ký tại Phụ lục 01.
@@ -56,16 +59,20 @@ Trách nhiệm của Bên B:
 • Đối với khách dưới 18 tuổi: cha, mẹ hoặc người giám hộ hợp pháp ký hợp đồng và các cam kết liên quan thay cho khách, đồng thời chịu trách nhiệm quản lý, chăm sóc khách trong suốt hành trình.
 
 ĐIỀU 5. BẢO LƯU VÀ HỦY TOUR
+
 5.1. Bảo lưu
 • Từ 07 ngày trở lên trước ngày khởi hành: hoãn/dời sang ngày khác miễn phí, bảo lưu trong 03 tháng kể từ ngày Bên B thông báo cho Bên A.
 • Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: được dời 01 lần, chịu phí chênh lệch nếu tour mới có giá cao hơn.
+
 5.2. Hủy tour
 Trường hợp Bên B hủy tour, phí hủy được tính theo thời điểm Bên A nhận được thông báo hủy so với thời điểm khởi hành như sau:
-• Từ 07 ngày trở lên trước ngày khởi hành: mất cọc 500.000 đồng/khách, hoàn phần còn lại (nếu đã thanh toán).
-• Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: phí hủy 30% tổng giá tour, hoàn 70% còn lại.
-• Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành: phí hủy 50% tổng giá tour, hoàn 50% còn lại.
-• Dưới 72 giờ trước giờ khởi hành hoặc không báo: phí hủy 100% tổng giá tour, không hoàn.
+THỜI ĐIỂM HỦY	PHÍ HỦY	HOÀN LẠI
+Từ 07 ngày trở lên trước ngày khởi hành	Mất cọc 500.000 đồng/khách	Hoàn phần còn lại (nếu đã thanh toán)
+Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành	30% tổng giá tour	Hoàn 70% còn lại
+Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành	50% tổng giá tour	Hoàn 50% còn lại
+Dưới 72 giờ trước giờ khởi hành hoặc không báo	100% tổng giá tour	Không hoàn
 Yêu cầu hủy hoặc bảo lưu được gửi qua kênh liên hệ chính thức của NEXA và chỉ hoàn tất khi hai bên xác nhận phương án xử lý.
+
 5.3. Trường hợp NEXA hủy tour và hoàn tiền
 Trường hợp NEXA hủy tour, Bên B được hoàn 100% khoản đã thanh toán cho tour bị hủy. Khoản hoàn tiền được thực hiện trong 07 ngày làm việc kể từ khi hai bên xác nhận phương án hoàn tiền và thông tin nhận tiền.
 Trường hợp có sự kiện bất khả kháng, hai bên thực hiện theo Điều 6 của hợp đồng, đồng thời thống nhất việc bảo lưu hoặc hoàn trả các khoản chi phí liên quan theo quy định pháp luật.
@@ -87,11 +94,14 @@ Hợp đồng được lập dưới dạng văn bản điện tử.
 Hai bên đồng ý rằng hợp đồng này có thể được giao kết thông qua phương thức điện tử (chữ ký số, chữ ký ảnh, hoặc xác nhận qua hệ thống phần mềm trực tuyến).
 Chữ ký điện tử/xác nhận của Bên B được lưu trữ trên hệ thống phần mềm của Bên A có giá trị ràng buộc pháp lý tương đương chữ ký tay trực tiếp theo quy định của Luật Giao dịch điện tử.
 
-{{ghi_chu_ban_cu}}ĐẠI DIỆN BÊN A · XÁC NHẬN CỦA BÊN B
+ĐẠI DIỆN BÊN A	ĐẠI DIỆN BÊN B
+NEXA	KHÁCH HÀNG
+(Ký, đóng dấu)	(Ký và xác nhận điện tử)
+Trần Thị Anh Thư	{{ho_ten_khach_hang}}
 
 PHỤ LỤC 01
 CHƯƠNG TRÌNH DU LỊCH
-Kèm theo Hợp đồng số {{so_hop_dong}}
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
 
 1. THÔNG TIN CHƯƠNG TRÌNH
 Tên tour / cung đường: Trekking & Tắm suối Vườn quốc gia Bù Gia Mập (1 ngày).
@@ -133,49 +143,460 @@ Dịch vụ không bao gồm
 
 Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
 
-Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`;
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+  "langbiang": `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập – Tự do – Hạnh phúc
+
+HỢP ĐỒNG DU LỊCH TRONG NƯỚC
+Số: {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015;
+Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017;
+Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
+
+Hôm nay, ngày {{ngay_ky}}, tại TP. Hồ Chí Minh, chúng tôi gồm các bên sau:
+
+BÊN A: CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
+Địa chỉ: 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh.
+Mã số thuế: 0319637178.
+Giấy phép kinh doanh dịch vụ lữ hành: 79-0585/2026/SDL-GP LHNĐ.
+Người đại diện: Trần Thị Anh Thư.    Chức vụ: Tổng Giám đốc.
+Điện thoại: 0983 477 598.
+Tài khoản: 1069487648, tại Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank).
+Chủ tài khoản: CTCP TM VA DV DU LICH NEXT ADVENTURE.
+
+BÊN B: KHÁCH HÀNG THAM GIA TOUR
+Họ và tên: {{ho_ten_khach_hang}}.
+Số CCCD/CMND/Hộ chiếu: {{so_giay_to}}.
+Số điện thoại: {{so_dien_thoai}}.
+Sau khi thỏa thuận, hai bên thống nhất giao kết hợp đồng với các điều khoản cụ thể sau:
+
+ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
+Bên A tổ chức và Bên B đăng ký tham gia chương trình du lịch có nội dung, thời gian, lịch trình và phạm vi dịch vụ được thể hiện tại Phụ lục 01 đính kèm hợp đồng.
+
+ĐIỀU 2. SỐ LƯỢNG KHÁCH DU LỊCH
+Số lượng khách đăng ký tham gia chương trình được xác định tại Phụ lục 01 của hợp đồng.
+
+ĐIỀU 3. GIÁ DỊCH VỤ VÀ PHƯƠNG THỨC THANH TOÁN
+Tổng giá trị hợp đồng (đã bao gồm VAT) được tính bằng giá niêm yết {{gia_niem_yet}} đồng/khách × số lượng khách đăng ký tại Phụ lục 01, tương ứng {{tong_gia_tri_niem_yet}} đồng (Bằng chữ: {{tong_gia_tri_niem_yet_bang_chu}}).
+Giá trị thực tế của hợp đồng được điều chỉnh tăng hoặc giảm theo các khoản giảm giá, ưu đãi, giá trị bảo lưu được sử dụng và dịch vụ phát sinh do hai bên thống nhất, được ghi nhận khi quyết toán tour.
+Bên B tham gia thanh toán cho Bên A thành 02 đợt như sau:
+• Đợt 1: Đặt cọc tối thiểu 500.000 đồng/khách (Bằng chữ: Năm trăm nghìn đồng/khách). Tổng tiền cọc tối thiểu bằng 500.000 đồng nhân với số lượng khách đăng ký tại Phụ lục 01.
+• Đợt 2: Thanh toán giá dịch vụ còn lại trước ngày khởi hành 07 ngày.
+Phương thức thanh toán: Tiền mặt hoặc chuyển khoản qua tài khoản ngân hàng của Bên A.
+
+ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN
+Trách nhiệm của Bên A:
+• Cung cấp đầy đủ thông tin về chương trình, dịch vụ, điểm đến;
+• Mua bảo hiểm cho khách du lịch trong toàn bộ hành trình theo quy định;
+• Sử dụng hướng dẫn viên có chuyên môn để hướng dẫn khách hàng, chịu trách nhiệm về hoạt động hướng dẫn;
+• Chấp hành, phổ biến cho khách hàng tuân thủ quy định pháp luật tại điểm đến, tôn trọng bản sắc văn hóa địa phương;
+• Áp dụng các biện pháp bảo đảm an toàn tính mạng, sức khỏe, tài sản cho hành khách.
+Trách nhiệm của Bên B:
+• Thực hiện nghiêm túc nội quy của khu du lịch, cơ sở cung cấp dịch vụ và hướng dẫn viên;
+• Thanh toán phí dịch vụ đầy đủ, đúng hạn theo thỏa thuận tại hợp đồng này;
+• Đối với khách dưới 18 tuổi: cha, mẹ hoặc người giám hộ hợp pháp ký hợp đồng và các cam kết liên quan thay cho khách, đồng thời chịu trách nhiệm quản lý, chăm sóc khách trong suốt hành trình.
+
+ĐIỀU 5. BẢO LƯU VÀ HỦY TOUR
+
+5.1. Bảo lưu
+• Từ 07 ngày trở lên trước ngày khởi hành: hoãn/dời sang ngày khác miễn phí, bảo lưu trong 03 tháng kể từ ngày Bên B thông báo cho Bên A.
+• Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: được dời 01 lần, chịu phí chênh lệch nếu tour mới có giá cao hơn.
+
+5.2. Hủy tour
+Trường hợp Bên B hủy tour, phí hủy được tính theo thời điểm Bên A nhận được thông báo hủy so với thời điểm khởi hành như sau:
+THỜI ĐIỂM HỦY	PHÍ HỦY	HOÀN LẠI
+Từ 07 ngày trở lên trước ngày khởi hành	Mất cọc 500.000 đồng/khách	Hoàn phần còn lại (nếu đã thanh toán)
+Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành	30% tổng giá tour	Hoàn 70% còn lại
+Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành	50% tổng giá tour	Hoàn 50% còn lại
+Dưới 72 giờ trước giờ khởi hành hoặc không báo	100% tổng giá tour	Không hoàn
+Yêu cầu hủy hoặc bảo lưu được gửi qua kênh liên hệ chính thức của NEXA và chỉ hoàn tất khi hai bên xác nhận phương án xử lý.
+
+5.3. Trường hợp NEXA hủy tour và hoàn tiền
+Trường hợp NEXA hủy tour, Bên B được hoàn 100% khoản đã thanh toán cho tour bị hủy. Khoản hoàn tiền được thực hiện trong 07 ngày làm việc kể từ khi hai bên xác nhận phương án hoàn tiền và thông tin nhận tiền.
+Trường hợp có sự kiện bất khả kháng, hai bên thực hiện theo Điều 6 của hợp đồng, đồng thời thống nhất việc bảo lưu hoặc hoàn trả các khoản chi phí liên quan theo quy định pháp luật.
+
+ĐIỀU 6. LOẠI TRỪ TRÁCH NHIỆM TRONG TRƯỜNG HỢP BẤT KHẢ KHÁNG
+Sự kiện bất khả kháng là các sự kiện xảy ra khách quan, không thể lường trước được và không thể khắc phục được mặc dù đã áp dụng mọi biện pháp cần thiết trong khả năng cho phép. Sự kiện bất khả kháng bao gồm thiên tai, dịch bệnh, yêu cầu của cơ quan chính quyền, của Ban Quản lý khu du lịch hoặc cơ quan có thẩm quyền, và các sự kiện tương tự.
+Nếu vì sự kiện bất khả kháng mà Bên A không thực hiện đúng nghĩa vụ, Bên A sẽ được miễn trách nhiệm.
+Khi xảy ra sự kiện bất khả kháng, Bên A có trách nhiệm thông báo kịp thời cho Bên B về sự kiện và phương án khắc phục hậu quả.
+
+ĐIỀU 7. PHẠT VI PHẠM HỢP ĐỒNG
+Trừ trường hợp miễn trách nhiệm tại Điều 6, bên nào không thực hiện đúng nghĩa vụ gây thiệt hại cho bên còn lại thì phải chịu trách nhiệm bồi thường thiệt hại theo quy định pháp luật.
+
+ĐIỀU 8. ĐIỀU KHOẢN THI HÀNH
+Hợp đồng này có hiệu lực kể từ ngày ký. Phụ lục 01 đính kèm là bộ phận không thể tách rời và được xác nhận cùng hợp đồng.
+Hợp đồng tự động thanh lý khi các bên hoàn tất toàn bộ nghĩa vụ.
+Hợp đồng được lập dưới dạng văn bản điện tử.
+
+ĐIỀU 9. THỎA THUẬN VỀ PHƯƠNG THỨC KÝ KẾT
+Hai bên đồng ý rằng hợp đồng này có thể được giao kết thông qua phương thức điện tử (chữ ký số, chữ ký ảnh, hoặc xác nhận qua hệ thống phần mềm trực tuyến).
+Chữ ký điện tử/xác nhận của Bên B được lưu trữ trên hệ thống phần mềm của Bên A có giá trị ràng buộc pháp lý tương đương chữ ký tay trực tiếp theo quy định của Luật Giao dịch điện tử.
+
+ĐẠI DIỆN BÊN A	ĐẠI DIỆN BÊN B
+NEXA	KHÁCH HÀNG
+(Ký, đóng dấu)	(Ký và xác nhận điện tử)
+Trần Thị Anh Thư	{{ho_ten_khach_hang}}
+
+PHỤ LỤC 01
+CHƯƠNG TRÌNH DU LỊCH
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+Tên tour / cung đường: Trekking Đỉnh Langbiang (1 ngày).
+Thời gian: {{ngay_khoi_hanh}} đến {{ngay_ket_thuc}}.
+Số lượng khách: {{so_luong_khach}} người.
+
+2. LỊCH TRÌNH VÀ DỊCH VỤ
+
+Lịch trình tóm tắt
+22:00 – Tập trung tại TP.HCM, check-in, phổ biến chương trình và khởi hành đi Đà Lạt.
+06:00 – Đến Đà Lạt, lên xe trung chuyển đến chân núi Langbiang.
+06:30 – Chân núi Langbiang: vệ sinh cá nhân, ăn sáng.
+07:30 – Xuất phát: nhận gậy leo núi, nghe hướng dẫn an toàn, bắt đầu hành trình.
+12:00 – Đỉnh 2.167 m: check-in chóp Langbiang, toàn cảnh Lâm Đồng, nhận huy chương NEXA.
+13:00 – Di chuyển tới bãi trại, bữa trưa nhẹ, nghỉ ngơi.
+14:00 – Xuống núi theo con đường mòn rợp bóng thông.
+16:00 – Hoàn thành chặng trekking, về chân núi, vệ sinh cá nhân.
+17:30 – Kết thúc chương trình tại Đà Lạt, xe đưa khách về trung tâm Đà Lạt.
+22:30 – Di chuyển về TP.HCM.
+
+Dịch vụ bao gồm
+- Xe di chuyển.
+- Ăn sáng, ăn trưa.
+- Tắm rửa sau trekking.
+- Trưởng đoàn NEXA và người dẫn đường địa phương.
+- Vé vào khu du lịch Langbiang.
+- Gậy trekking – áo mưa – nước uống 1,5 lít/khách.
+- Cameraman suốt hành trình.
+- Bảo hiểm du lịch dã ngoại – thuế VAT.
+- Vali y tế sơ cứu dã ngoại chuyên dụng.
+- Huy chương NEXA.
+
+Dịch vụ không bao gồm
+- Chi phí cá nhân ngoài chương trình.
+- Ăn tối và các bữa ăn ngoài chương trình.
+- Thuốc cá nhân và chi phí y tế ngoài bảo hiểm.
+- Đặc sản và quà lưu niệm Đà Lạt.
+- Tip tự nguyện cho hướng dẫn viên và đội hỗ trợ.
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+  "lomburr": `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập – Tự do – Hạnh phúc
+
+HỢP ĐỒNG DU LỊCH TRONG NƯỚC
+Số: {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015;
+Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017;
+Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
+
+Hôm nay, ngày {{ngay_ky}}, tại TP. Hồ Chí Minh, chúng tôi gồm các bên sau:
+
+BÊN A: CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
+Địa chỉ: 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh.
+Mã số thuế: 0319637178.
+Giấy phép kinh doanh dịch vụ lữ hành: 79-0585/2026/SDL-GP LHNĐ.
+Người đại diện: Trần Thị Anh Thư.    Chức vụ: Tổng Giám đốc.
+Điện thoại: 0983 477 598.
+Tài khoản: 1069487648, tại Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank).
+Chủ tài khoản: CTCP TM VA DV DU LICH NEXT ADVENTURE.
+
+BÊN B: KHÁCH HÀNG THAM GIA TOUR
+Họ và tên: {{ho_ten_khach_hang}}.
+Số CCCD/CMND/Hộ chiếu: {{so_giay_to}}.
+Số điện thoại: {{so_dien_thoai}}.
+Sau khi thỏa thuận, hai bên thống nhất giao kết hợp đồng với các điều khoản cụ thể sau:
+
+ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
+Bên A tổ chức và Bên B đăng ký tham gia chương trình du lịch có nội dung, thời gian, lịch trình và phạm vi dịch vụ được thể hiện tại Phụ lục 01 đính kèm hợp đồng.
+
+ĐIỀU 2. SỐ LƯỢNG KHÁCH DU LỊCH
+Số lượng khách đăng ký tham gia chương trình được xác định tại Phụ lục 01 của hợp đồng.
+
+ĐIỀU 3. GIÁ DỊCH VỤ VÀ PHƯƠNG THỨC THANH TOÁN
+Tổng giá trị hợp đồng (đã bao gồm VAT) được tính bằng giá niêm yết {{gia_niem_yet}} đồng/khách × số lượng khách đăng ký tại Phụ lục 01, tương ứng {{tong_gia_tri_niem_yet}} đồng (Bằng chữ: {{tong_gia_tri_niem_yet_bang_chu}}).
+Giá trị thực tế của hợp đồng được điều chỉnh tăng hoặc giảm theo các khoản giảm giá, ưu đãi, giá trị bảo lưu được sử dụng và dịch vụ phát sinh do hai bên thống nhất, được ghi nhận khi quyết toán tour.
+Bên B tham gia thanh toán cho Bên A thành 02 đợt như sau:
+• Đợt 1: Đặt cọc tối thiểu 500.000 đồng/khách (Bằng chữ: Năm trăm nghìn đồng/khách). Tổng tiền cọc tối thiểu bằng 500.000 đồng nhân với số lượng khách đăng ký tại Phụ lục 01.
+• Đợt 2: Thanh toán giá dịch vụ còn lại trước ngày khởi hành 07 ngày.
+Phương thức thanh toán: Tiền mặt hoặc chuyển khoản qua tài khoản ngân hàng của Bên A.
+
+ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN
+Trách nhiệm của Bên A:
+• Cung cấp đầy đủ thông tin về chương trình, dịch vụ, điểm đến;
+• Mua bảo hiểm cho khách du lịch trong toàn bộ hành trình theo quy định;
+• Sử dụng hướng dẫn viên có chuyên môn để hướng dẫn khách hàng, chịu trách nhiệm về hoạt động hướng dẫn;
+• Chấp hành, phổ biến cho khách hàng tuân thủ quy định pháp luật tại điểm đến, tôn trọng bản sắc văn hóa địa phương;
+• Áp dụng các biện pháp bảo đảm an toàn tính mạng, sức khỏe, tài sản cho hành khách.
+Trách nhiệm của Bên B:
+• Thực hiện nghiêm túc nội quy của khu du lịch, cơ sở cung cấp dịch vụ và hướng dẫn viên;
+• Thanh toán phí dịch vụ đầy đủ, đúng hạn theo thỏa thuận tại hợp đồng này;
+• Đối với khách dưới 18 tuổi: cha, mẹ hoặc người giám hộ hợp pháp ký hợp đồng và các cam kết liên quan thay cho khách, đồng thời chịu trách nhiệm quản lý, chăm sóc khách trong suốt hành trình.
+
+ĐIỀU 5. BẢO LƯU VÀ HỦY TOUR
+
+5.1. Bảo lưu
+• Từ 07 ngày trở lên trước ngày khởi hành: hoãn/dời sang ngày khác miễn phí, bảo lưu trong 03 tháng kể từ ngày Bên B thông báo cho Bên A.
+• Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: được dời 01 lần, chịu phí chênh lệch nếu tour mới có giá cao hơn.
+
+5.2. Hủy tour
+Trường hợp Bên B hủy tour, phí hủy được tính theo thời điểm Bên A nhận được thông báo hủy so với thời điểm khởi hành như sau:
+THỜI ĐIỂM HỦY	PHÍ HỦY	HOÀN LẠI
+Từ 07 ngày trở lên trước ngày khởi hành	Mất cọc 500.000 đồng/khách	Hoàn phần còn lại (nếu đã thanh toán)
+Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành	30% tổng giá tour	Hoàn 70% còn lại
+Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành	50% tổng giá tour	Hoàn 50% còn lại
+Dưới 72 giờ trước giờ khởi hành hoặc không báo	100% tổng giá tour	Không hoàn
+Yêu cầu hủy hoặc bảo lưu được gửi qua kênh liên hệ chính thức của NEXA và chỉ hoàn tất khi hai bên xác nhận phương án xử lý.
+
+5.3. Trường hợp NEXA hủy tour và hoàn tiền
+Trường hợp NEXA hủy tour, Bên B được hoàn 100% khoản đã thanh toán cho tour bị hủy. Khoản hoàn tiền được thực hiện trong 07 ngày làm việc kể từ khi hai bên xác nhận phương án hoàn tiền và thông tin nhận tiền.
+Trường hợp có sự kiện bất khả kháng, hai bên thực hiện theo Điều 6 của hợp đồng, đồng thời thống nhất việc bảo lưu hoặc hoàn trả các khoản chi phí liên quan theo quy định pháp luật.
+
+ĐIỀU 6. LOẠI TRỪ TRÁCH NHIỆM TRONG TRƯỜNG HỢP BẤT KHẢ KHÁNG
+Sự kiện bất khả kháng là các sự kiện xảy ra khách quan, không thể lường trước được và không thể khắc phục được mặc dù đã áp dụng mọi biện pháp cần thiết trong khả năng cho phép. Sự kiện bất khả kháng bao gồm thiên tai, dịch bệnh, yêu cầu của cơ quan chính quyền, của Ban Quản lý Vườn quốc gia hoặc cơ quan có thẩm quyền, và các sự kiện tương tự.
+Nếu vì sự kiện bất khả kháng mà Bên A không thực hiện đúng nghĩa vụ, Bên A sẽ được miễn trách nhiệm.
+Khi xảy ra sự kiện bất khả kháng, Bên A có trách nhiệm thông báo kịp thời cho Bên B về sự kiện và phương án khắc phục hậu quả.
+
+ĐIỀU 7. PHẠT VI PHẠM HỢP ĐỒNG
+Trừ trường hợp miễn trách nhiệm tại Điều 6, bên nào không thực hiện đúng nghĩa vụ gây thiệt hại cho bên còn lại thì phải chịu trách nhiệm bồi thường thiệt hại theo quy định pháp luật.
+
+ĐIỀU 8. ĐIỀU KHOẢN THI HÀNH
+Hợp đồng này có hiệu lực kể từ ngày ký. Phụ lục 01 đính kèm là bộ phận không thể tách rời và được xác nhận cùng hợp đồng.
+Hợp đồng tự động thanh lý khi các bên hoàn tất toàn bộ nghĩa vụ.
+Hợp đồng được lập dưới dạng văn bản điện tử.
+
+ĐIỀU 9. THỎA THUẬN VỀ PHƯƠNG THỨC KÝ KẾT
+Hai bên đồng ý rằng hợp đồng này có thể được giao kết thông qua phương thức điện tử (chữ ký số, chữ ký ảnh, hoặc xác nhận qua hệ thống phần mềm trực tuyến).
+Chữ ký điện tử/xác nhận của Bên B được lưu trữ trên hệ thống phần mềm của Bên A có giá trị ràng buộc pháp lý tương đương chữ ký tay trực tiếp theo quy định của Luật Giao dịch điện tử.
+
+ĐẠI DIỆN BÊN A	ĐẠI DIỆN BÊN B
+NEXA	KHÁCH HÀNG
+(Ký, đóng dấu)	(Ký và xác nhận điện tử)
+Trần Thị Anh Thư	{{ho_ten_khach_hang}}
+
+PHỤ LỤC 01
+CHƯƠNG TRÌNH DU LỊCH
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+Tên tour / cung đường: Trekking Lomburr (1 ngày).
+Thời gian: {{ngay_khoi_hanh}} đến {{ngay_ket_thuc}}.
+Số lượng khách: {{so_luong_khach}} người.
+
+2. LỊCH TRÌNH VÀ DỊCH VỤ
+
+Lịch trình tóm tắt
+21:00 – Tập trung tại TP.HCM, di chuyển lên Lâm Đồng.
+04:00 – Đến Lâm Đồng, vệ sinh cá nhân và chuẩn bị hành trình.
+05:00 – Ăn sáng, vào Tuyệt Tình Cốc.
+07:30 – Bắt đầu hành trình: khởi động, phổ biến an toàn, theo lối vận chuyển lương thực của người K'Ho xưa.
+12:00 – Chạm đồi cỏ Lomburr: ăn trưa dã ngoại, check-in, nhận huy chương NEXA.
+13:00 – Tiếp tục hành trình, rời đồi cỏ Lomburr, di chuyển về hướng Đạ Long.
+16:00 – Hoàn thành trekking, tắm suối khoáng nóng địa phương.
+17:00 – Ăn tối.
+18:00 – Trung chuyển về trung tâm, thu dọn hành lý và lên xe.
+22:30 – Đoàn di chuyển về TP.HCM.
+
+Dịch vụ bao gồm
+- Xe di chuyển.
+- 3 bữa ăn: sáng – trưa dã ngoại – tối.
+- Vé và chi phí Vườn quốc gia.
+- Trưởng đoàn NEXA và người dẫn đường địa phương.
+- Bảo hiểm du lịch, túi y tế dã ngoại và thuế VAT.
+- Nước uống 1,5 lít, gậy trekking và huy chương NEXA.
+
+Dịch vụ không bao gồm
+- Chi phí cá nhân.
+- Dịch vụ ngoài chương trình.
+- Tip tự nguyện cho hướng dẫn viên và người địa phương.
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+  "chu bluk abseiling": `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập – Tự do – Hạnh phúc
+
+HỢP ĐỒNG DU LỊCH TRONG NƯỚC
+Số: {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015;
+Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017;
+Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
+
+Hôm nay, ngày {{ngay_ky}}, tại TP. Hồ Chí Minh, chúng tôi gồm các bên sau:
+
+BÊN A: CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
+Địa chỉ: 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh.
+Mã số thuế: 0319637178.
+Giấy phép kinh doanh dịch vụ lữ hành: 79-0585/2026/SDL-GP LHNĐ.
+Người đại diện: Trần Thị Anh Thư.    Chức vụ: Tổng Giám đốc.
+Điện thoại: 0983 477 598.
+Tài khoản: 1069487648, tại Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank).
+Chủ tài khoản: CTCP TM VA DV DU LICH NEXT ADVENTURE.
+
+BÊN B: KHÁCH HÀNG THAM GIA TOUR
+Họ và tên: {{ho_ten_khach_hang}}.
+Số CCCD/CMND/Hộ chiếu: {{so_giay_to}}.
+Số điện thoại: {{so_dien_thoai}}.
+Sau khi thỏa thuận, hai bên thống nhất giao kết hợp đồng với các điều khoản cụ thể sau:
+
+ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
+Bên A tổ chức và Bên B đăng ký tham gia chương trình du lịch có nội dung, thời gian, lịch trình và phạm vi dịch vụ được thể hiện tại Phụ lục 01 đính kèm hợp đồng.
+
+ĐIỀU 2. SỐ LƯỢNG KHÁCH DU LỊCH
+Số lượng khách đăng ký tham gia chương trình được xác định tại Phụ lục 01 của hợp đồng.
+
+ĐIỀU 3. GIÁ DỊCH VỤ VÀ PHƯƠNG THỨC THANH TOÁN
+Tổng giá trị hợp đồng (đã bao gồm VAT) được tính bằng giá niêm yết {{gia_niem_yet}} đồng/khách × số lượng khách đăng ký tại Phụ lục 01, tương ứng {{tong_gia_tri_niem_yet}} đồng (Bằng chữ: {{tong_gia_tri_niem_yet_bang_chu}}).
+Giá trị thực tế của hợp đồng được điều chỉnh tăng hoặc giảm theo các khoản giảm giá, ưu đãi, giá trị bảo lưu được sử dụng và dịch vụ phát sinh do hai bên thống nhất, được ghi nhận khi quyết toán tour.
+Bên B tham gia thanh toán cho Bên A thành 02 đợt như sau:
+• Đợt 1: Đặt cọc tối thiểu 500.000 đồng/khách (Bằng chữ: Năm trăm nghìn đồng/khách). Tổng tiền cọc tối thiểu bằng 500.000 đồng nhân với số lượng khách đăng ký tại Phụ lục 01.
+• Đợt 2: Thanh toán giá dịch vụ còn lại trước ngày khởi hành 07 ngày.
+Phương thức thanh toán: Tiền mặt hoặc chuyển khoản qua tài khoản ngân hàng của Bên A.
+
+ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN
+Trách nhiệm của Bên A:
+• Cung cấp đầy đủ thông tin về chương trình, dịch vụ, điểm đến;
+• Mua bảo hiểm cho khách du lịch trong toàn bộ hành trình theo quy định;
+• Sử dụng hướng dẫn viên có chuyên môn để hướng dẫn khách hàng, chịu trách nhiệm về hoạt động hướng dẫn;
+• Chấp hành, phổ biến cho khách hàng tuân thủ quy định pháp luật tại điểm đến, tôn trọng bản sắc văn hóa địa phương;
+• Áp dụng các biện pháp bảo đảm an toàn tính mạng, sức khỏe, tài sản cho hành khách.
+Trách nhiệm của Bên B:
+• Thực hiện nghiêm túc nội quy của khu du lịch, cơ sở cung cấp dịch vụ và hướng dẫn viên;
+• Thanh toán phí dịch vụ đầy đủ, đúng hạn theo thỏa thuận tại hợp đồng này;
+• Đối với khách dưới 18 tuổi: cha, mẹ hoặc người giám hộ hợp pháp ký hợp đồng và các cam kết liên quan thay cho khách, đồng thời chịu trách nhiệm quản lý, chăm sóc khách trong suốt hành trình.
+
+ĐIỀU 5. BẢO LƯU VÀ HỦY TOUR
+
+5.1. Bảo lưu
+• Từ 07 ngày trở lên trước ngày khởi hành: hoãn/dời sang ngày khác miễn phí, bảo lưu trong 03 tháng kể từ ngày Bên B thông báo cho Bên A.
+• Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: được dời 01 lần, chịu phí chênh lệch nếu tour mới có giá cao hơn.
+
+5.2. Hủy tour
+Trường hợp Bên B hủy tour, phí hủy được tính theo thời điểm Bên A nhận được thông báo hủy so với thời điểm khởi hành như sau:
+THỜI ĐIỂM HỦY	PHÍ HỦY	HOÀN LẠI
+Từ 07 ngày trở lên trước ngày khởi hành	Mất cọc 500.000 đồng/khách	Hoàn phần còn lại (nếu đã thanh toán)
+Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành	30% tổng giá tour	Hoàn 70% còn lại
+Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành	50% tổng giá tour	Hoàn 50% còn lại
+Dưới 72 giờ trước giờ khởi hành hoặc không báo	100% tổng giá tour	Không hoàn
+Yêu cầu hủy hoặc bảo lưu được gửi qua kênh liên hệ chính thức của NEXA và chỉ hoàn tất khi hai bên xác nhận phương án xử lý.
+
+5.3. Trường hợp NEXA hủy tour và hoàn tiền
+Trường hợp NEXA hủy tour, Bên B được hoàn 100% khoản đã thanh toán cho tour bị hủy. Khoản hoàn tiền được thực hiện trong 07 ngày làm việc kể từ khi hai bên xác nhận phương án hoàn tiền và thông tin nhận tiền.
+Trường hợp có sự kiện bất khả kháng, hai bên thực hiện theo Điều 6 của hợp đồng, đồng thời thống nhất việc bảo lưu hoặc hoàn trả các khoản chi phí liên quan theo quy định pháp luật.
+
+ĐIỀU 6. LOẠI TRỪ TRÁCH NHIỆM TRONG TRƯỜNG HỢP BẤT KHẢ KHÁNG
+Sự kiện bất khả kháng là các sự kiện xảy ra khách quan, không thể lường trước được và không thể khắc phục được mặc dù đã áp dụng mọi biện pháp cần thiết trong khả năng cho phép. Sự kiện bất khả kháng bao gồm thiên tai, dịch bệnh, yêu cầu của cơ quan chính quyền, của đơn vị quản lý điểm đến hoặc cơ quan có thẩm quyền, và các sự kiện tương tự.
+Nếu vì sự kiện bất khả kháng mà Bên A không thực hiện đúng nghĩa vụ, Bên A sẽ được miễn trách nhiệm.
+Khi xảy ra sự kiện bất khả kháng, Bên A có trách nhiệm thông báo kịp thời cho Bên B về sự kiện và phương án khắc phục hậu quả.
+
+ĐIỀU 7. PHẠT VI PHẠM HỢP ĐỒNG
+Trừ trường hợp miễn trách nhiệm tại Điều 6, bên nào không thực hiện đúng nghĩa vụ gây thiệt hại cho bên còn lại thì phải chịu trách nhiệm bồi thường thiệt hại theo quy định pháp luật.
+
+ĐIỀU 8. ĐIỀU KHOẢN THI HÀNH
+Hợp đồng này có hiệu lực kể từ ngày ký. Phụ lục 01 đính kèm là bộ phận không thể tách rời và được xác nhận cùng hợp đồng.
+Hợp đồng tự động thanh lý khi các bên hoàn tất toàn bộ nghĩa vụ.
+Hợp đồng được lập dưới dạng văn bản điện tử.
+
+ĐIỀU 9. THỎA THUẬN VỀ PHƯƠNG THỨC KÝ KẾT
+Hai bên đồng ý rằng hợp đồng này có thể được giao kết thông qua phương thức điện tử (chữ ký số, chữ ký ảnh, hoặc xác nhận qua hệ thống phần mềm trực tuyến).
+Chữ ký điện tử/xác nhận của Bên B được lưu trữ trên hệ thống phần mềm của Bên A có giá trị ràng buộc pháp lý tương đương chữ ký tay trực tiếp theo quy định của Luật Giao dịch điện tử.
+
+ĐẠI DIỆN BÊN A	ĐẠI DIỆN BÊN B
+NEXA	KHÁCH HÀNG
+(Ký, đóng dấu)	(Ký và xác nhận điện tử)
+Trần Thị Anh Thư	{{ho_ten_khach_hang}}
+
+PHỤ LỤC 01
+CHƯƠNG TRÌNH DU LỊCH
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+Tên tour / cung đường: Chư Bluk Abseiling (1 ngày).
+Thời gian: {{ngay_khoi_hanh}} đến {{ngay_ket_thuc}}.
+Số lượng khách: {{so_luong_khach}} người.
+
+2. LỊCH TRÌNH VÀ DỊCH VỤ
+
+Lịch trình tóm tắt
+21:00 – Tập trung tại TP.HCM, kiểm tra hành lý, khởi hành đến Chư Bluk, nghỉ đêm trên xe.
+04:00 – Đến homestay, nghỉ ngơi.
+06:30 – Vệ sinh cá nhân, ăn sáng, chuẩn bị trang phục, hành lý.
+07:30 – Huấn luyện kỹ thuật an toàn: làm quen thiết bị, tư thế đu dây và nguyên tắc an toàn.
+09:00 – Di chuyển đến Hố Da, thư giãn, tắm mát.
+11:30 – Trở về homestay, ăn trưa, nghỉ ngơi.
+13:00 – Trekking khám phá hang C8 qua địa hình đá bazan.
+14:30 – Chinh phục hang C9, đu dây abseiling 30 m cùng đội ngũ kỹ thuật.
+18:00 – Trở về homestay, vệ sinh cá nhân, ăn tối, nghỉ ngơi.
+20:00 – Lên xe về TP.HCM.
+
+Dịch vụ bao gồm
+- Xe đưa đón khứ hồi TP.HCM – Chư Bluk.
+- Xe trung chuyển, xe máy cày trong chương trình.
+- Điểm nghỉ ngơi và vệ sinh cá nhân tại homestay.
+- 03 bữa ăn: 01 bữa sáng, 01 bữa trưa và 01 bữa tối.
+- Nước uống phục vụ trong suốt hành trình.
+- Vé tham quan và các chi phí tại Hố Da, hang C8, hang C9 theo chương trình.
+- Trang thiết bị trekking và đu dây abseiling chuyên dụng: dây, đai bảo hộ, nón bảo hộ, khóa an toàn và các thiết bị kỹ thuật cần thiết.
+- Hướng dẫn viên NEXA, hướng dẫn viên địa phương và đội ngũ kỹ thuật abseiling.
+- Trang thiết bị sơ cứu và bảo hiểm du lịch.
+- Cameraman ghi lại những khoảnh khắc trong hành trình.
+- Huy chương hoàn thành thử thách.
+
+Dịch vụ không bao gồm
+- Đồ uống và các món gọi thêm ngoài thực đơn.
+- Trang phục, giày trekking và vật dụng cá nhân.
+- Chi phí cá nhân và các dịch vụ không được đề cập trong chương trình.
+- Các khoản phát sinh do khách tự thay đổi lịch trình.
+- Các chi phí không nêu trong mục bao gồm.
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+};
 
 const formatMoney = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumFractionDigits: 20 });
 const money = (value) => formatMoney.format(value || 0) + ' đ';
-const isBuGiaMap = (tour) => String(tour ?? "").trim().toLocaleLowerCase("vi")
-  .normalize("NFD").replace(/\p{Diacritic}/gu, "") === "bu gia map";
-const isBuGiaMapContract = (contract) => /^HỢP ĐỒNG DU LỊCH TRONG NƯỚC$/m.test(contract ?? "")
-  && /^PHỤ LỤC 01$/m.test(contract ?? "");
+const routeContractKey = (tour) => String(tour ?? "").trim().toLocaleLowerCase("vi")
+  .normalize("NFD").replace(/\p{Diacritic}/gu, "");
+const plainContractText = (text) => String(text ?? "").replace(/\[\/?[biu]\]/g, "");
+const isRouteContract = (contract) => /^HỢP ĐỒNG DU LỊCH TRONG NƯỚC$/m.test(plainContractText(contract))
+  && /^PHỤ LỤC 01$/m.test(plainContractText(contract));
 
-function buildBuGiaMapContract(order, guest, date, { showPayment = true, maskIdentity = false, archived = false } = {}) {
+function routeContractTemplate(tour, overrides = {}) {
+  if (Object.hasOwn(overrides, tour) && overrides[tour]) return overrides[tour];
+  const key = routeContractKey(tour);
+  return Object.hasOwn(routeContractTemplates, key) ? routeContractTemplates[key] : "";
+}
+
+function validRouteContracts(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    && Object.entries(value).every(([tour, text]) => tour.trim() && tour.length <= 120
+      && typeof text === "string" && text.length <= 18000);
+}
+
+function fillRouteContract(template, order, guest, date, { showPayment = true, maskIdentity = false } = {}) {
   const profile = guest.profile ?? {};
   const rawIdentity = String(profile.identity ?? "").trim();
   const identity = rawIdentity && maskIdentity ? "••••" + rawIdentity.slice(rawIdentity.length > 4 ? -4 : rawIdentity.length) : rawIdentity;
   const fields = {
-    so_hop_dong: guest.contractCode || guest.id || "Theo xác nhận đặt tour",
+    so_hop_dong: guest.contractCode || guest.id,
+    nam: date.match(/\d{4}$/)?.[0],
     ngay_ky: date,
     ho_ten_khach_hang: profile.name || guest.name || "Chưa cung cấp",
     so_giay_to: identity || "Chưa cung cấp",
     so_dien_thoai: profile.phone || guest.phone || "Chưa cung cấp",
-    ngay_khoi_hanh: order.date,
-    ngay_ket_thuc: order.date,
+    ngay_khoi_hanh: formatBirthDate(order.date),
+    ngay_ket_thuc: order.endDate ? formatBirthDate(order.endDate) : undefined,
     so_luong_khach: "1",
-    gia_hop_dong: showPayment && Number.isFinite(guest.price)
-      ? `Giá ghi nhận cho suất đăng ký: ${money(guest.price)}. Giá niêm yết và các điều chỉnh theo xác nhận đặt tour.`
-      : "Giá niêm yết và giá trị hợp đồng theo xác nhận đặt tour.",
-    ghi_chu_ban_cu: archived ? "Mẫu hợp đồng cập nhật. Chữ ký hiển thị bên dưới được lưu từ bản hợp đồng trước.\n\n" : "",
+    gia_niem_yet: showPayment && Number.isFinite(guest.listPrice) ? formatMoney.format(guest.listPrice) : undefined,
+    tong_gia_tri_niem_yet: showPayment && Number.isFinite(guest.listPrice) ? formatMoney.format(guest.listPrice) : undefined,
+    tong_gia_tri_niem_yet_bang_chu: showPayment ? guest.listPriceInWords : undefined,
   };
-  return buGiaMapContract.replace(/\{\{([a-z_]+)\}\}/g, (_, field) => fields[field] ?? "");
-}
-
-function withCurrentContract(signed, order, guest, date, options = {}) {
-  if (!signed?.contract || !isBuGiaMap(order.tour) || isBuGiaMapContract(signed.contract)) return signed;
-  const oldPrice = signed.contract.match(/^Giá suất đăng ký · ([\d.]+) đ$/m)?.[1];
-  const oldCode = signed.contract.match(/^Số:\s*(\S+)/m)?.[1];
-  const signedDate = signed.at ? String(signed.at).slice(0, 10) : "";
-  const signedGuest = {
-    ...guest,
-    price: oldPrice ? Number(oldPrice.replaceAll(".", "")) : undefined,
-    contractCode: oldCode || guest.contractCode,
-    profile: { ...guest.profile, name: documentGuestName(signed.contract, guest.profile?.name || guest.name) },
-  };
-  return { ...signed, contract: buildBuGiaMapContract(order, signedGuest, formatBirthDate(signedDate) || date,
-    { ...options, archived: true }) };
+  return template.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => Object.hasOwn(fields, field) ? fields[field] ?? token : token);
 }
 function formatBirthDate(value) {
   return String(value ?? "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
@@ -194,7 +615,8 @@ function formatDocumentBirthDate(source) {
     (_, label, date) => label + formatBirthDate(date));
 }
 
-function build(o, g, templates, date, { showPayment = true, maskIdentity = false } = {}) {
+function build(o, g, templates, date, { showPayment = true, maskIdentity = false, routeContracts } = {}) {
+  const routeTemplate = routeContractTemplate(o.tour, routeContracts);
   const profile = g.profile || {};
   const tour = `${o.tour} · Khởi hành ${o.date}`;
   const company = `${nexaLegalName}
@@ -209,7 +631,7 @@ Hotline · 0983 477 598 | Email · info@nextadventure.vn`;
     ? "••••" + (rawIdentity.length > 4 ? rawIdentity.slice(-4) : "")
     : rawIdentity || "Chưa cung cấp";
   return {
-    contract: isBuGiaMap(o.tour) ? buildBuGiaMapContract(o, g, date, { showPayment, maskIdentity }) : `${company}
+    contract: routeTemplate ? fillRouteContract(routeTemplate, o, g, date, { showPayment, maskIdentity }) : `${company}
 
 CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
@@ -400,9 +822,17 @@ function documentGuestName(source, fallback = "") {
   return name && name !== "Chưa cung cấp" ? name : fallback;
 }
 
+function documentTextRuns(text) {
+  return String(text).split(/\[(b|i|u)\]([^\r\n]*?)\[\/\1\]/g).reduce((runs, part, index, parts) => {
+    if (index % 3 === 0 && part) runs.push({ text: part });
+    if (index % 3 === 1) runs.push({ style: part, text: parts[index + 1] });
+    return runs;
+  }, []);
+}
+
 function documentBlocks(source) {
   const text = formatDocumentBirthDate(withoutWaiverAppendix(source)).trim();
-  const formatted = isBuGiaMapContract(text) ? text
+  const formatted = isRouteContract(text) ? text
     .replace(/([;.])\s+(?=Căn cứ (?:Luật|Bộ luật))/g, "$1\n")
     .replace(/\n(?=5\.[123]\. )/g, "\n\n")
     .replace(/\n\s*\n(?=(?:Dịch vụ bao gồm|Dịch vụ không bao gồm)\n)/g, "\n") : text;
@@ -414,6 +844,12 @@ const buGiaMapSubheading = /^(?:5\.[123]\. |[12]\. (?:THÔNG TIN CHƯƠNG TRÌNH
 function cancellationTable(block) {
   if (!block.startsWith("5.2. Hủy tour\n")) return null;
   const [heading, intro, ...lines] = block.split("\n");
+  const headers = lines[0]?.split("\t");
+  if (headers?.length === 3) {
+    const rows = lines.slice(1, 5).map((line) => line.split("\t"));
+    if (rows.length !== 4 || rows.some((row) => row.length !== 3)) return null;
+    return { heading, intro, headers, rows, closing: lines.slice(5).join("\n") };
+  }
   const rows = lines.slice(0, 4).map((line) => line.match(/^• (.+?): (.+), (.+)\.$/)?.slice(1));
   if (rows.length !== 4 || rows.some((row) => !row)) return null;
   return {
@@ -426,6 +862,13 @@ function cancellationTable(block) {
   };
 }
 
+function contractSignatureColumns(block) {
+  if (!block.startsWith("ĐẠI DIỆN BÊN A\tĐẠI DIỆN BÊN B\n")) return null;
+  const rows = block.split("\n").map((line) => line.split("\t"));
+  if (rows.length !== 4 || rows.some((row) => row.length !== 2)) return null;
+  return [0, 1].map((column) => rows.map((row) => row[column]));
+}
+
 function itineraryRows(block) {
   const headings = ["Lịch trình tóm tắt", "Dịch vụ bao gồm", "Dịch vụ không bao gồm"];
   const parts = block.split(/^(Lịch trình tóm tắt|Dịch vụ bao gồm|Dịch vụ không bao gồm)\n/gm);
@@ -436,6 +879,6 @@ function itineraryRows(block) {
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
 const waiverPersonalLine = /^(?:Ông\/Bà:|Số CMND \/ Hộ chiếu \/ CCCD:|Ngày sinh[: ·]|Họ và tên ·|Điện thoại ·|Địa chỉ ·)/;
 
-return { build, withCurrentContract, isBuGiaMapContract, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, itineraryRows, cancellationTable, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
+return { build, isRouteContract, routeContractTemplate, fillRouteContract, validRouteContracts, withCurrentWaiver, withoutWaiverAppendix, documentBlocks, documentTextRuns, plainContractText, itineraryRows, cancellationTable, contractSignatureColumns, buGiaMapSubheading, documentGuestName, waiverTitle, waiverPersonalLine, formatBirthDate, parseBirthDate, formatDocumentBirthDate, legalName: nexaLegalName };
 })();
 if (typeof module === "object") module.exports = travelDocuments;

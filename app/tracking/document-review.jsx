@@ -55,6 +55,11 @@ function PaperSignature({ signature, draftSignature }) {
   return preview ? <img src={preview} alt={signature ? "Chữ ký khách hàng đã lưu" : "Chữ ký vừa vẽ"} /> : null;
 }
 
+function StyledText({ children }) {
+  return travelDocuments.documentTextRuns(children).map(({ style: Tag, text }, index) =>
+    Tag ? <Tag key={index}>{text}</Tag> : text);
+}
+
 function DocumentPaper({ title, source, signature, draftSignature, guestName, companySeal }) {
   const name = travelDocuments.documentGuestName(source, guestName);
   const isWaiver = travelDocuments.waiverTitle.test(source);
@@ -63,56 +68,64 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
   const appendix = [];
   let target = sections;
   let parties = ["Đại diện Nexa", "Khách hàng"];
+  let signatureColumns;
   for (const block of blocks) {
-    const [heading, ...lines] = block.split("\n");
+    const [titleText, ...lines] = block.split("\n");
+    const heading = travelDocuments.plainContractText(titleText);
     if (heading === "PHỤ LỤC 01") target = appendix;
     const cancellation = travelDocuments.cancellationTable(block);
     const itinerary = travelDocuments.itineraryRows(block);
-    if (cancellation) {
+    const columns = travelDocuments.contractSignatureColumns(block);
+    if (columns) {
+      signatureColumns = columns;
+    } else if (cancellation) {
       target.push(<section className="legal-cancellation" key={target.length}>
-        <h5>{cancellation.heading}</h5><p>{cancellation.intro}</p>
+        <h5>{cancellation.heading}</h5><p><StyledText>{cancellation.intro}</StyledText></p>
         <table className="legal-itinerary" aria-label="Phí hủy tour">
           <thead><tr>{cancellation.headers.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
           <tbody>{cancellation.rows.map((row) => <tr key={row[0]}>
-            {row.map((cell, index) => <td key={cancellation.headers[index]}>{cell}</td>)}
+            {row.map((cell, index) => <td key={cancellation.headers[index]}><StyledText>{cell}</StyledText></td>)}
           </tr>)}</tbody>
         </table>
-        <p>{cancellation.closing}</p>
+        <p><StyledText>{cancellation.closing}</StyledText></p>
       </section>);
     } else if (itinerary) {
       target.push(<table className="legal-itinerary" aria-label="Lịch trình và dịch vụ" key={target.length}><tbody>
-        {itinerary.map(([label, content]) => <tr key={label}><th scope="row">{label}</th><td>{content}</td></tr>)}
+        {itinerary.map(([label, content]) => <tr key={label}><th scope="row">{label}</th><td><StyledText>{content}</StyledText></td></tr>)}
       </tbody></table>);
     } else if (travelDocuments.buGiaMapSubheading.test(heading)) {
-      target.push(<section key={target.length}><h5>{heading}</h5>{lines.length > 0 && <p>{lines.join("\n")}</p>}</section>);
+      target.push(<section key={target.length}><h5><StyledText>{titleText}</StyledText></h5>{lines.length > 0 && <p><StyledText>{lines.join("\n")}</StyledText></p>}</section>);
     } else if (target.length === 0 && heading === travelDocuments.legalName && lines.length) {
-      target.push(<header className="legal-letterhead" key={target.length}><strong>{heading}</strong><p>{lines.join("\n")}</p></header>);
+      target.push(<header className="legal-letterhead" key={target.length}><strong>{heading}</strong><p><StyledText>{lines.join("\n")}</StyledText></p></header>);
     } else if (/^ĐẠI DIỆN (BÊN A|NEXA) · XÁC NHẬN/.test(heading)) {
       parties = heading.split(" · ");
-      if (lines.length) target.push(<p key={target.length}>{lines.join("\n")}</p>);
-    } else if (/^(ĐIỀU \d+\.|BÊN [AB] ·|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
+      if (lines.length) target.push(<p key={target.length}><StyledText>{lines.join("\n")}</StyledText></p>);
+    } else if (/^(ĐIỀU \d+\.|BÊN [AB](?: ·|:)|THÔNG TIN KHÁCH HÀNG$)/.test(heading)) {
       target.push(<section className={heading.startsWith("ĐIỀU ") ? "legal-clause" : "legal-party"}
-        key={target.length}><h5>{heading}</h5><p>{lines.join("\n")}</p></section>);
+        key={target.length}><h5><StyledText>{titleText}</StyledText></h5><p><StyledText>{lines.join("\n")}</StyledText></p></section>);
     } else if (/^(HỢP ĐỒNG (?:DU LỊCH TRONG NƯỚC|DỊCH VỤ DU LỊCH NỘI ĐỊA)|PHỤ LỤC 01|BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?)$/.test(heading)) {
-      target.push(<div className="legal-title" key={target.length}><h4>{heading}</h4><p>{lines.join("\n")}</p></div>);
+      target.push(<div className="legal-title" key={target.length}><h4><StyledText>{titleText}</StyledText></h4><p><StyledText>{lines.join("\n")}</StyledText></p></div>);
     } else if (isWaiver && travelDocuments.waiverPersonalLine.test(heading)) {
       target.push(<p key={target.length}><strong>{block}</strong></p>);
     } else {
       target.push(<p className={heading.startsWith("Căn cứ ") ? "legal-basis" : heading.startsWith("CỘNG HÒA XÃ HỘI") ? "legal-motto" : undefined}
-        key={target.length}>{block}</p>);
+        key={target.length}><StyledText>{block}</StyledText></p>);
     }
   }
   return <article className={`legal-sheet tracking-document-paper${isWaiver ? " legal-waiver" : ""}`} aria-label={title}>
     {sections}
     <footer className="legal-signatures">
       <div className="legal-company-signature">
-        <strong>{parties[0]}</strong>
+        <strong>{signatureColumns?.[0][0] ?? parties[0]}</strong>
+        {signatureColumns && <><p>{signatureColumns[0][1]}</p><p><i>{signatureColumns[0][2]}</i></p></>}
         {companySeal && <img src={companySeal} alt="Chữ ký và con dấu Next Adventure" />}
+        {signatureColumns && <span className="legal-signature-name">{signatureColumns[0][3]}</span>}
       </div>
       <div className="tracking-paper-customer">
-        <strong>{parties[1]}</strong>
+        <strong>{signatureColumns?.[1][0] ?? parties[1]}</strong>
+        {signatureColumns && <><p>{signatureColumns[1][1]}</p><p><i>{signatureColumns[1][2]}</i></p></>}
         <PaperSignature signature={signature} draftSignature={draftSignature} />
-        {name && <span>{name}</span>}
+        {(signatureColumns?.[1][3] || name) && <span>{signatureColumns?.[1][3] || name}</span>}
       </div>
     </footer>
     {appendix.length > 0 && <section className="legal-appendix">{appendix}</section>}

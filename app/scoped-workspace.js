@@ -1,5 +1,8 @@
 import { workspaceMembership } from "./owner-workspace";
 import { accountModules, workspaceModules } from "./staff/roles";
+import travelDocuments from "../public/travel-documents";
+
+export const validRouteContracts = travelDocuments.validRouteContracts;
 
 // Write scopes deliberately cover data owned by each page, not dependency data.
 export const scopedModules = {
@@ -15,12 +18,12 @@ export const scopedModules = {
   },
   operations: {
     pages: workspaceModules.tours,
-    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeColors", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "points", "fields", "operationRoles", "operationRoleCatalog"],
-    write: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeColors", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
+    read: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeContracts", "routeColors", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments", "points", "fields", "operationRoles", "operationRoleCatalog"],
+    write: ["prices", "routes", "routeSchedules", "routePhotos", "routeTracking", "routeContracts", "routeColors", "routeServices", "routeServiceLabels", "retiredRouteServices", "assignments", "guideAssignments"],
   },
   accounting: {
     pages: workspaceModules.finance,
-    read: ["routes", "payments", "refunds", "expenses", "vatRate", "credits", "sources", "documents", "templates", "bookingForms", "seq"],
+    read: ["routes", "routeContracts", "payments", "refunds", "expenses", "vatRate", "credits", "sources", "documents", "templates", "bookingForms", "seq"],
     write: ["refunds", "expenses", "vatRate", "credits", "documents", "seq"],
   },
   settings: {

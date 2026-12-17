@@ -6,7 +6,7 @@ import { reply } from "../../../guest-links-db";
 import { accountModules, workspaceModules } from "../../../staff/roles";
 import { orderChange, validOrderChange, validOrderDetail } from "../../../order-change-db";
 import { validRoutePhotos } from "../../../route-photos";
-import { validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors } from "../../../scoped-workspace";
+import { validOperationRoles, validOperationsPeople, validRouteSchedules, validRouteColors, validRouteContracts } from "../../../scoped-workspace";
 import { readLegacyOrderTimes } from "../../../order-creation-times";
 import { readCustomerDirectory, readCustomerProfile, suggestOrderCustomers, updateCustomerDirectory } from "../../../customer-directory";
 import { readBusinessCodes } from "../../../business-codes";
@@ -240,6 +240,7 @@ export async function PUT(request) {
     || (Object.hasOwn(state, "operationRoles") && !validOperationRoles(state.operationRoles))
     || (Object.hasOwn(state, "guideAssignments") && !validOperationsPeople(state.guideAssignments))
     || (Object.hasOwn(state, "routeTracking") && !trackingFormConfig.validSettings(state.routeTracking))
+    || (Object.hasOwn(state, "routeContracts") && !validRouteContracts(state.routeContracts))
     || (Object.hasOwn(state, "routePhotos") && !validRoutePhotos(state.routePhotos))
     || (Object.hasOwn(state, "routeColors") && !validRouteColors(state.routeColors))
     || !Number.isSafeInteger(state.seq) || state.seq < 0) {
