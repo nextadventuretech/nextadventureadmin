@@ -556,6 +556,11 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   selectedOperationsTrip = p === "Điều hành" ? trip : null;
   activeRecordLink = record?.recordCode || record?.recordId
     ? { recordCode: record.recordCode, recordId: record.recordId } : null;
+  if (p === "Kế toán") {
+    const paymentId = record?.recordCode ? businessKey("PAY", record.recordCode) : record?.recordId;
+    const paymentIndex = paymentId ? operatingFinance().payments.findIndex((payment) => payment.id === paymentId) : -1;
+    accountingPaymentPage = Math.max(0, Math.floor(paymentIndex / accountingPaymentsPerPage));
+  }
   if (!initial || page !== "Khách hàng" || p !== page) expandedCustomerId = null;
   if (p === "Khách hàng" && activeRecordLink) resolveCustomerLink();
   if (p === "Điều hành") {
@@ -3909,8 +3914,37 @@ function profitReport() {
   </div>`;
 }
 
+const accountingPaymentsPerPage = 30;
+let accountingPaymentPage = 0;
+
 function accountingReceipt(t) {
   return `<p>${businessRecordLink("Kế toán", "PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`;
+}
+
+function renderAccountingPayments(container, payments) {
+  const pageCount = Math.max(1, Math.ceil(payments.length / accountingPaymentsPerPage));
+  accountingPaymentPage = Math.min(accountingPaymentPage, pageCount - 1);
+  const paint = () => {
+    const start = accountingPaymentPage * accountingPaymentsPerPage;
+    const end = Math.min(start + accountingPaymentsPerPage, payments.length);
+    container.innerHTML = payments.slice(start, end).map(accountingReceipt).join("") || "<p>Chưa có giao dịch.</p>";
+    if (pageCount < 2) return;
+    container.insertAdjacentHTML("beforeend", `<div class="accounting-payment-pagination" role="navigation" aria-label="Phân trang dòng tiền">
+      <button type="button" class="alt" data-payment-page="-1" ${accountingPaymentPage === 0 ? "disabled" : ""}>Trang trước</button>
+      <span role="status">Trang ${accountingPaymentPage + 1}/${pageCount} · ${start + 1}–${end} / ${payments.length} giao dịch</span>
+      <button type="button" class="alt" data-payment-page="1" ${accountingPaymentPage === pageCount - 1 ? "disabled" : ""}>Trang sau</button>
+    </div>`);
+  };
+  container.onclick = (event) => {
+    const button = event.target.closest("[data-payment-page]");
+    if (!button || button.disabled) return;
+    const direction = button.dataset.paymentPage;
+    accountingPaymentPage += Number(direction);
+    paint();
+    const sameDirection = container.querySelector(`[data-payment-page="${direction}"]:enabled`);
+    (sameDirection ?? container.querySelector("[data-payment-page]:enabled"))?.focus();
+  };
+  paint();
 }
 
 function accounting() {
@@ -3946,7 +3980,16 @@ function accounting() {
     </div>
   </section>`);
   $("main").innerHTML +=
-    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div><div class="panel"><h3>Dòng tiền của đơn đang hoạt động</h3><p>${money(finance.payments.reduce((s, t) => s + t.amount, 0))} · ${finance.payments.length} giao dịch</p>${finance.payments.map(accountingReceipt).join("")}<p>Số dư bảo lưu: ${money(finance.credits.reduce((s, c) => s + balance(c), 0))}</p>${cancelledReceipts.length ? `<details><summary>Lịch sử giao dịch của đơn đã hủy</summary>${cancelledReceipts.map(accountingReceipt).join("")}</details>` : ""}<small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small></div>`;
+    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div>
+    <section class="panel">
+      <h3>Dòng tiền của đơn đang hoạt động</h3>
+      <p>${money(finance.payments.reduce((s, t) => s + t.amount, 0))} · ${finance.payments.length} giao dịch</p>
+      <div id="accounting-active-payments"></div>
+      <p>Số dư bảo lưu: ${money(finance.credits.reduce((s, c) => s + balance(c), 0))}</p>
+      ${cancelledReceipts.length ? `<details><summary>Lịch sử giao dịch của đơn đã hủy</summary>${cancelledReceipts.map(accountingReceipt).join("")}</details>` : ""}
+      <small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small>
+    </section>`;
+  renderAccountingPayments($("accounting-active-payments"), finance.payments);
   window.accountRows = a;
 }
 function exportAccounting() {

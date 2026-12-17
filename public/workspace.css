@@ -1605,3 +1605,9 @@ dialog:has(#guestForm) {
 @media (max-width: 700px) {
   .operations-trip-totals { grid-template-columns: minmax(0, 1fr); }
 }
+.accounting-payment-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
