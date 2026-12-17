@@ -4,6 +4,100 @@ const nexaRegisteredAddress = "232A Lê Cao Lãng, Khu phố 12, Phường Phú 
 const nexaTravelLicense = "79-0585/2026/SDL-GP LHNĐ";
 const nexaPolicy = "https://www.nextadventure.vn/chinh-sach";
 
+const multiRouteContractBody = `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập – Tự do – Hạnh phúc
+
+HỢP ĐỒNG DU LỊCH TRONG NƯỚC
+Số: {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015;
+Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017;
+Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
+
+Hôm nay, ngày {{ngay_ky}}, tại TP. Hồ Chí Minh, chúng tôi gồm các bên sau:
+
+BÊN A: CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
+Địa chỉ: 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh.
+Mã số thuế: 0319637178.
+Giấy phép kinh doanh dịch vụ lữ hành: 79-0585/2026/SDL-GP LHNĐ.
+Người đại diện: Trần Thị Anh Thư.    Chức vụ: Tổng Giám đốc.
+Điện thoại: 0983 477 598.
+Tài khoản: 1069487648, tại Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank).
+Chủ tài khoản: CTCP TM VA DV DU LICH NEXT ADVENTURE.
+
+BÊN B: KHÁCH HÀNG THAM GIA TOUR
+Họ và tên: {{ho_ten_khach_hang}}.
+Số CCCD/CMND/Hộ chiếu: {{so_giay_to}}.
+Số điện thoại: {{so_dien_thoai}}.
+Sau khi thỏa thuận, hai bên thống nhất giao kết hợp đồng với các điều khoản cụ thể sau:
+
+ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
+Bên A tổ chức và Bên B đăng ký tham gia chương trình du lịch có nội dung, thời gian, lịch trình và phạm vi dịch vụ được thể hiện tại Phụ lục 01 đính kèm hợp đồng.
+
+ĐIỀU 2. SỐ LƯỢNG KHÁCH DU LỊCH
+Số lượng khách đăng ký tham gia chương trình được xác định tại Phụ lục 01 của hợp đồng.
+
+ĐIỀU 3. GIÁ DỊCH VỤ VÀ PHƯƠNG THỨC THANH TOÁN
+Tổng giá trị hợp đồng (đã bao gồm VAT) được tính bằng giá niêm yết {{gia_niem_yet}} đồng/khách × số lượng khách đăng ký tại Phụ lục 01, tương ứng {{tong_gia_tri_niem_yet}} đồng (Bằng chữ: {{tong_gia_tri_niem_yet_bang_chu}}).
+Giá trị thực tế của hợp đồng được điều chỉnh tăng hoặc giảm theo các khoản giảm giá, ưu đãi, giá trị bảo lưu được sử dụng và dịch vụ phát sinh do hai bên thống nhất, được ghi nhận khi quyết toán tour.
+Bên B tham gia thanh toán cho Bên A thành 02 đợt như sau:
+• Đợt 1: Đặt cọc tối thiểu 500.000 đồng/khách (Bằng chữ: Năm trăm nghìn đồng/khách). Tổng tiền cọc tối thiểu bằng 500.000 đồng nhân với số lượng khách đăng ký tại Phụ lục 01.
+• Đợt 2: Thanh toán giá dịch vụ còn lại trước ngày khởi hành 07 ngày.
+Phương thức thanh toán: Tiền mặt hoặc chuyển khoản qua tài khoản ngân hàng của Bên A.
+
+ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN
+Trách nhiệm của Bên A:
+• Cung cấp đầy đủ thông tin về chương trình, dịch vụ, điểm đến;
+• Mua bảo hiểm cho khách du lịch trong toàn bộ hành trình theo quy định;
+• Sử dụng hướng dẫn viên có chuyên môn để hướng dẫn khách hàng, chịu trách nhiệm về hoạt động hướng dẫn;
+• Chấp hành, phổ biến cho khách hàng tuân thủ quy định pháp luật tại điểm đến, tôn trọng bản sắc văn hóa địa phương;
+• Áp dụng các biện pháp bảo đảm an toàn tính mạng, sức khỏe, tài sản cho hành khách.
+Trách nhiệm của Bên B:
+• Thực hiện nghiêm túc nội quy của khu du lịch, cơ sở cung cấp dịch vụ và hướng dẫn viên;
+• Thanh toán phí dịch vụ đầy đủ, đúng hạn theo thỏa thuận tại hợp đồng này;
+• Đối với khách dưới 18 tuổi: cha, mẹ hoặc người giám hộ hợp pháp ký hợp đồng và các cam kết liên quan thay cho khách, đồng thời chịu trách nhiệm quản lý, chăm sóc khách trong suốt hành trình.
+
+ĐIỀU 5. BẢO LƯU VÀ HỦY TOUR
+
+5.1. Bảo lưu
+• Từ 07 ngày trở lên trước ngày khởi hành: hoãn/dời sang ngày khác miễn phí, bảo lưu trong 03 tháng kể từ ngày Bên B thông báo cho Bên A.
+• Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: được dời 01 lần, chịu phí chênh lệch nếu tour mới có giá cao hơn.
+
+5.2. Hủy tour
+Trường hợp Bên B hủy tour, phí hủy được tính theo thời điểm Bên A nhận được thông báo hủy so với thời điểm khởi hành như sau:
+THỜI ĐIỂM HỦY	PHÍ HỦY	HOÀN LẠI
+Từ 07 ngày trở lên trước ngày khởi hành	Mất cọc 500.000 đồng/khách	Hoàn phần còn lại (nếu đã thanh toán)
+Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành	30% tổng giá tour	Hoàn 70% còn lại
+Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành	50% tổng giá tour	Hoàn 50% còn lại
+Dưới 72 giờ trước giờ khởi hành hoặc không báo	100% tổng giá tour	Không hoàn
+Yêu cầu hủy hoặc bảo lưu được gửi qua kênh liên hệ chính thức của NEXA và chỉ hoàn tất khi hai bên xác nhận phương án xử lý.
+
+5.3. Trường hợp NEXA hủy tour và hoàn tiền
+Trường hợp NEXA hủy tour, Bên B được hoàn 100% khoản đã thanh toán cho tour bị hủy. Khoản hoàn tiền được thực hiện trong 07 ngày làm việc kể từ khi hai bên xác nhận phương án hoàn tiền và thông tin nhận tiền.
+Trường hợp có sự kiện bất khả kháng, hai bên thực hiện theo Điều 6 của hợp đồng, đồng thời thống nhất việc bảo lưu hoặc hoàn trả các khoản chi phí liên quan theo quy định pháp luật.
+
+ĐIỀU 6. LOẠI TRỪ TRÁCH NHIỆM TRONG TRƯỜNG HỢP BẤT KHẢ KHÁNG
+Sự kiện bất khả kháng là các sự kiện xảy ra khách quan, không thể lường trước được và không thể khắc phục được mặc dù đã áp dụng mọi biện pháp cần thiết trong khả năng cho phép. Sự kiện bất khả kháng bao gồm thiên tai, dịch bệnh, yêu cầu của cơ quan chính quyền, của đơn vị quản lý điểm đến hoặc cơ quan có thẩm quyền, và các sự kiện tương tự.
+Nếu vì sự kiện bất khả kháng mà Bên A không thực hiện đúng nghĩa vụ, Bên A sẽ được miễn trách nhiệm.
+Khi xảy ra sự kiện bất khả kháng, Bên A có trách nhiệm thông báo kịp thời cho Bên B về sự kiện và phương án khắc phục hậu quả.
+
+ĐIỀU 7. PHẠT VI PHẠM HỢP ĐỒNG
+Trừ trường hợp miễn trách nhiệm tại Điều 6, bên nào không thực hiện đúng nghĩa vụ gây thiệt hại cho bên còn lại thì phải chịu trách nhiệm bồi thường thiệt hại theo quy định pháp luật.
+
+ĐIỀU 8. ĐIỀU KHOẢN THI HÀNH
+Hợp đồng này có hiệu lực kể từ ngày ký. Phụ lục 01 đính kèm là bộ phận không thể tách rời và được xác nhận cùng hợp đồng.
+Hợp đồng tự động thanh lý khi các bên hoàn tất toàn bộ nghĩa vụ.
+Hợp đồng được lập dưới dạng văn bản điện tử.
+
+ĐIỀU 9. THỎA THUẬN VỀ PHƯƠNG THỨC KÝ KẾT
+Hai bên đồng ý rằng hợp đồng này có thể được giao kết thông qua phương thức điện tử (chữ ký số, chữ ký ảnh, hoặc xác nhận qua hệ thống phần mềm trực tuyến).
+Chữ ký điện tử/xác nhận của Bên B được lưu trữ trên hệ thống phần mềm của Bên A có giá trị ràng buộc pháp lý tương đương chữ ký tay trực tiếp theo quy định của Luật Giao dịch điện tử.
+
+ĐẠI DIỆN BÊN A	ĐẠI DIỆN BÊN B
+NEXA	KHÁCH HÀNG
+(Ký, đóng dấu)	(Ký và xác nhận điện tử)
+Trần Thị Anh Thư	{{ho_ten_khach_hang}}`;
+
 const routeContractTemplates = {
   "bu gia map": `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
 Độc lập – Tự do – Hạnh phúc
@@ -416,99 +510,7 @@ Dịch vụ không bao gồm
 Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
 
 Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
-  "chu bluk abseiling": `CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-Độc lập – Tự do – Hạnh phúc
-
-HỢP ĐỒNG DU LỊCH TRONG NƯỚC
-Số: {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
-
-Căn cứ Bộ luật Dân sự số 91/2015/QH13 được Quốc hội nước CHXHCN Việt Nam khóa XIII thông qua ngày 24/11/2015;
-Căn cứ Luật Du lịch số 09/2017/QH14 được Quốc hội nước CHXHCN Việt Nam khóa XIV thông qua ngày 19/06/2017;
-Căn cứ Luật Thương mại số 36/2005/QH11 được Quốc hội nước CHXHCN Việt Nam khóa XI thông qua ngày 14/06/2005.
-
-Hôm nay, ngày {{ngay_ky}}, tại TP. Hồ Chí Minh, chúng tôi gồm các bên sau:
-
-BÊN A: CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ DU LỊCH NEXT ADVENTURE (NEXA)
-Địa chỉ: 140 Hoa Lan, phường Cầu Kiệu, TP. Hồ Chí Minh.
-Mã số thuế: 0319637178.
-Giấy phép kinh doanh dịch vụ lữ hành: 79-0585/2026/SDL-GP LHNĐ.
-Người đại diện: Trần Thị Anh Thư.    Chức vụ: Tổng Giám đốc.
-Điện thoại: 0983 477 598.
-Tài khoản: 1069487648, tại Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank).
-Chủ tài khoản: CTCP TM VA DV DU LICH NEXT ADVENTURE.
-
-BÊN B: KHÁCH HÀNG THAM GIA TOUR
-Họ và tên: {{ho_ten_khach_hang}}.
-Số CCCD/CMND/Hộ chiếu: {{so_giay_to}}.
-Số điện thoại: {{so_dien_thoai}}.
-Sau khi thỏa thuận, hai bên thống nhất giao kết hợp đồng với các điều khoản cụ thể sau:
-
-ĐIỀU 1. CHƯƠNG TRÌNH DU LỊCH
-Bên A tổ chức và Bên B đăng ký tham gia chương trình du lịch có nội dung, thời gian, lịch trình và phạm vi dịch vụ được thể hiện tại Phụ lục 01 đính kèm hợp đồng.
-
-ĐIỀU 2. SỐ LƯỢNG KHÁCH DU LỊCH
-Số lượng khách đăng ký tham gia chương trình được xác định tại Phụ lục 01 của hợp đồng.
-
-ĐIỀU 3. GIÁ DỊCH VỤ VÀ PHƯƠNG THỨC THANH TOÁN
-Tổng giá trị hợp đồng (đã bao gồm VAT) được tính bằng giá niêm yết {{gia_niem_yet}} đồng/khách × số lượng khách đăng ký tại Phụ lục 01, tương ứng {{tong_gia_tri_niem_yet}} đồng (Bằng chữ: {{tong_gia_tri_niem_yet_bang_chu}}).
-Giá trị thực tế của hợp đồng được điều chỉnh tăng hoặc giảm theo các khoản giảm giá, ưu đãi, giá trị bảo lưu được sử dụng và dịch vụ phát sinh do hai bên thống nhất, được ghi nhận khi quyết toán tour.
-Bên B tham gia thanh toán cho Bên A thành 02 đợt như sau:
-• Đợt 1: Đặt cọc tối thiểu 500.000 đồng/khách (Bằng chữ: Năm trăm nghìn đồng/khách). Tổng tiền cọc tối thiểu bằng 500.000 đồng nhân với số lượng khách đăng ký tại Phụ lục 01.
-• Đợt 2: Thanh toán giá dịch vụ còn lại trước ngày khởi hành 07 ngày.
-Phương thức thanh toán: Tiền mặt hoặc chuyển khoản qua tài khoản ngân hàng của Bên A.
-
-ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN
-Trách nhiệm của Bên A:
-• Cung cấp đầy đủ thông tin về chương trình, dịch vụ, điểm đến;
-• Mua bảo hiểm cho khách du lịch trong toàn bộ hành trình theo quy định;
-• Sử dụng hướng dẫn viên có chuyên môn để hướng dẫn khách hàng, chịu trách nhiệm về hoạt động hướng dẫn;
-• Chấp hành, phổ biến cho khách hàng tuân thủ quy định pháp luật tại điểm đến, tôn trọng bản sắc văn hóa địa phương;
-• Áp dụng các biện pháp bảo đảm an toàn tính mạng, sức khỏe, tài sản cho hành khách.
-Trách nhiệm của Bên B:
-• Thực hiện nghiêm túc nội quy của khu du lịch, cơ sở cung cấp dịch vụ và hướng dẫn viên;
-• Thanh toán phí dịch vụ đầy đủ, đúng hạn theo thỏa thuận tại hợp đồng này;
-• Đối với khách dưới 18 tuổi: cha, mẹ hoặc người giám hộ hợp pháp ký hợp đồng và các cam kết liên quan thay cho khách, đồng thời chịu trách nhiệm quản lý, chăm sóc khách trong suốt hành trình.
-
-ĐIỀU 5. BẢO LƯU VÀ HỦY TOUR
-
-5.1. Bảo lưu
-• Từ 07 ngày trở lên trước ngày khởi hành: hoãn/dời sang ngày khác miễn phí, bảo lưu trong 03 tháng kể từ ngày Bên B thông báo cho Bên A.
-• Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành: được dời 01 lần, chịu phí chênh lệch nếu tour mới có giá cao hơn.
-
-5.2. Hủy tour
-Trường hợp Bên B hủy tour, phí hủy được tính theo thời điểm Bên A nhận được thông báo hủy so với thời điểm khởi hành như sau:
-THỜI ĐIỂM HỦY	PHÍ HỦY	HOÀN LẠI
-Từ 07 ngày trở lên trước ngày khởi hành	Mất cọc 500.000 đồng/khách	Hoàn phần còn lại (nếu đã thanh toán)
-Từ 05 ngày đến dưới 07 ngày trước ngày khởi hành	30% tổng giá tour	Hoàn 70% còn lại
-Từ 03 ngày đến dưới 05 ngày trước ngày khởi hành	50% tổng giá tour	Hoàn 50% còn lại
-Dưới 72 giờ trước giờ khởi hành hoặc không báo	100% tổng giá tour	Không hoàn
-Yêu cầu hủy hoặc bảo lưu được gửi qua kênh liên hệ chính thức của NEXA và chỉ hoàn tất khi hai bên xác nhận phương án xử lý.
-
-5.3. Trường hợp NEXA hủy tour và hoàn tiền
-Trường hợp NEXA hủy tour, Bên B được hoàn 100% khoản đã thanh toán cho tour bị hủy. Khoản hoàn tiền được thực hiện trong 07 ngày làm việc kể từ khi hai bên xác nhận phương án hoàn tiền và thông tin nhận tiền.
-Trường hợp có sự kiện bất khả kháng, hai bên thực hiện theo Điều 6 của hợp đồng, đồng thời thống nhất việc bảo lưu hoặc hoàn trả các khoản chi phí liên quan theo quy định pháp luật.
-
-ĐIỀU 6. LOẠI TRỪ TRÁCH NHIỆM TRONG TRƯỜNG HỢP BẤT KHẢ KHÁNG
-Sự kiện bất khả kháng là các sự kiện xảy ra khách quan, không thể lường trước được và không thể khắc phục được mặc dù đã áp dụng mọi biện pháp cần thiết trong khả năng cho phép. Sự kiện bất khả kháng bao gồm thiên tai, dịch bệnh, yêu cầu của cơ quan chính quyền, của đơn vị quản lý điểm đến hoặc cơ quan có thẩm quyền, và các sự kiện tương tự.
-Nếu vì sự kiện bất khả kháng mà Bên A không thực hiện đúng nghĩa vụ, Bên A sẽ được miễn trách nhiệm.
-Khi xảy ra sự kiện bất khả kháng, Bên A có trách nhiệm thông báo kịp thời cho Bên B về sự kiện và phương án khắc phục hậu quả.
-
-ĐIỀU 7. PHẠT VI PHẠM HỢP ĐỒNG
-Trừ trường hợp miễn trách nhiệm tại Điều 6, bên nào không thực hiện đúng nghĩa vụ gây thiệt hại cho bên còn lại thì phải chịu trách nhiệm bồi thường thiệt hại theo quy định pháp luật.
-
-ĐIỀU 8. ĐIỀU KHOẢN THI HÀNH
-Hợp đồng này có hiệu lực kể từ ngày ký. Phụ lục 01 đính kèm là bộ phận không thể tách rời và được xác nhận cùng hợp đồng.
-Hợp đồng tự động thanh lý khi các bên hoàn tất toàn bộ nghĩa vụ.
-Hợp đồng được lập dưới dạng văn bản điện tử.
-
-ĐIỀU 9. THỎA THUẬN VỀ PHƯƠNG THỨC KÝ KẾT
-Hai bên đồng ý rằng hợp đồng này có thể được giao kết thông qua phương thức điện tử (chữ ký số, chữ ký ảnh, hoặc xác nhận qua hệ thống phần mềm trực tuyến).
-Chữ ký điện tử/xác nhận của Bên B được lưu trữ trên hệ thống phần mềm của Bên A có giá trị ràng buộc pháp lý tương đương chữ ký tay trực tiếp theo quy định của Luật Giao dịch điện tử.
-
-ĐẠI DIỆN BÊN A	ĐẠI DIỆN BÊN B
-NEXA	KHÁCH HÀNG
-(Ký, đóng dấu)	(Ký và xác nhận điện tử)
-Trần Thị Anh Thư	{{ho_ten_khach_hang}}
+  "chu bluk abseiling": `${multiRouteContractBody}
 
 PHỤ LỤC 01
 CHƯƠNG TRÌNH DU LỊCH
@@ -556,12 +558,174 @@ Dịch vụ không bao gồm
 Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
 
 Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+  "bidoup - ta giang": `${multiRouteContractBody}
+
+PHỤ LỤC 01
+CHƯƠNG TRÌNH DU LỊCH
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+Tên tour / cung đường: Bidoup – Tà Giang (2 ngày 3 đêm).
+Thời gian: {{ngay_khoi_hanh}} đến {{ngay_ket_thuc}}.
+Số lượng khách: {{so_luong_khach}} người.
+
+2. LỊCH TRÌNH VÀ DỊCH VỤ
+
+Lịch trình tóm tắt
+22:00 – Tập trung tại TP.HCM, kiểm tra hành lý, khởi hành đến Lâm Đồng bằng xe giường nằm, nghỉ đêm trên xe.
+Ngày 1: Bidoup – Rừng già – Phước Bình
+05:30 – Đến Lâm Đồng, ăn sáng, vệ sinh cá nhân và chuẩn bị.
+07:00 – Trung chuyển đến điểm trekking, khởi động, kiểm tra trang bị và phổ biến nguyên tắc an toàn.
+08:00 – Trekking xuyên rừng già Bidoup, tham quan cây thông hai lá dẹt 1.100 tuổi, hướng về đồi cỏ Phước Bình.
+12:00 – Dừng chân, ăn trưa giữa rừng.
+12:30 – Tiếp tục trekking qua rừng già, địa hình dốc và lối mòn về Phước Bình.
+16:30 – Đến bãi trại, nhận lều, ngắm hoàng hôn.
+18:00 – Ăn tối, sinh hoạt và nghỉ ngơi tại bãi trại.
+Ngày 2: Phước Bình – Tà Giang
+05:30 – Đón bình minh trên đồi cỏ, thưởng thức cà phê nóng.
+06:30 – Ăn sáng, thu dọn bãi trại và chuẩn bị hành lý.
+07:30 – Trekking qua các triền đồi Phước Bình, thung lũng và rừng thấp.
+11:30 – Ăn trưa ven suối, nghỉ ngơi.
+12:30 – Men theo dòng suối đá, đường rừng và lối mòn về Tà Giang.
+16:00 – Hoàn thành trekking, xe đón đoàn về điểm vệ sinh cá nhân và nghỉ ngơi.
+18:00 – Ăn tối, lên xe giường nằm trở về TP.HCM.
+Dịch vụ bao gồm
+- Xe giường nằm khứ hồi và xe trung chuyển trong chuyến đi.
+- 06 bữa ăn: 02 bữa sáng, 02 bữa trưa, 02 bữa tối.
+- Nước uống 1,5 lít/khách/ngày.
+- Thuế VAT.
+- Gậy trekking và áo mưa.
+- Hướng dẫn viên NEXA và hướng dẫn viên địa phương.
+- Cameraman hỗ trợ quay chụp.
+- Dịch vụ tắm.
+- Bộ dụng cụ sơ cấp cứu và trang thiết bị cơ bản.
+- Bảo hiểm du lịch.
+- Porter vận chuyển trang thiết bị chung.
+- Lều ngủ, túi ngủ và tấm lót cách nhiệt.
+- Huy chương hoàn thành cung Bidoup – Tà Giang của NEXA.
+- Phí tham quan, phí tuyến và bãi trại theo quy định.
+Dịch vụ không bao gồm
+- Chi phí cá nhân ngoài chương trình.
+- Porter vận chuyển hành lý cá nhân.
+- Đồ uống và thực phẩm gọi thêm.
+- Chi phí di chuyển đến điểm tập trung.
+- Tiền tip cho hướng dẫn viên và porter (không bắt buộc).
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+  "chu bluk trekking": `${multiRouteContractBody}
+
+PHỤ LỤC 01
+CHƯƠNG TRÌNH DU LỊCH
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+Tên tour / cung đường: Chư Bluk Trekking (1 ngày).
+Thời gian: {{ngay_khoi_hanh}} đến {{ngay_ket_thuc}}.
+Số lượng khách: {{so_luong_khach}} người.
+
+2. LỊCH TRÌNH VÀ DỊCH VỤ
+
+Lịch trình tóm tắt
+21:00 – Tập trung tại TP.HCM, kiểm tra hành lý, khởi hành đến Chư Bluk, nghỉ đêm trên xe.
+04:00 – Đến homestay, nghỉ ngơi.
+06:30 – Vệ sinh cá nhân, ăn sáng, chuẩn bị trang phục, hành lý.
+07:30 – Phổ biến lịch trình và hướng dẫn an toàn trekking.
+09:00 – Di chuyển đến Hố Da, thư giãn, tắm mát.
+11:30 – Trở về homestay, ăn trưa, nghỉ ngơi.
+13:00 – Trekking khám phá hang C8 qua địa hình đá bazan.
+14:30 – Tiếp tục trekking, tham quan khu vực hang C9 theo tuyến đi bộ được phép.
+18:00 – Trở về homestay, vệ sinh cá nhân, ăn tối, nghỉ ngơi.
+20:00 – Lên xe về TP.HCM.
+Dịch vụ bao gồm
+- Xe đưa đón khứ hồi TP.HCM – Chư Bluk.
+- Xe trung chuyển, xe máy cày trong chương trình.
+- Điểm nghỉ ngơi và vệ sinh cá nhân tại homestay.
+- 03 bữa ăn: 01 bữa sáng, 01 bữa trưa và 01 bữa tối.
+- Nước uống phục vụ trong suốt hành trình.
+- Vé tham quan và các chi phí tại Hố Da, hang C8, khu vực hang C9 theo chương trình.
+- Trang thiết bị trekking cần thiết.
+- Hướng dẫn viên NEXA và hướng dẫn viên địa phương.
+- Trang thiết bị sơ cứu và bảo hiểm du lịch.
+- Cameraman ghi lại những khoảnh khắc trong hành trình.
+- Huy chương hoàn thành thử thách.
+Dịch vụ không bao gồm
+- Đồ uống và các món gọi thêm ngoài thực đơn.
+- Trang phục, giày trekking và vật dụng cá nhân.
+- Chi phí cá nhân và các dịch vụ không được đề cập trong chương trình.
+- Các khoản phát sinh do khách tự thay đổi lịch trình.
+- Các chi phí không nêu trong mục bao gồm.
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
+  "ta nang - phan dung": `${multiRouteContractBody}
+
+PHỤ LỤC 01
+CHƯƠNG TRÌNH DU LỊCH
+Kèm theo Hợp đồng số {{so_hop_dong}}/{{nam}}/HĐDL-NEXA
+
+1. THÔNG TIN CHƯƠNG TRÌNH
+Tên tour / cung đường: Tà Năng – Phan Dũng (2 ngày 2 đêm).
+Thời gian: {{ngay_khoi_hanh}} đến {{ngay_ket_thuc}}.
+Số lượng khách: {{so_luong_khach}} người.
+
+2. LỊCH TRÌNH VÀ DỊCH VỤ
+
+Tối ngày 0
+22:00 – Tập trung tại TP.HCM, khởi hành, nghỉ đêm trên xe.
+Ngày 1: Tà Năng
+05:30 – Đến Tà Năng, ăn sáng, vệ sinh cá nhân.
+06:30 – Trung chuyển đến bìa rừng, khởi động.
+07:30 – Bắt đầu trekking qua rừng thông, suối nhỏ và triền đồi.
+11:30 – Ăn trưa giữa núi đồi, nghỉ ngơi.
+13:00 – Check-in cột mốc Tà Năng – Phan Dũng.
+16:30 – Đến bãi trại trên đồi, ngắm hoàng hôn.
+18:30 – Ăn tối BBQ, sinh hoạt bên lửa trại.
+21:00 – Nghỉ đêm tại bãi trại.
+Ngày 2: Phan Dũng
+05:30 – Đón bình minh trên đồi, thưởng thức cà phê nóng.
+06:30 – Ăn sáng, thu dọn bãi trại.
+07:30 – Trekking về Phan Dũng qua Đồi Lính và rừng khộp.
+12:30 – Nghỉ chân ven suối, ngâm chân, ăn trưa.
+16:00 – Hoàn thành cung đường, xe máy địa phương đưa đoàn về điểm tập kết, ăn tối.
+18:00 – Lên xe về TP.HCM.
+Khoảng 23:00 – Về đến TP.HCM, kết thúc hành trình.
+Dịch vụ bao gồm
+- Xe khứ hồi hai chiều và xe trung chuyển trong chuyến đi.
+- 06 bữa ăn: 02 bữa sáng, 02 bữa trưa và 02 bữa tối.
+- Nước uống 1,5 lít/khách/ngày.
+- Phí tham quan và lưu trú tại khu vực Tà Năng – Phan Dũng.
+- Gậy trekking và áo mưa.
+- Hướng dẫn viên NEXA và hướng dẫn viên địa phương.
+- Cameraman đồng hành xuyên suốt hành trình.
+- Dịch vụ tắm.
+- Bộ dụng cụ sơ cấp cứu.
+- Bảo hiểm du lịch.
+- Porter hỗ trợ vận chuyển trang thiết bị chung.
+- Lều trại (03 người/01 lều), túi ngủ, gối ngủ và tấm lót cách nhiệt.
+- Huy chương hoàn thành cung Tà Năng – Phan Dũng của NEXA.
+- Thuế VAT.
+Dịch vụ không bao gồm
+- Ăn uống, mua sắm, di chuyển và các dịch vụ ngoài chương trình.
+- Chi phí Grab rừng cho 4 km cuối vào chiều về.
+- Porter mang ba lô hoặc hành lý cá nhân.
+- Chi phí phát sinh khi khách tách đoàn hoặc thay đổi lịch trình cá nhân.
+- Phụ thu lều riêng nếu có nhu cầu.
+- Phụ thu hướng dẫn viên tiếng Anh.
+- Phụ thu dịp lễ, Tết nếu có.
+- Tiền tip cho hướng dẫn viên, porter và đội hậu cần (hoàn toàn tự nguyện).
+
+Lịch trình có thể được điều chỉnh theo thời tiết và điều kiện thực tế nhằm bảo đảm an toàn; việc điều chỉnh được thông báo và xử lý theo hợp đồng.
+
+Phụ lục này được xác nhận cùng hợp đồng, không có phần ký riêng.`,
 };
 
 const formatMoney = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumFractionDigits: 20 });
 const money = (value) => formatMoney.format(value || 0) + ' đ';
 const routeContractKey = (tour) => String(tour ?? "").trim().toLocaleLowerCase("vi")
-  .normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  .normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s*[-–—]\s*/g, " - ");
 const plainContractText = (text) => String(text ?? "").replace(/\[\/?[biu]\]/g, "");
 const isRouteContract = (contract) => /^HỢP ĐỒNG DU LỊCH TRONG NƯỚC$/m.test(plainContractText(contract))
   && /^PHỤ LỤC 01$/m.test(plainContractText(contract));
@@ -975,10 +1139,10 @@ function contractSignatureColumns(block) {
 }
 
 function itineraryRows(block) {
-  const headings = ["Lịch trình tóm tắt", "Dịch vụ bao gồm", "Dịch vụ không bao gồm"];
-  const parts = block.split(/^(Lịch trình tóm tắt|Dịch vụ bao gồm|Dịch vụ không bao gồm)\n/gm);
-  if (parts.length !== 7 || parts[0] || headings.some((heading, index) => parts[index * 2 + 1] !== heading)) return null;
-  return headings.map((heading, index) => [heading, parts[index * 2 + 2].trim()]);
+  const parts = block.split(/^(Lịch trình tóm tắt|Tối ngày \d+|Ngày \d+: [^\n]+|Dịch vụ bao gồm|Dịch vụ không bao gồm)\n/gm);
+  if (parts.length < 7 || parts[0] || !/^(Lịch trình tóm tắt|Tối ngày \d+)$/.test(parts[1]) ||
+      parts.at(-4) !== "Dịch vụ bao gồm" || parts.at(-2) !== "Dịch vụ không bao gồm") return null;
+  return parts.slice(1).flatMap((part, index) => index % 2 === 0 ? [[part, parts[index + 2].trim()]] : []);
 }
 
 const waiverTitle = /^BIÊN BẢN CAM KẾT VÀ XÁC NHẬN THAM GIA(?: TOUR)?$/m;
