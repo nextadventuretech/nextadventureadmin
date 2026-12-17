@@ -415,7 +415,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       <div className="tracking-intro">
         <img className="tracking-logo" src={logo.src} width="90" height="40" alt="NEXA" />
         <h1 id="tracking-title">Hẹn gặp bạn<br /> <em>trên cung đường.</em></h1>
-        <p className="tracking-lead">Tìm chuyến đã đặt và gửi thông tin tham gia cho đội ngũ Nexa.</p>
+        <p className="tracking-lead">Tìm chuyến đã đặt và gửi thông tin tham gia<br />cho đội ngũ NEXA.</p>
       </div>
 
       <section className="tracking-panel" aria-labelledby="tracking-step-heading">

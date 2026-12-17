@@ -32,7 +32,7 @@
   letter-spacing: -.055em; text-wrap: balance;
 }
 .tracking-intro h1 em { color: #ffd16d; font-style: normal; }
-.tracking-lead { margin: 24px 0 0; max-width: 34ch; color: #f5efdf; font-size: 1.08rem; }
+.tracking-lead { margin: 24px 0 0; color: #f5efdf; font-size: 1.08rem; }
 .tracking-panel {
   display: flex; flex-direction: column; min-width: 0; max-height: 100%;
   background: #fffdf7; border: 1px solid #e2ddd0; border-radius: 16px; box-shadow: 0 16px 45px #071a2350;

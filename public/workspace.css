@@ -433,6 +433,16 @@ dialog:has(.participation-confirmation) {
   font-weight: 650;
 }
 
+a:is([data-open-order], [data-record-code], [data-open-contract]) {
+  color: #815500;
+  border: 0;
+  background: transparent;
+  text-decoration: none;
+}
+a:is([data-open-order], [data-record-code], [data-open-contract]):hover {
+  color: #5f3e00;
+}
+
 .document-reader {
   width: min(1120px, calc(100% - 24px));
   max-width: none;
@@ -838,10 +848,12 @@ dialog:has(.participation-confirmation) {
   padding: 4px 0;
   border: 0;
   background: transparent;
-  color: #15569b;
   text-align: left;
-  text-decoration: underline;
   overflow-wrap: anywhere;
+}
+.order-list .order-code:not([data-open-order]) {
+  color: #15569b;
+  text-decoration: underline;
 }
 .order-list .order-count,
 .order-list .order-total {
@@ -1456,7 +1468,6 @@ dialog[open]:has([data-close-document]) {
   padding: 0;
   border: 0;
   background: transparent;
-  text-decoration: underline;
   text-align: left;
   overflow-wrap: anywhere;
 }
