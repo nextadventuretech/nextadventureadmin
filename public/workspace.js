@@ -570,7 +570,8 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   if (group) group.open = true;
   if (p === "Điều hành") {
     operationsRefresh ??= Promise.all([
-      refreshOperationsState(), refreshSharedRoster(),
+      initial && !workspaceScope ? Promise.resolve(true) : refreshOperationsState(),
+      refreshSharedRoster(),
     ]).finally(() => { operationsRefresh = null; });
     void operationsRefresh.then(([state, roster]) => {
       if (page !== p) return;
@@ -579,7 +580,7 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
       render();
     });
   }
-  if (["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
+  if (!initial && ["Đơn hàng", "Tổng quan", "Kế toán", "Chi phí & P&L", "Marketing"].includes(p)) void refreshSharedOrders();
   if (["Khách hàng", "Kế toán", "Hợp đồng", "Đơn hàng"].includes(p)) {
     void refreshSharedRoster(p, { refreshDirectory: !initial || customerDirectoryState !== "ready" });
   }

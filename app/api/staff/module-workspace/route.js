@@ -62,6 +62,17 @@ export async function GET(request) {
       if (data.length < 500) return reply(bookings);
     }
   }
+  if (!includeOrders) {
+    const columns = ["revision", ...policy.read.map((key) => `${key}:state->${key}`)];
+    const { data, error } = await client.from("nexa_workspace_state").select(columns.join(",")).eq("id", 1).single();
+    if (error || !data) return reply({ error: "Chưa tải được dữ liệu Supabase." }, 503);
+    const { revision, ...fields } = data;
+    const state = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
+    return reply({
+      revision, state, legacyOrderCreatedAt: {}, businessCodes: {}, staffOrders: [],
+      permissions: { owner: false, pages: policy.pages },
+    });
+  }
   const [{ data, error }, businessCodes] = await Promise.all([
     client.rpc("nexa_read_admin_workspace"), readBusinessCodes(client, scopes),
   ]);
@@ -73,7 +84,7 @@ export async function GET(request) {
       [id, pick(form, bookingFields)]));
   }
   if (ordersAccess) state.orders = data.state?.orders ?? [];
-  else if (includeOrders) {
+  else {
     const guestFields = ["id", "name", "phone", "status", "profile",
       ...(scopes.includes("accounting") ? ["service", "price", "paid", "cash"] : operationsState ? ["service"] : []),
       ...(scopes.includes("customers") ? ["price", "guestLink"] : [])];
@@ -92,7 +103,7 @@ export async function GET(request) {
   if (!createdAt) return reply({ error: "Chưa tải được thời gian tạo đơn." }, 503);
   return reply({
     revision: data.revision, state, legacyOrderCreatedAt: createdAt, businessCodes,
-    staffOrders: includeOrders ? data.staffOrders : [],
+    staffOrders: data.staffOrders,
     permissions: { owner: false, pages: policy.pages },
   });
 }
