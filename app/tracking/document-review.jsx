@@ -63,7 +63,7 @@ function StyledText({ children }) {
 function DocumentPaper({ title, source, signature, draftSignature, guestName, companySeal }) {
   const name = travelDocuments.documentGuestName(source, guestName);
   const isWaiver = travelDocuments.waiverTitle.test(source);
-  const blocks = travelDocuments.documentBlocks(source);
+  const blocks = travelDocuments.documentBlocks(source.replace(/\{\{[a-z_]+\}\}/g, "Chưa cập nhật"));
   const sections = [];
   const appendix = [];
   let target = sections;

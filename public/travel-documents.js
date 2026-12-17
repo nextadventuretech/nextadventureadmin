@@ -587,12 +587,14 @@ function validRouteScheduleEnds(value) {
       && Object.entries(dates).every(([start, end]) => date(start) && date(end) && end >= start));
 }
 
-function listedRoutePrice(prices, tour, departure, service) {
-  if (typeof service !== "string" || !service || !/^\d{4}-\d{2}-\d{2}$/.test(departure ?? "")) return undefined;
+function listedRoutePrice(prices, tour, departure) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(departure ?? "")) return undefined;
   const row = (prices ?? []).filter((item) => item.name === tour && item.from <= departure)
     .sort((a, b) => b.from.localeCompare(a.from))[0];
-  const price = service.startsWith("custom:") ? row?.extra?.[service] : row?.[service];
-  return Number.isSafeInteger(price) && price >= 0 ? price : undefined;
+  if (!row) return undefined;
+  const amounts = [row.base, row.one, row.round, ...Object.values(row.extra ?? {})]
+    .filter((price) => Number.isSafeInteger(price) && price > 0);
+  return amounts.length ? Math.max(...amounts) : undefined;
 }
 
 function vietnameseMoneyWords(amount) {

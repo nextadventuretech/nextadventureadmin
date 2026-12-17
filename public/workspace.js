@@ -2324,7 +2324,6 @@ function renderRouteContract() {
       </div>
       <div class="grid">
         <label>Ngày khởi hành xem trước<select name="previewDate">${departureOptions(tour, sampleDate)}</select></label>
-        <label>Gói xem trước<select name="previewService">${activeServices(tour, [...servicePrices, ...customServices(tour).map((name) => [`custom:${name}`, name])]).map(([key]) => `<option value="${esc(key)}">${esc(routeServiceLabel(tour, key))}</option>`).join("")}</select></label>
       </div>
       <label class="route-contract-field-toggle"><input name="markFields" type="checkbox"> Đánh dấu dữ liệu tự điền bằng {…}</label>
       <p role="status"></p>
@@ -2340,7 +2339,7 @@ function renderRouteContract() {
   const renderPaper = () => {
     order.date = form.elements.previewDate.value || sampleDate;
     order.endDate = (scheduleEndDrafts.get(tour) ?? db.routeScheduleEnds[tour])?.[order.date];
-    sample.listPrice = travelDocuments.listedRoutePrice(db.prices, tour, order.date, form.elements.previewService.value);
+    sample.listPrice = travelDocuments.listedRoutePrice(db.prices, tour, order.date);
     const markFields = form.elements.markFields.checked;
     const rendered = blocks.map((block) => travelDocuments.fillRouteContract(block, order, sample, today, { markFields }));
     canvas.innerHTML = documentLayout(rendered.join("\n\n"), "", sample.name, rendered);
@@ -2360,7 +2359,7 @@ function renderRouteContract() {
     </div>`);
     $("routeContractText").focus();
   };
-  for (const field of [form.elements.previewDate, form.elements.previewService, form.elements.markFields]) {
+  for (const field of [form.elements.previewDate, form.elements.markFields]) {
     field.onchange = () => {
       syncBlock();
       renderPaper();
@@ -4833,7 +4832,7 @@ function documentsPage() {
 const nexaLegalName = travelDocuments.legalName;
 function docText(o, g) {
   const order = { ...o, endDate: db.routeScheduleEnds[o.tour]?.[o.date] };
-  const listPrice = travelDocuments.listedRoutePrice(db.prices, o.tour, o.date, g.service);
+  const listPrice = travelDocuments.listedRoutePrice(db.prices, o.tour, o.date);
   return travelDocuments.build(order, { ...g, listPrice, contractCode: businessCode("HD", g.id) }, db.templates,
     calendarDateLabel(vietnamDate.format(new Date())), { routeContracts: db.routeContracts });
 }
