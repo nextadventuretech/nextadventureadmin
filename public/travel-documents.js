@@ -725,7 +725,16 @@ Phụ lục này được xác nhận cùng hợp đồng, không có phần ký
 const formatMoney = new Intl.NumberFormat("vi-VN", { useGrouping: true, maximumFractionDigits: 20 });
 const money = (value) => formatMoney.format(value || 0) + ' đ';
 const routeContractKey = (tour) => String(tour ?? "").trim().toLocaleLowerCase("vi")
-  .normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s*[-–—]\s*/g, " - ");
+  .normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s*[-–—]\s*/g, " - ")
+  .replace(/^lang\s+biang$/, "langbiang");
+const appendixEndOffsets = new Map([
+  ["langbiang", 0],
+  ["bu gia map", 0],
+  ["lomburr", 0],
+  ["chu bluk trekking", 0],
+  ["bidoup - ta giang", 1],
+  ["ta nang - phan dung", 0],
+]);
 const plainContractText = (text) => String(text ?? "").replace(/\[\/?[biu]\]/g, "");
 const isRouteContract = (contract) => /^HỢP ĐỒNG DU LỊCH TRONG NƯỚC$/m.test(plainContractText(contract))
   && /^PHỤ LỤC 01$/m.test(plainContractText(contract));
@@ -810,11 +819,27 @@ function fillRouteContract(template, order, guest, date, { showPayment = true, m
     tong_gia_tri_niem_yet: showPayment && Number.isFinite(guest.listPrice) ? formatMoney.format(guest.listPrice) : undefined,
     tong_gia_tri_niem_yet_bang_chu: showPayment ? vietnameseMoneyWords(guest.listPrice) : undefined,
   };
-  return template.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => {
-    const value = Object.hasOwn(fields, field) ? fields[field] : undefined;
+  const endOffset = appendixEndOffsets.get(routeContractKey(order.tour));
+  const departure = endOffset === undefined ? null : parseBirthDate(fields.ngay_khoi_hanh);
+  const appendixDates = departure ? {
+    ...fields,
+    ngay_khoi_hanh: shiftContractDate(departure, -1),
+    ngay_ket_thuc: shiftContractDate(departure, endOffset),
+  } : null;
+  const fill = (line, values) => line.replace(/\{\{([a-z_]+)\}\}/g, (token, field) => {
+    const value = Object.hasOwn(values, field) ? values[field] : undefined;
     if (value == null) return token;
     return markFields ? `{${value}}` : value;
   });
+  if (!appendixDates) return fill(template, fields);
+  return template.replace(/^.*$/gm, (line) =>
+    fill(line, /^\s*Thời gian\s*:/.test(plainContractText(line)) ? appendixDates : fields));
+}
+
+function shiftContractDate(iso, offset) {
+  const date = new Date(iso);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return formatBirthDate(date.toISOString().slice(0, 10));
 }
 function formatBirthDate(value) {
   return String(value ?? "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
