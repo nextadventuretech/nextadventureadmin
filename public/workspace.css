@@ -1617,7 +1617,7 @@ dialog:has(#guestForm) {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-.accounting-table-scroll { max-height: 65dvh; }
+.accounting-table-scroll:not(.accounting-table-expanded) { max-height: 65dvh; }
 .accounting-table-scroll th { min-width: 106px; }
 .tracking-catalog-table :is(td:first-child, th:first-child, td:nth-child(n+3), th:nth-child(n+3)) {
   text-align: center;

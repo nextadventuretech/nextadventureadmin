@@ -3940,8 +3940,12 @@ const accountingPaymentsPerPage = 30;
 let accountingTab = "profit";
 let accountingPaymentPage = 0;
 
-function accountingReceipt(t) {
-  return `<p>${businessRecordLink("Kế toán", "PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`;
+function accountingOrderLink(orderId) {
+  if (!orderId) return "—";
+  const code = businessCodeMarkup("ORD", orderId);
+  if (!allowed().includes("Đơn hàng")) return code;
+  return `<a class="document-link" href="${esc(workspaceHref("Đơn hàng", orderId))}"
+    target="_top" data-open-order="${esc(orderId)}">${code}</a>`;
 }
 
 function renderAccountingTable(container, { label, columns, rows, filters, action, footer, paginated, onRows }) {
@@ -3951,7 +3955,7 @@ function renderAccountingTable(container, { label, columns, rows, filters, actio
     return value == null || value === "" ? "" : String(format ? format(value) : value);
   };
   const key = (row, index) => row[columns[index][1]] ?? "";
-  container.innerHTML = `<div class="scroll${filters ? " accounting-table-scroll" : ""}" tabindex="0" role="region" aria-label="${esc(label)}">
+  container.innerHTML = `<div class="scroll${filters ? " accounting-table-scroll" : ""}${paginated ? " accounting-table-expanded" : ""}" tabindex="0" role="region" aria-label="${esc(label)}">
     <table><thead><tr>${columns.map(([name]) => filters ? columnFilterHeader(name) : `<th scope="col">${esc(name)}</th>`).join("")}
       ${action ? '<th scope="col">Thao tác</th>' : ""}</tr></thead><tbody></tbody><tfoot></tfoot></table>
   </div>${paginated ? '<div class="accounting-payment-pagination"></div>' : ""}`;
@@ -4040,24 +4044,32 @@ function renderAccountingCash(container) {
       <div>Đã hoàn <strong>${money(finance.refunds.reduce((sum, item) => sum + num(item.amount), 0))}</strong></div>
       <div>Còn phải thu <strong>${money(outstanding)}</strong></div>
     </div>
-    <h3>Dòng tiền của đơn đang hoạt động</h3>
+  </section>
+  <section class="accounting-cash" aria-labelledby="accounting-cash-title">
+    <h3 id="accounting-cash-title">Dòng tiền của đơn đang hoạt động</h3>
     <p data-accounting-payment-summary></p>
     <div id="accounting-active-payments"></div>
     <p>Số dư bảo lưu: ${money(finance.credits.reduce((s, c) => s + balance(c), 0))}</p>
-    ${cancelledReceipts.length ? `<details><summary>Lịch sử giao dịch của đơn đã hủy</summary>${cancelledReceipts.map(accountingReceipt).join("")}</details>` : ""}
+    ${cancelledReceipts.length ? '<details><summary>Lịch sử giao dịch của đơn đã hủy</summary><div data-cancelled-payments></div></details>' : ""}
     <small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small>
   </section>`;
   const columns = [["Mã giao dịch", "code", null, (row) => businessRecordLink("Kế toán", "PAY", row.id)],
+    ["Mã đơn", "orderCode", null, (row) => accountingOrderLink(row.order)],
     ["Ngày giao dịch", "date"], ["Người thanh toán", "payer"], ["Số tiền", "amount", money]];
-  const rows = finance.payments.map((payment) => ({
-    ...payment, code: businessCode("PAY", payment.id), date: payment.at?.slice(0, 10), amount: Number(payment.amount) || 0,
-  }));
+  const paymentRow = (payment) => ({
+    ...payment, code: businessCode("PAY", payment.id), orderCode: payment.order ? businessCode("ORD", payment.order) : "",
+    date: payment.at?.slice(0, 10), amount: Number(payment.amount) || 0,
+  });
   renderAccountingTable($("accounting-active-payments"), {
-    label: "Dòng tiền của đơn đang hoạt động", columns, rows, filters: accountingColumnStates.cash, paginated: true,
+    label: "Dòng tiền của đơn đang hoạt động", columns, rows: finance.payments.map(paymentRow),
+    filters: accountingColumnStates.cash, paginated: true,
     onRows: (filtered) => {
       container.querySelector("[data-accounting-payment-summary]").textContent =
         `${money(filtered.reduce((sum, payment) => sum + payment.amount, 0))} · ${filtered.length} giao dịch`;
     },
+  });
+  if (cancelledReceipts.length) renderAccountingTable(container.querySelector("[data-cancelled-payments]"), {
+    label: "Lịch sử giao dịch của đơn đã hủy", columns, rows: cancelledReceipts.map(paymentRow),
   });
 }
 
