@@ -557,6 +557,10 @@ function go(p, orderId = null, historyMode = "push", initial = false, contractId
   activeRecordLink = record?.recordCode || record?.recordId
     ? { recordCode: record.recordCode, recordId: record.recordId } : null;
   if (p === "Kế toán") {
+    if (activeRecordLink) {
+      accountingTab = "cash";
+      accountingColumnStates.cash = { filters: new Map(), sort: null };
+    }
     const paymentId = record?.recordCode ? businessKey("PAY", record.recordCode) : record?.recordId;
     const paymentIndex = paymentId ? operatingFinance().payments.findIndex((payment) => payment.id === paymentId) : -1;
     accountingPaymentPage = Math.max(0, Math.floor(paymentIndex / accountingPaymentsPerPage));
@@ -888,6 +892,7 @@ function monthlyOverview() {
 }
 
 function render() {
+  closeColumnFilter?.();
   renderNavigation();
   if (page === "Khách hàng") {
     renderCustomerList();
@@ -3841,7 +3846,21 @@ function changeAccountingFilter(field, value) {
   render();
 }
 
-function profitReport() {
+function accountingTripControls(rate) {
+  const tours = [...new Set(db.routes)];
+  return `<div class="grid">
+    <label>Cung<select onchange="changeAccountingFilter('tour',this.value)">
+      <option value="">Tất cả cung</option>
+      ${tours.map(tour => `<option value="${esc(tour)}" ${tour === accountingFilters.tour ? "selected" : ""}>${esc(tour)}</option>`).join("")}
+    </select></label>
+    <label>Tháng báo cáo<input type="month" value="${esc(accountingFilters.month)}" onchange="changeAccountingFilter('month',this.value)"></label>
+    <label>Ngày khởi hành<input type="date" value="${esc(accountingFilters.date)}" onchange="changeAccountingFilter('date',this.value)"></label>
+    ${rate === undefined ? "" : `<label>VAT ước tính (%)<input type="number" min="0" max="100" value="${rate}"
+      onchange="db.vatRate=Math.max(0,Math.min(100,num(this.value)));save();render()"></label>`}
+  </div>`;
+}
+
+function renderProfitReport(container, filters = null) {
   const trips = new Map();
   const orderTrips = [
     ...db.orders,
@@ -3881,116 +3900,186 @@ function profitReport() {
       const net = Math.round(trip.gross / (1 + rate / 100));
       return { ...trip, net, profit: net - trip.actual };
     });
-  const totals = rows.reduce((total, row) => total.map((value, index) =>
-    value + [row.guests, row.gross, row.net, row.plan, row.actual, row.profit][index]),
-    [0, 0, 0, 0, 0, 0]);
-  const tours = [...new Set(db.routes)];
   const reportTitle = accountingFilters.date ? "P&L theo ngày khởi hành" :
     accountingFilters.month ? "Báo cáo P&L tháng " + accountingFilters.month.split("-").reverse().join("/") :
     "P&L theo chuyến";
-  return `<div class="panel">
-    <h3>${esc(reportTitle)}</h3>
+  container.insertAdjacentHTML("beforeend", `<section class="panel"><h3>${esc(reportTitle)}</h3>
     <button type="button" onclick="openExpense()">Nhập chi phí theo chuyến</button>
-    <div class="grid">
-      <label>Cung<select onchange="changeAccountingFilter('tour',this.value)">
-        <option value="">Tất cả cung</option>
-        ${tours.map(tour => `<option value="${esc(tour)}" ${tour === accountingFilters.tour ? "selected" : ""}>${esc(tour)}</option>`).join("")}
-      </select></label>
-      <label>Tháng báo cáo<input type="month" value="${esc(accountingFilters.month)}" onchange="changeAccountingFilter('month',this.value)"></label>
-      <label>Ngày khởi hành<input type="date" value="${esc(accountingFilters.date)}" onchange="changeAccountingFilter('date',this.value)"></label>
-      <label>VAT ước tính (%)<input type="number" min="0" max="100" value="${rate}"
-        onchange="db.vatRate=Math.max(0,Math.min(100,num(this.value)));save();render()"></label>
-    </div>
-    <p class="mobile-table-hint" id="profit-scroll-hint">Vuốt ngang để xem thêm cột</p>
-    <div class="scroll" tabindex="0" role="region" aria-label="Bảng lãi lỗ theo chuyến" aria-describedby="profit-scroll-hint"><table>
-      <thead><tr><th>Cung</th><th>Ngày khởi hành</th><th>Khách</th><th>Booking gồm VAT</th><th>Booking chưa VAT</th><th>Dự toán chi</th><th>Chi thực tế</th><th>Lãi/lỗ gộp</th><th>Thao tác</th></tr></thead>
-      <tbody>${rows.map(row => `<tr><td>${esc(row.tour)}</td><td>${esc(row.date)}</td><td>${row.guests}</td>
-        ${[row.gross, row.net, row.plan, row.actual, row.profit].map(value => `<td>${money(value)}</td>`).join("")}<td><button type="button" class="alt" data-expense-trip="${esc(row.tour + " / " + row.date)}" onclick="openExpense(this.dataset.expenseTrip)">Nhập chi phí</button></td></tr>`).join("") ||
-        '<tr><td colspan="9">Không có chuyến khớp bộ lọc.</td></tr>'}</tbody>
-      <tfoot><tr><th colspan="2" scope="row">Tổng · ${rows.length} chuyến</th><td>${totals[0]}</td>
-        ${totals.slice(1).map(value => `<td>${money(value)}</td>`).join("")}</tr></tfoot>
-    </table></div>
+    ${accountingTripControls(rate)}
+    <p class="mobile-table-hint">Vuốt ngang để xem thêm cột</p>
+    <div data-finance-table></div>
     <p class="muted">Ước tính lãi/lỗ gộp theo ngày khởi hành bằng giá trị đặt tour chưa VAT trừ chi phí đã ghi. Nhập đủ chi phí trước khi chốt chuyến.</p>
-  </div>`;
+  </section>`);
+  const columns = [["Cung", "tour"], ["Ngày khởi hành", "date"], ["Khách", "guests"],
+    ["Booking gồm VAT", "gross", money], ["Booking chưa VAT", "net", money],
+    ["Dự toán chi", "plan", money], ["Chi thực tế", "actual", money], ["Lãi/lỗ gộp", "profit", money]];
+  renderAccountingTable(container.lastElementChild.querySelector("[data-finance-table]"), {
+    label: "Bảng lãi lỗ theo chuyến", columns, rows, filters,
+    action: (row) => `<button type="button" class="alt" data-expense-trip="${esc(row.tour + " / " + row.date)}" onclick="openExpense(this.dataset.expenseTrip)">Nhập chi phí</button>`,
+    footer: (filtered) => {
+      const totals = columns.slice(2).map(([, key, format]) => {
+        const sum = filtered.reduce((total, row) => total + row[key], 0);
+        return format ? format(sum) : sum;
+      });
+      return `<tr><th colspan="2" scope="row">Tổng · ${filtered.length} chuyến</th>
+        ${totals.map((value) => `<td>${esc(value)}</td>`).join("")}<td></td></tr>`;
+    },
+  });
 }
 
+const accountingTabs = {
+  profit: "P/L Theo Chuyến",
+  bookings: "Giá trị booking theo cung / ngày / giá thực tế",
+  cash: "Dòng tiền",
+};
+const accountingColumnStates = Object.fromEntries(Object.keys(accountingTabs)
+  .map((tab) => [tab, { filters: new Map(), sort: null }]));
 const accountingPaymentsPerPage = 30;
+let accountingTab = "profit";
 let accountingPaymentPage = 0;
 
 function accountingReceipt(t) {
   return `<p>${businessRecordLink("Kế toán", "PAY", t.id)} · ${esc(t.at?.slice(0, 10))} · ${esc(t.payer)} · ${money(t.amount)}</p>`;
 }
 
-function renderAccountingPayments(container, payments) {
-  const pageCount = Math.max(1, Math.ceil(payments.length / accountingPaymentsPerPage));
-  accountingPaymentPage = Math.min(accountingPaymentPage, pageCount - 1);
-  const paint = () => {
-    const start = accountingPaymentPage * accountingPaymentsPerPage;
-    const end = Math.min(start + accountingPaymentsPerPage, payments.length);
-    container.innerHTML = payments.slice(start, end).map(accountingReceipt).join("") || "<p>Chưa có giao dịch.</p>";
-    if (pageCount < 2) return;
-    container.insertAdjacentHTML("beforeend", `<div class="accounting-payment-pagination" role="navigation" aria-label="Phân trang dòng tiền">
-      <button type="button" class="alt" data-payment-page="-1" ${accountingPaymentPage === 0 ? "disabled" : ""}>Trang trước</button>
-      <span role="status">Trang ${accountingPaymentPage + 1}/${pageCount} · ${start + 1}–${end} / ${payments.length} giao dịch</span>
-      <button type="button" class="alt" data-payment-page="1" ${accountingPaymentPage === pageCount - 1 ? "disabled" : ""}>Trang sau</button>
-    </div>`);
+function renderAccountingTable(container, { label, columns, rows, filters, action, footer, paginated, onRows }) {
+  const text = (row, index) => {
+    const [, key, format] = columns[index];
+    const value = row[key];
+    return value == null || value === "" ? "" : String(format ? format(value) : value);
   };
-  container.onclick = (event) => {
-    const button = event.target.closest("[data-payment-page]");
-    if (!button || button.disabled) return;
-    const direction = button.dataset.paymentPage;
-    accountingPaymentPage += Number(direction);
+  const key = (row, index) => row[columns[index][1]] ?? "";
+  container.innerHTML = `<div class="scroll${filters ? " accounting-table-scroll" : ""}" tabindex="0" role="region" aria-label="${esc(label)}">
+    <table><thead><tr>${columns.map(([name]) => filters ? columnFilterHeader(name) : `<th scope="col">${esc(name)}</th>`).join("")}
+      ${action ? '<th scope="col">Thao tác</th>' : ""}</tr></thead><tbody></tbody><tfoot></tfoot></table>
+  </div>${paginated ? '<div class="accounting-payment-pagination"></div>' : ""}`;
+  const table = container.querySelector("table");
+  const pager = container.querySelector(".accounting-payment-pagination");
+  let selected = rows;
+  function paint() {
+    const pageCount = Math.max(1, Math.ceil(selected.length / accountingPaymentsPerPage));
+    if (paginated) accountingPaymentPage = Math.min(accountingPaymentPage, pageCount - 1);
+    const start = paginated ? accountingPaymentPage * accountingPaymentsPerPage : 0;
+    const end = paginated ? Math.min(start + accountingPaymentsPerPage, selected.length) : selected.length;
+    table.tBodies[0].innerHTML = selected.slice(start, end).map((row) => `<tr>${columns.map(([, , , markup], index) =>
+      `<td>${markup ? markup(row) : esc(text(row, index) || "—")}</td>`).join("")}${action ? `<td>${action(row)}</td>` : ""}</tr>`).join("") ||
+      `<tr><td colspan="${columns.length + Number(Boolean(action))}">Không có dữ liệu phù hợp.</td></tr>`;
+    if (footer) table.tFoot.innerHTML = footer(selected);
+    if (pager) {
+      pager.innerHTML = pageCount < 2 ? "" : `
+        <button type="button" class="alt" data-payment-page="-1" ${accountingPaymentPage === 0 ? "disabled" : ""}>Trang trước</button>
+        <span role="status">Trang ${accountingPaymentPage + 1}/${pageCount} · ${start + 1}–${end} / ${selected.length} giao dịch</span>
+        <button type="button" class="alt" data-payment-page="1" ${accountingPaymentPage === pageCount - 1 ? "disabled" : ""}>Trang sau</button>`;
+    }
+  }
+  function update() {
+    selected = filters ? filterColumnRows(rows, filters, text, key) : rows;
+    onRows?.(selected);
     paint();
-    const sameDirection = container.querySelector(`[data-payment-page="${direction}"]:enabled`);
-    (sameDirection ?? container.querySelector("[data-payment-page]:enabled"))?.focus();
-  };
-  paint();
+  }
+  if (filters) bindColumnFilterMenus(table, columns.map(([name]) => name), filters,
+    (index) => rows.map((row) => text(row, index)), () => {
+      if (paginated) accountingPaymentPage = 0;
+      update();
+    });
+  if (pager) {
+    pager.setAttribute("role", "navigation");
+    pager.setAttribute("aria-label", "Phân trang dòng tiền");
+    pager.onclick = (event) => {
+      const button = event.target.closest("[data-payment-page]");
+      if (!button || button.disabled) return;
+      const direction = button.dataset.paymentPage;
+      accountingPaymentPage += Number(direction);
+      paint();
+      (pager.querySelector(`[data-payment-page="${direction}"]:enabled`) ??
+        pager.querySelector("[data-payment-page]:enabled"))?.focus();
+    };
+  }
+  update();
 }
 
-function accounting() {
-  const groups = {};
-  [...active(), ...sharedRoster.filter((guest) => guest.status === "Xác nhận")
-    .map((guest) => ({ ...guest, paid: bookingPaid(guest.order.id, guest.id) }))]
-    .filter(g => matchesAccountingTrip(g.order.tour, g.order.date)).forEach((g) => {
-    let k = JSON.stringify([g.order.tour, g.order.date, g.service, g.price]);
-    let x = (groups[k] ??= {
-      tour: g.order.tour,
-      date: g.order.date,
-      service: g.service,
-      price: g.price,
-      n: 0,
-      paid: 0,
-      cash: 0,
+function renderAccountingBookings(container) {
+  const groups = new Map();
+  for (const guest of [...active(), ...sharedRoster.filter((guest) => guest.status === "Xác nhận")
+    .map((guest) => ({ ...guest, paid: bookingPaid(guest.order.id, guest.id) }))]) {
+    const { tour, date } = guest.order;
+    if (!matchesAccountingTrip(tour, date)) continue;
+    const price = num(guest.price);
+    const groupKey = JSON.stringify([tour, date, guest.service, price]);
+    if (!groups.has(groupKey)) groups.set(groupKey, {
+      tour, date, service: guest.service, price, n: 0, total: 0, paid: 0, outstanding: 0,
     });
-    x.n++;
-    x.paid += g.paid;
-    x.cash += g.cash || 0;
+    const group = groups.get(groupKey);
+    group.n++;
+    group.total += price;
+    group.paid += num(guest.paid);
+    group.outstanding = group.total - group.paid;
+  }
+  container.innerHTML = `<section class="panel"><h3>${accountingTabs.bookings}</h3>
+    ${accountingTripControls()}
+    <div data-finance-table></div><button type="button" onclick="exportAccounting()">Xuất CSV</button></section>`;
+  const columns = [["Cung", "tour"], ["Ngày", "date"], ["Gói", "service", serviceLabel], ["Giá", "price", money],
+    ["Pax", "n"], ["Tổng", "total", money], ["Đã trả (gồm BL)", "paid", money], ["Công nợ", "outstanding", money]];
+  renderAccountingTable(container.querySelector("[data-finance-table]"), {
+    label: "Giá trị booking", columns, rows: [...groups.values()], filters: accountingColumnStates.bookings,
+    onRows: (filtered) => { window.accountRows = filtered; },
   });
-  let a = Object.values(groups);
+}
+
+function renderAccountingCash(container) {
   const finance = operatingFinance();
   const cancelledReceipts = db.payments.filter((payment) => finance.cancelled.has(payment.order));
   const outstanding = active().reduce((sum, guest) => sum + Math.max(0, num(guest.price) - num(guest.paid)), 0)
     + staffOrders.reduce((sum, order) => sum + staffOutstanding(order), 0);
-  $("main").insertAdjacentHTML("beforeend", `<section class="panel">
+  container.innerHTML = `<section class="panel">
     <h3>Tổng hợp đơn hàng</h3>
     <div class="grid">
       <div>Đã thu <strong>${money(finance.payments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0))}</strong></div>
       <div>Đã hoàn <strong>${money(finance.refunds.reduce((sum, item) => sum + num(item.amount), 0))}</strong></div>
       <div>Còn phải thu <strong>${money(outstanding)}</strong></div>
     </div>
-  </section>`);
-  $("main").innerHTML +=
-    `${profitReport()}<div class="panel"><h3>Giá trị booking theo cung / ngày / giá thực tế</h3><div class="scroll"><table><tr><th>Cung</th><th>Ngày</th><th>Gói</th><th>Giá</th><th>Pax</th><th>Tổng</th><th>Đã trả (gồm BL)</th><th>Công nợ</th></tr>${a.map((x) => `<tr><td>${esc(x.tour)}</td><td>${esc(x.date)}</td><td>${esc(serviceLabel(x.service))}</td><td>${money(x.price)}</td><td>${x.n}</td><td>${money(x.n * x.price)}</td><td>${money(x.paid)}</td><td>${money(x.n * x.price - x.paid)}</td></tr>`).join("")}</table></div><button onclick="exportAccounting()">Xuất CSV</button></div>
-    <section class="panel">
-      <h3>Dòng tiền của đơn đang hoạt động</h3>
-      <p>${money(finance.payments.reduce((s, t) => s + t.amount, 0))} · ${finance.payments.length} giao dịch</p>
-      <div id="accounting-active-payments"></div>
-      <p>Số dư bảo lưu: ${money(finance.credits.reduce((s, c) => s + balance(c), 0))}</p>
-      ${cancelledReceipts.length ? `<details><summary>Lịch sử giao dịch của đơn đã hủy</summary>${cancelledReceipts.map(accountingReceipt).join("")}</details>` : ""}
-      <small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small>
-    </section>`;
-  renderAccountingPayments($("accounting-active-payments"), finance.payments);
-  window.accountRows = a;
+    <h3>Dòng tiền của đơn đang hoạt động</h3>
+    <p data-accounting-payment-summary></p>
+    <div id="accounting-active-payments"></div>
+    <p>Số dư bảo lưu: ${money(finance.credits.reduce((s, c) => s + balance(c), 0))}</p>
+    ${cancelledReceipts.length ? `<details><summary>Lịch sử giao dịch của đơn đã hủy</summary>${cancelledReceipts.map(accountingReceipt).join("")}</details>` : ""}
+    <small>Giá trị booking không phải doanh thu đã thực hiện. Dòng tiền thu chưa trừ hoàn tiền.</small>
+  </section>`;
+  const columns = [["Mã giao dịch", "code", null, (row) => businessRecordLink("Kế toán", "PAY", row.id)],
+    ["Ngày giao dịch", "date"], ["Người thanh toán", "payer"], ["Số tiền", "amount", money]];
+  const rows = finance.payments.map((payment) => ({
+    ...payment, code: businessCode("PAY", payment.id), date: payment.at?.slice(0, 10), amount: Number(payment.amount) || 0,
+  }));
+  renderAccountingTable($("accounting-active-payments"), {
+    label: "Dòng tiền của đơn đang hoạt động", columns, rows, filters: accountingColumnStates.cash, paginated: true,
+    onRows: (filtered) => {
+      container.querySelector("[data-accounting-payment-summary]").textContent =
+        `${money(filtered.reduce((sum, payment) => sum + payment.amount, 0))} · ${filtered.length} giao dịch`;
+    },
+  });
+}
+
+function accounting() {
+  const main = $("main");
+  main.insertAdjacentHTML("beforeend", `<div class="route-detail-tabs" role="group" aria-label="Báo cáo kế toán">
+    ${Object.entries(accountingTabs).map(([id, label]) => `<button type="button" class="alt" data-accounting-tab="${id}"
+      aria-pressed="${accountingTab === id}">${esc(label)}</button>`).join("")}
+    </div><div id="accounting-report"></div>`);
+  const report = $("accounting-report");
+  const tabs = [...main.querySelectorAll("[data-accounting-tab]")];
+  const show = () => {
+    closeColumnFilter?.();
+    report.replaceChildren();
+    for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.accountingTab === accountingTab));
+    if (accountingTab === "profit") renderProfitReport(report, accountingColumnStates.profit);
+    if (accountingTab === "bookings") renderAccountingBookings(report);
+    if (accountingTab === "cash") renderAccountingCash(report);
+  };
+  for (const tab of tabs) tab.onclick = () => {
+    accountingTab = tab.dataset.accountingTab;
+    show();
+  };
+  show();
 }
 function exportAccounting() {
   let rows = [
@@ -4202,7 +4291,7 @@ function auditSettings() {
 }
 
 function expensePage() {
-  $("main").insertAdjacentHTML("beforeend", profitReport());
+  renderProfitReport($("main"));
 }
 
 const options = (values) => values.map((value) => `<option>${esc(value)}</option>`).join("");
@@ -4502,144 +4591,163 @@ function operationsPointCounts(guests, field, unassignedLabel = "Chưa chọn") 
   ];
 }
 
-function bindOperationsManifestSort(table, columns) {
-  const rows = [...table.tBodies[0].rows];
-  const headers = [...table.tHead.rows[0].cells];
-  const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
-  let activeColumn = -1;
-  let descending = false;
-  const filters = new Map();
-  let openFilter = null;
+let closeColumnFilter = null;
+const columnCollator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 
-  function cellValue(cell) {
-    if (cell.querySelector("[data-operation-document]")) return "Đã ký";
-    if (cell.querySelector(".operations-unsigned")) return "Chưa ký";
-    const note = cell.querySelector("[data-operation-guest-note]");
-    if (note) return note.dataset.filterValue ?? "";
-    const text = cell.textContent.trim();
-    return text === "—" ? "" : text;
-  }
+function columnFilterHeader(label) {
+  return `<th scope="col"><button class="operations-filter" type="button" aria-expanded="false"
+    aria-label="Lọc theo ${esc(label)}" title="${esc(label)}"><span class="operations-column-label">${esc(label)}</span>
+    <span class="operations-filter-arrow" aria-hidden="true"></span></button></th>`;
+}
 
-  function value(cell, label) {
-    const text = cellValue(cell);
-    if (!text) return "";
-    if (label === "Ngày sinh") return travelDocuments.parseBirthDate(text) ?? text;
-    if (/^(Chiều cao|Cân nặng)/.test(label)) {
-      const number = Number(text.replace(",", "."));
-      if (Number.isFinite(number)) return number;
-    }
-    return text;
-  }
+function filterColumnRows(rows, state, text, key = text) {
+  const filtered = rows.filter((row) => [...state.filters].every(([index, selected]) => selected.has(text(row, index))));
+  if (!state.sort) return filtered;
+  const { index, direction } = state.sort;
+  return filtered.sort((a, b) => {
+    const first = key(a, index), second = key(b, index);
+    if (first === "" || second === "") return Number(first === "") - Number(second === "");
+    const order = typeof first === "number" && typeof second === "number"
+      ? first - second : columnCollator.compare(first, second);
+    return direction === "descending" ? -order : order;
+  });
+}
 
-  function sortRows() {
-    for (const row of rows) {
-      row.hidden = [...filters].some(([index, selected]) => !selected.has(cellValue(row.cells[index])));
-    }
-    table.tBodies[1].hidden = rows.some((row) => !row.hidden);
-    if (activeColumn === -1) return;
-    const [label] = columns[activeColumn];
-    const sorted = rows.map((row) => ({ row, key: value(row.cells[activeColumn], label) }));
-    sorted.sort((a, b) => {
-      if (a.key === "" || b.key === "") return Number(a.key === "") - Number(b.key === "");
-      const order = typeof a.key === "number" && typeof b.key === "number"
-        ? a.key - b.key : collator.compare(a.key, b.key);
-      return descending ? -order : order;
-    });
-    table.tBodies[0].append(...sorted.map(({ row }) => row));
-  }
-
+function bindColumnFilterMenus(table, labels, state, options, update) {
+  const headers = [...table.tHead.rows[0].cells].slice(0, labels.length);
+  const refreshHeaders = () => headers.forEach((header, index) => {
+    const button = header.querySelector(".operations-filter");
+    const filtered = state.filters.has(index);
+    button.classList.toggle("is-filtered", filtered);
+    button.title = labels[index] + (filtered ? " · Đang lọc" : "");
+    if (state.sort?.index === index) header.setAttribute("aria-sort", state.sort.direction);
+    else header.removeAttribute("aria-sort");
+  });
+  refreshHeaders();
   headers.forEach((header, index) => {
-    const filterButton = header.querySelector(".operations-filter");
-    filterButton.onclick = () => {
-      const wasOpen = filterButton.getAttribute("aria-expanded") === "true";
-      openFilter?.();
+    const button = header.querySelector(".operations-filter");
+    button.onclick = () => {
+      const wasOpen = button.getAttribute("aria-expanded") === "true";
+      closeColumnFilter?.();
       if (wasOpen) return;
-      const values = [...new Set(rows.map((row) => cellValue(row.cells[index])))];
-      values.sort((a, b) => a && b ? collator.compare(a, b) : Number(!a) - Number(!b));
-      const selected = filters.get(index);
+      const values = [...new Set(options(index))].sort((a, b) => a && b ? columnCollator.compare(a, b) : Number(!a) - Number(!b));
+      const selected = state.filters.get(index);
       const form = document.createElement("form");
       form.className = "operations-filter-inline";
-      form.setAttribute("aria-label", "Lọc theo " + columns[index][0]);
+      form.setAttribute("aria-label", "Lọc theo " + labels[index]);
       form.innerHTML = `
         <div class="operations-filter-sort">
           <button type="button" class="alt" data-sort-direction="ascending" aria-label="Sắp xếp A đến Z">A → Z</button>
           <button type="button" class="alt" data-sort-direction="descending" aria-label="Sắp xếp Z đến A">Z → A</button>
         </div>
         <label><input type="checkbox" data-select-all> Chọn tất cả</label>
-        <div class="operations-filter-values">
-          ${values.map((value, i) => `<label><input type="checkbox" name="filterValue" value="${i}" ${!selected || selected.has(value) ? "checked" : ""}> ${esc(value || "(Trống)")}</label>`).join("")}
-        </div>
+        <div class="operations-filter-values">${values.map((value, i) =>
+          `<label><input type="checkbox" name="filterValue" value="${i}" ${!selected || selected.has(value) ? "checked" : ""}> ${esc(value || "(Trống)")}</label>`).join("")}</div>
         <div class="operations-filter-actions"><button type="button" class="alt" data-close>Hủy</button> <button type="submit">Áp dụng</button></div>`;
       header.append(form);
-      filterButton.setAttribute("aria-expanded", "true");
-      form.style.insetBlockStart = `${filterButton.offsetTop + filterButton.offsetHeight + 4}px`;
-      const tableBounds = table.closest(".operations-manifest-scroll").getBoundingClientRect();
-      const menuBounds = form.getBoundingClientRect();
-      const shift = Math.max(tableBounds.left - menuBounds.left,
-        Math.min(0, tableBounds.right - menuBounds.right - 10));
-      form.style.marginInlineStart = `${shift}px`;
-      const dismissOutside = (event) => {
-        if (!header.contains(event.target)) close();
+      button.setAttribute("aria-expanded", "true");
+      const anchor = button.getBoundingClientRect();
+      if (typeof form.showPopover === "function") {
+        form.setAttribute("popover", "manual");
+        form.showPopover();
+        form.style.left = Math.max(8, Math.min(anchor.left, window.innerWidth - form.offsetWidth - 8)) + "px";
+        const below = anchor.bottom + 4;
+        form.style.top = (below + form.offsetHeight <= window.innerHeight - 8
+          ? below : Math.max(8, anchor.top - form.offsetHeight - 4)) + "px";
+      } else {
+        form.style.insetBlockStart = `${button.offsetTop + button.offsetHeight + 4}px`;
+      }
+      const dismissOutside = (event) => { if (!header.contains(event.target)) close(); };
+      const dismissOnScroll = (event) => {
+        if (!(event.target instanceof Node) || !form.contains(event.target)) close();
       };
       const close = () => {
         form.remove();
-        filterButton.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-expanded", "false");
         document.removeEventListener("click", dismissOutside);
-        openFilter = null;
+        window.removeEventListener("scroll", dismissOnScroll, true);
+        window.removeEventListener("resize", close);
+        closeColumnFilter = null;
       };
-      openFilter = close;
+      closeColumnFilter = close;
       document.addEventListener("click", dismissOutside);
+      window.addEventListener("scroll", dismissOnScroll, true);
+      window.addEventListener("resize", close);
       const selectAll = form.querySelector("[data-select-all]");
       const checkboxes = [...form.querySelectorAll('[name="filterValue"]')];
       const sortButtons = [...form.querySelectorAll("[data-sort-direction]")];
-      const updateDirection = () => {
-        for (const button of sortButtons) {
-          button.setAttribute("aria-pressed", String(header.getAttribute("aria-sort") === button.dataset.sortDirection));
-        }
-      };
-      for (const button of sortButtons) {
-        button.onclick = () => {
-          if (activeColumn !== -1) headers[activeColumn].removeAttribute("aria-sort");
-          activeColumn = index;
-          descending = button.dataset.sortDirection === "descending";
-          header.setAttribute("aria-sort", button.dataset.sortDirection);
-          updateDirection();
-          sortRows();
-        };
-      }
+      const updateDirection = () => sortButtons.forEach((sort) => sort.setAttribute("aria-pressed",
+        String(state.sort?.index === index && state.sort.direction === sort.dataset.sortDirection)));
       const updateAll = () => {
         const checked = checkboxes.filter((checkbox) => checkbox.checked).length;
         selectAll.checked = checked === values.length;
         selectAll.indeterminate = checked > 0 && checked < values.length;
       };
+      for (const sort of sortButtons) sort.onclick = () => {
+        state.sort = { index, direction: sort.dataset.sortDirection };
+        refreshHeaders();
+        updateDirection();
+        update();
+      };
       form.onchange = (event) => {
         if (event.target === selectAll) for (const checkbox of checkboxes) checkbox.checked = selectAll.checked;
         updateAll();
-      updateDirection();
       };
       form.onsubmit = (event) => {
         event.preventDefault();
         const checked = checkboxes.filter((checkbox) => checkbox.checked);
-        if (checked.length === values.length) filters.delete(index);
-        else filters.set(index, new Set(checked.map((checkbox) => values[Number(checkbox.value)])));
-        filterButton.classList.toggle("is-filtered", filters.has(index));
-        filterButton.title = columns[index][0] + (filters.has(index) ? " · Đang lọc" : "");
+        if (checked.length === values.length) state.filters.delete(index);
+        else state.filters.set(index, new Set(checked.map((checkbox) => values[Number(checkbox.value)])));
         close();
-        filterButton.focus();
-        sortRows();
+        refreshHeaders();
+        button.focus();
+        update();
       };
-      form.querySelector("[data-close]").onclick = () => {
-        close();
-        filterButton.focus();
-      };
+      form.querySelector("[data-close]").onclick = () => { close(); button.focus(); };
       form.onkeydown = (event) => {
-        if (event.key === "Escape") form.querySelector("[data-close]").click();
+        if (event.key === "Escape") {
+          event.preventDefault();
+          form.querySelector("[data-close]").click();
+        }
       };
       updateAll();
-      dialog.showModal();
+      updateDirection();
     };
   });
-  return sortRows;
+}
+
+function bindOperationsManifestSort(table, columns) {
+  const rows = [...table.tBodies[0].rows];
+  const state = { filters: new Map(), sort: null };
+  function text(row, index) {
+    const cell = row.cells[index];
+    if (cell.querySelector("[data-operation-document]")) return "Đã ký";
+    if (cell.querySelector(".operations-unsigned")) return "Chưa ký";
+    const note = cell.querySelector("[data-operation-guest-note]");
+    if (note) return note.dataset.filterValue ?? "";
+    const value = cell.textContent.trim();
+    return value === "—" ? "" : value;
+  }
+  function key(row, index) {
+    const value = text(row, index);
+    const [label] = columns[index];
+    if (!value) return "";
+    if (label === "Ngày sinh") return travelDocuments.parseBirthDate(value) ?? value;
+    if (/^(Chiều cao|Cân nặng)/.test(label)) {
+      const number = Number(value.replace(",", "."));
+      if (Number.isFinite(number)) return number;
+    }
+    return value;
+  }
+  function update() {
+    const visible = filterColumnRows(rows, state, text, key);
+    const included = new Set(visible);
+    for (const row of rows) row.hidden = !included.has(row);
+    table.tBodies[1].hidden = visible.length > 0;
+    table.tBodies[0].append(...visible);
+  }
+  bindColumnFilterMenus(table, columns.map(([label]) => label), state, (index) => rows.map((row) => text(row, index)), update);
+  return update;
 }
 
 function openOperationsTrip(trip) {
@@ -4691,10 +4799,7 @@ function openOperationsTrip(trip) {
         <span data-export-status role="status"></span>
         ${trip.guests.length ? `<div class="scroll operations-manifest-scroll" tabindex="0" role="region" aria-label="Bảng thông tin khách">
           <table>
-            <thead><tr>${columns.map(([label]) => `<th scope="col"><button class="operations-filter" type="button"
-              aria-expanded="false" aria-label="Lọc theo ${esc(label)}" title="${esc(label)}">
-              <span class="operations-column-label">${esc(label)}</span><span class="operations-filter-arrow" aria-hidden="true"></span>
-              </button></th>`).join("")}</tr></thead>
+            <thead><tr>${columns.map(([label]) => columnFilterHeader(label)).join("")}</tr></thead>
             <tbody>${trip.guests.map((guest, index) => `<tr>${columns.map(([, renderCell]) => `<td>${renderCell(guest, index)}</td>`).join("")}</tr>`).join("")}</tbody>
             <tbody hidden><tr><td colspan="${columns.length}">Không có khách phù hợp với bộ lọc.</td></tr></tbody>
           </table>

@@ -1338,8 +1338,8 @@ dialog[open]:has([data-close-document]) {
 .operations-trip-body form { margin-top: 22px; border-top: 1px solid #dce4ee; }
 .operations-section-heading h3 { margin-block: 10px; }
 .operations-manifest-scroll { max-height: 65dvh; }
-.operations-manifest-scroll th { position: sticky; top: 0; background: #edf3fa; }
-.operations-manifest-scroll .operations-filter {
+:is(.operations-manifest-scroll, .accounting-table-scroll) thead th { position: sticky; top: 0; background: #edf3fa; }
+:is(.operations-manifest-scroll, .accounting-table-scroll) .operations-filter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1362,12 +1362,12 @@ dialog[open]:has([data-close-document]) {
 .operations-filter-arrow::before { content: "▾"; }
 [aria-sort="ascending"] .operations-filter-arrow::before { content: "↑"; }
 [aria-sort="descending"] .operations-filter-arrow::before { content: "↓"; }
-.operations-manifest-scroll .operations-filter:hover,
-.operations-manifest-scroll .operations-filter.is-filtered {
+:is(.operations-manifest-scroll, .accounting-table-scroll) .operations-filter:hover,
+:is(.operations-manifest-scroll, .accounting-table-scroll) .operations-filter.is-filtered {
   background: #cfe0fb;
   color: #164a92;
 }
-.operations-manifest-scroll form.operations-filter-inline {
+:is(.operations-manifest-scroll, .accounting-table-scroll) form.operations-filter-inline {
   position: absolute;
   inset-block-start: 100%;
   inset-inline-start: 0;
@@ -1381,7 +1381,13 @@ dialog[open]:has([data-close-document]) {
   text-align: left;
   font-weight: 400;
 }
-.operations-manifest-scroll th:has(.operations-filter-inline) { z-index: 2; }
+:is(.operations-manifest-scroll, .accounting-table-scroll) th:has(.operations-filter-inline) { z-index: 2; }
+:is(.operations-manifest-scroll, .accounting-table-scroll) form.operations-filter-inline[popover] {
+  position: fixed;
+  inset: auto;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
 .operations-filter-values {
   max-height: min(25dvh, 180px);
   overflow: auto;
@@ -1611,3 +1617,5 @@ dialog:has(#guestForm) {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
+.accounting-table-scroll { max-height: 65dvh; }
+.accounting-table-scroll th { min-width: 106px; }
