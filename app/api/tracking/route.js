@@ -330,7 +330,7 @@ export async function POST(request) {
   if (input.action === "slots") {
     const { data, error } = await client.rpc("nexa_list_tracking_slots", { p_order: ticket.order, p_departure: ticket.departure });
     if (error?.code === "PGRST202") {
-      return reply({ error: "Tính năng xem và sửa hồ sơ chưa được bật. Bạn vẫn có thể điền thông tin mới." }, 503);
+      return reply({ error: "Tính năng xem và sửa hồ sơ chưa được bật. Bạn vẫn có thể chọn Thêm thành viên." }, 503);
     }
     return error ? reply({ error: "Chưa tải được danh sách khách. Hãy thử lại." }, 503) : reply({ slots: data });
   }

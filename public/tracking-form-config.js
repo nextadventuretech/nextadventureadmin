@@ -2,7 +2,7 @@ const trackingFormConfig = (() => {
   const personalFields = [
   ["phone", "Số điện thoại", "tel", true, "tel"],
   ["name", "Họ và tên", "text", true, "name"],
-  ["dob", "Ngày sinh", "text", true, "bday"],
+  ["dob", "Ngày sinh", "date", true, "bday"],
   ["gender", "Giới tính", "text", true],
   ["identity", "CCCD / Hộ chiếu", "text", true],
   ["email", "Email", "email", true, "email"],
@@ -21,7 +21,7 @@ const trackingFormConfig = (() => {
     ["healthHistory", "Bạn có tiền sử bệnh lý nào sau đây không?", "text", true],
     ["diet", "Yêu cầu về chế độ ăn uống", "text", true],
     ["health", "Thông tin sức khỏe bổ sung/bệnh nền (nếu có)", "textarea"],
-    ["experience", "Kinh nghiệm leo núi của bạn", "textarea"],
+    ["experience", "Kinh nghiệm leo núi của bạn (Nếu có)", "textarea"],
   ];
   const manifestFields = [...personalFields, ...emergencyFields, ...tripInformationFields, ...healthFields]
     .filter(([key]) => key !== "identity");

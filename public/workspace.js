@@ -2033,7 +2033,7 @@ function normalizeBirthDateForSave(profile, form, status) {
   }
   const iso = travelDocuments.parseBirthDate(profile.dob);
   if (!iso) {
-    status.textContent = "Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.";
+    status.textContent = "Chọn ngày sinh hợp lệ.";
     form.elements.dob.focus();
     return false;
   }
@@ -2048,7 +2048,7 @@ function editCustomerProfile(id, displayedProfile) {
   dialog.innerHTML = `<h3>Sửa thông tin khách</h3><form id="customerProfileForm">
     <label>Họ và tên<input name="name" value="${esc(customer.full_name ?? "")}" required maxlength="120"></label>
     <label>Số điện thoại<input name="phone" type="tel" value="${esc(customer.phone)}" required maxlength="24"></label>
-    <label>Ngày sinh<input name="dob" type="text" placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday" value="${esc(travelDocuments.formatBirthDate(displayedProfile.dob))}"></label>
+    <label>Ngày sinh<input name="dob" type="date" autocomplete="bday" value="${esc(travelDocuments.parseBirthDate(displayedProfile.dob) ?? "")}"></label>
     <label>Giới tính<input name="gender" maxlength="50" value="${esc(displayedProfile.gender ?? "")}"></label>
     <label>CCCD / Hộ chiếu<input name="identity" maxlength="40" value="${esc(displayedProfile.identity ?? "")}"></label>
     <label>Email<input name="email" type="email" maxlength="254" value="${esc(displayedProfile.email ?? "")}"></label>
@@ -2058,7 +2058,6 @@ function editCustomerProfile(id, displayedProfile) {
     <button type="button" class="alt" data-close-customer-profile>Đóng</button></form>`;
   const form = $("customerProfileForm");
   const initial = Object.fromEntries(new FormData(form));
-  initial.dob = travelDocuments.parseBirthDate(initial.dob) ?? initial.dob;
   const close = dialog.querySelector("[data-close-customer-profile]");
   const submit = form.querySelector('[type="submit"]');
   const status = form.querySelector("[role=status]");
@@ -3385,7 +3384,7 @@ async function loadGuestNotes(params) {
 const guestFormFields = [
   ["name", "Họ tên", "text"],
   ["phone", "Điện thoại", "tel"],
-  ["dob", "Ngày sinh", "text"],
+  ["dob", "Ngày sinh", "date"],
   ["gender", "Giới tính", "text"],
   ["height", "Chiều cao (cm)", "number"],
   ["weight", "Cân nặng (kg)", "number"],
@@ -3487,8 +3486,8 @@ function openForm(k, b) {
     }
     return `<div><label>${label}<input name="${key}" type="${type}" ${type === "number" ? 'step="any"' : ""}
       ${["name", "phone", "dob", "emergency", "emergencyPhone"].includes(key) ? "required" : ""}
-      ${key === "dob" ? 'placeholder="DD/MM/YYYY" maxlength="10" autocomplete="bday"' : ""}
-      value="${esc(key === "dob" ? travelDocuments.formatBirthDate(value) : value)}"></label></div>`;
+      ${key === "dob" ? 'autocomplete="bday"' : ""}
+      value="${esc(key === "dob" ? travelDocuments.parseBirthDate(value) ?? "" : value)}"></label></div>`;
   };
   const dialog = $("dlg");
   dialog.innerHTML = `<form id="guestForm" aria-labelledby="guestFormTitle" novalidate>
@@ -3526,8 +3525,6 @@ function openForm(k, b) {
     if (group) updateGuestChoice(group);
   });
   const originalFields = Object.fromEntries(new FormData(form));
-  const initial = { ...originalFields };
-  initial.dob = travelDocuments.parseBirthDate(initial.dob) ?? initial.dob;
   const revision = workspaceRevision;
   const status = form.querySelector(".guest-form-footer [role=status]");
   const submit = form.querySelector('[type="submit"]');
@@ -3559,7 +3556,7 @@ function openForm(k, b) {
       if (!form.isConnected || lookup !== lookupRevision || submit.disabled || !profile) return;
       for (const key of reusableGuestFields) {
         if (key === "phone" || !profile[key] || !form.elements[key] || form.elements[key].value.trim()) continue;
-        form.elements[key].value = key === "dob" ? travelDocuments.formatBirthDate(profile[key]) : profile[key];
+        form.elements[key].value = key === "dob" ? travelDocuments.parseBirthDate(profile[key]) ?? "" : profile[key];
         prefilled.set(key, form.elements[key].value);
       }
     } catch {
@@ -3581,7 +3578,7 @@ function openForm(k, b) {
           if (group) {
             group.outerHTML = guestChoiceInput(key, sections.flat().find(([id]) => id === key)[1], fieldOptions[key], result.profile[key]);
           } else {
-            field.value = key === "dob" ? travelDocuments.formatBirthDate(result.profile[key]) : result.profile[key];
+            field.value = key === "dob" ? travelDocuments.parseBirthDate(result.profile[key]) ?? "" : result.profile[key];
           }
           prefilled.delete(key);
         }
@@ -3612,7 +3609,7 @@ function openForm(k, b) {
     status.textContent = "Đang lưu hồ sơ…";
     try {
       const path = "/api/admin/workspace";
-      const changes = Object.fromEntries(Object.entries(profile).filter(([key, value]) => initial[key] !== value));
+      const changes = Object.fromEntries(Object.entries(profile).filter(([key, value]) => originalFields[key] !== value));
       let saveRevision = revision;
       let nextProfile = profile;
       if (!profileChanged) {

@@ -847,7 +847,7 @@ function formatBirthDate(value) {
 }
 
 function parseBirthDate(value) {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(formatBirthDate(String(value ?? "").trim()));
   if (!match) return null;
   const iso = `${match[3]}-${match[2]}-${match[1]}`;
   const date = new Date(iso);

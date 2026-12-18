@@ -90,13 +90,12 @@ function Fields({ fields, requiredByDefault = true, values, lockPhone = false, p
       </select> : fieldOptions[key]?.options?.length ? <TripChoice name={key} label={label} config={fieldOptions[key]}
         value={values?.[key]} required={requiredByDefault && required} /> : type === "textarea" || (type === "text" && values?.[key]?.includes("\n")) ? <textarea name={key} rows={3} maxLength={type === "textarea" ? 500 : trackingFormConfig.maxMultiLength} defaultValue={values?.[key]} />
         : <input name={key} type={type} required={requiredByDefault && required} autoComplete={autoComplete}
-          defaultValue={key === "dob" ? travelDocuments.formatBirthDate(values?.[key]) : values?.[key]}
-          placeholder={key === "dob" ? "DD/MM/YYYY" : undefined}
+          defaultValue={key === "dob" ? travelDocuments.parseBirthDate(values?.[key]) ?? "" : values?.[key]}
           readOnly={lockPhone && key === "phone"} {...(key === "phone" ? phoneEvents : {})}
           min={type === "number" ? 1 : undefined} step={type === "number" ? "any" : undefined}
           pattern={key === "medal" ? String.raw`\s*\S+(?:\s+\S+)?\s*` : undefined}
           title={key === "medal" ? "Tối đa 2 từ" : undefined}
-          maxLength={key === "dob" ? 10 : type === "tel" ? 24 : 120} />}
+          maxLength={type === "date" ? undefined : type === "tel" ? 24 : 120} />}
       </label>
       {key === "phone" && phoneSuggestion}
     </div>
@@ -218,7 +217,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     setSubmitError("");
     try {
       const result = await trackingRequest("verify-slot", { slot: chosenSlot, phone: editPhone });
-      setBirthInput(travelDocuments.formatBirthDate(result.profile?.dob));
+      setBirthInput(travelDocuments.parseBirthDate(result.profile?.dob) ?? "");
       setEdit(result);
       setProfileMode("edit");
     } catch (error) {
@@ -241,7 +240,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     if (!prefilled.current) return;
     for (const [name, value] of Object.entries(prefilled.current)) {
       const field = profileForm.current?.elements.namedItem(name);
-      if (field?.value === value) field.value = "";
+      if (field?.value !== value) continue;
+      field.value = "";
+      if (name === "dob") setBirthInput("");
     }
     prefilled.current = null;
   }
@@ -286,7 +287,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       for (const name of ["name", "dob", "gender", "identity", "email"]) {
         const field = form.elements.namedItem(name);
         if (!field.value && profile[name]) {
-          field.value = name === "dob" ? travelDocuments.formatBirthDate(profile[name])
+          field.value = name === "dob" ? travelDocuments.parseBirthDate(profile[name]) ?? ""
             : name === "gender" ? genderOption(profile[name]) : profile[name];
           if (name === "dob") setBirthInput(field.value);
           applied[name] = field.value;
@@ -317,7 +318,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     if (!documentsOnly) {
       const dob = travelDocuments.parseBirthDate(String(fields.get("dob") ?? ""));
       if (!dob) {
-        setSubmitError("Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.");
+        setSubmitError("Chọn ngày sinh hợp lệ.");
         profileForm.current.elements.namedItem("dob").focus();
         return null;
       }
@@ -499,7 +500,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
                 ? <button type="button" className="tracking-secondary" onClick={openSlots}>Thử tải lại</button>
                 : null}
               {!leader.singleGuest && <button type="button" className={slots?.length ? "tracking-secondary" : "tracking-primary"}
-                disabled={sending || slots === null} onClick={() => chooseProfile("new")}>Điền thông tin mới</button>}
+                disabled={sending || slots === null} onClick={() => chooseProfile("new")}>Thêm thành viên</button>}
             </div>
           </form>}
 
