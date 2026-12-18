@@ -1,5 +1,7 @@
 "use client";
 
+import { trackingPrivacyNotice } from "../tracking-privacy";
+
 import { useEffect, useRef, useState } from "react";
 import travelDocuments from "../../public/travel-documents";
 
@@ -220,6 +222,13 @@ export default function DocumentReview({ documents, guestName, sending, error, o
         </div>
       ))}
       {!readOnly && <>
+        <div className="tracking-document-item">
+          <input type="checkbox" aria-labelledby="tracking-privacy-label" disabled={sending}
+            checked={Boolean(accepted.privacy)} onChange={(event) => setAccepted({ ...accepted, privacy: event.target.checked })} />
+          <span id="tracking-privacy-label">{trackingPrivacyNotice.text}{" "}
+            <a className="tracking-document-link" href={trackingPrivacyNotice.policy} target="_blank" rel="noopener noreferrer">Chính sách bảo vệ dữ liệu cá nhân</a>
+          </span>
+        </div>
         <p id="tracking-signature-label" className="tracking-signature-label">Chữ ký của khách</p>
         <canvas ref={canvas} width={1000} height={350} className="tracking-signature"
           aria-labelledby="tracking-signature-label" onPointerDown={start} onPointerMove={draw}
@@ -240,8 +249,8 @@ export default function DocumentReview({ documents, guestName, sending, error, o
     {error && <p className="tracking-helper" role="alert">{error}</p>}
     <div className="tracking-actions">
       <button className="tracking-secondary" type="button" disabled={sending} onClick={onBack}>Quay lại</button>
-      {!readOnly && <button className="tracking-primary" type="button" disabled={sending || !accepted.contract || !accepted.waiver || !hasInk}
-        onClick={() => onSign({ contract: true, waiver: true, signature: signature.current })}>
+      {!readOnly && <button className="tracking-primary" type="button" disabled={sending || !accepted.contract || !accepted.waiver || !accepted.privacy || !hasInk}
+        onClick={() => onSign({ contract: true, waiver: true, privacy: true, signature: signature.current })}>
         {sending ? "Đang lưu…" : "Xác nhận và ký"}
       </button>}
     </div>

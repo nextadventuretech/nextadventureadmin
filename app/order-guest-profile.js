@@ -10,6 +10,22 @@ const multipleFields = new Set(trackingFormConfig.multiValueFields);
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const validBooking = (booking) => typeof booking === "string" && booking.trim() && booking.length <= 80;
 
+export async function clearInternalGuestProfile(client, token, input) {
+  if (typeof input.orderId !== "string" || !orderKey.test(input.orderId) || !validBooking(input.booking)
+    || !Number.isSafeInteger(input.revision) || input.revision < 0) {
+    return reply({ error: "Suất khách không hợp lệ." }, 400);
+  }
+  const { data: auth } = await client.auth.getUser(token);
+  if (!auth?.user) return reply({ error: "Phiên đăng nhập đã hết hạn." }, 403);
+  const { data, error } = await client.rpc("nexa_clear_internal_guest_profile", {
+    p_order: input.orderId, p_booking: input.booking, p_revision: input.revision,
+    p_actor: auth.user.id, p_actor_name: auth.user.user_metadata?.full_name ?? null, p_actor_email: auth.user.email ?? null,
+  });
+  if (error?.code === "40001") return reply({ error: "Dữ liệu vừa thay đổi. Tải lại hồ sơ và kiểm tra trước khi xóa." }, 409);
+  if (error) return reply({ error: "Chưa xóa được thông tin khách. Hãy thử lại." }, 503);
+  return data ? reply({ cleared: true }) : reply({ error: "Suất khách không còn hiệu lực." }, 409);
+}
+
 export async function readInternalGuestNotes(client, params) {
   const order = params.get("guestNotesOrder");
   const date = params.get("guestNotesDate");

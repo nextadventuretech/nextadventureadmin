@@ -1,5 +1,5 @@
 import trackingFormConfig from "../../../../public/tracking-form-config";
-import { readInternalGuestNotes, saveInternalGuestNotes, saveInternalGuestProfile } from "../../../order-guest-profile";
+import { readInternalGuestNotes, saveInternalGuestNotes, saveInternalGuestProfile, clearInternalGuestProfile } from "../../../order-guest-profile";
 import { createClient } from "@supabase/supabase-js";
 import { workspaceMembership, ownerWorkspaceCookie } from "../../../owner-workspace";
 import { reply } from "../../../guest-links-db";
@@ -184,7 +184,7 @@ export async function PATCH(request) {
     || request.headers.get("sec-fetch-site") === "cross-site") return reply({ error: "Yêu cầu không hợp lệ." }, 403);
   const input = await request.json().catch(() => null);
   const required = input?.action === "edit_customer" ? ["customers"]
-    : ["save_guest_profile", "save_guest_note", "append_guest_notes"].includes(input?.action) ? ["customer_service", "customers"]
+    : ["save_guest_profile", "clear_guest_profile", "save_guest_note", "append_guest_notes"].includes(input?.action) ? ["customer_service", "customers"]
       : input?.action === "save_change" && input.change === "refund" ? ["accounting", "customers"]
     : ["save_detail", "save_change", "cancel", "payment"].includes(input?.action) ? ["customer_service"]
       : ["customer_service", "operations"];
@@ -196,6 +196,9 @@ export async function PATCH(request) {
   }
   if (input?.action === "save_guest_profile") {
     return saveInternalGuestProfile(client, request.cookies.get(ownerWorkspaceCookie)?.value, input);
+  }
+  if (input?.action === "clear_guest_profile") {
+    return clearInternalGuestProfile(client, request.cookies.get(ownerWorkspaceCookie)?.value, input);
   }
   if (input?.action === "save_detail") {
     if (!validOrderDetail(input)) return reply({ error: "Thông tin đơn không hợp lệ." }, 400);

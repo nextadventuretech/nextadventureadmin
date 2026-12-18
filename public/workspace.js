@@ -1180,7 +1180,7 @@ function renderOrderList() {
   </section>`;
 }
 
-const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", internal_guest_profile: "Nhập hồ sơ khách trong Admin", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền", order_cancelled: "Hủy đơn" };
+const orderChangeLabels = { tracking_profile: "Khách điền thông tin qua Tracking", internal_guest_profile: "Nhập hồ sơ khách trong Admin", clear_guest_profile: "Xóa thông tin khách khỏi suất", order_detail: "Sửa chi tiết đơn", itinerary: "Đổi cung / ngày / gói", contact: "Sửa thông tin người đại diện", payment_adjustment: "Điều chỉnh số tiền đã trả", reserve: "Bảo lưu", refund: "Ghi nhận hoàn tiền", order_cancelled: "Hủy đơn" };
 orderChangeLabels.internal_guest_note = "Cập nhật ghi chú nội bộ";
 
 async function loadOrderHistory(panel) {
@@ -1809,13 +1809,16 @@ async function loadStaffOrderDetail(panel) {
     const statusLabels = { confirmed: "Xác nhận", reserved: "Bảo lưu", cancelled: "Đã hủy" };
     const guests = data.nexa_bookings.sort((a, b) =>
       Number(b.customer_id === data.representative_id) - Number(a.customer_id === data.representative_id)
-      || a.id.localeCompare(b.id));
+      || a.id.localeCompare(b.id)).map((booking) => {
+      const contact = rosterGuest({ id: booking.id, name: booking.nexa_customers?.full_name, phone: booking.nexa_customers?.phone });
+      return { ...booking, name: contact.name, phone: contact.phone };
+    });
     content.innerHTML = guests.length ? `<div class="scroll"><table class="detail-guests-table">
       <caption>Danh sách khách</caption>
       <thead><tr><th>Khách</th><th>Điện thoại</th><th>Gói dịch vụ</th><th>Giá</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
       <tbody>${guests.map((guest) => `<tr>
-        <td><span data-guest-name>${esc(guest.nexa_customers?.full_name)}</span> <small>${businessCodeMarkup("BK", guest.id)}</small>${contractNumberLabel(data.id, guest.id)}</td>
-        <td data-label="Điện thoại" data-guest-phone>${esc(guest.nexa_customers?.phone || "—")}</td>
+        <td><span data-guest-name>${esc(guest.name)}</span> <small>${businessCodeMarkup("BK", guest.id)}</small>${contractNumberLabel(data.id, guest.id)}</td>
+        <td data-label="Điện thoại" data-guest-phone>${esc(guest.phone || "—")}</td>
         <td data-label="Gói" data-guest-service>${esc(guest.service ? serviceLabel(guest.service) : "—")}</td>
         <td data-label="Giá" data-guest-price="${num(guest.price_vnd)}">${money(guest.price_vnd)}</td>
         <td data-label="Đã thu" data-guest-paid>${money(bookingPaid(data.id, guest.id))}</td>
@@ -1823,7 +1826,7 @@ async function loadStaffOrderDetail(panel) {
         <td><div class="guest-row-actions">${guest.status === "confirmed" && Number(guest.price_vnd) > bookingPaid(data.id, guest.id)
           ? `<button type="button" class="alt" data-record-payment="${esc(guest.id)}">Ghi nhận thu tiền</button>` : ""}
           ${guest.status === "confirmed" ? `<button type="button" data-detail-reserve-guest="${esc(guest.id)}">Bảo lưu</button>` : ""}
-          ${guest.status === "confirmed" ? guestPencil(guest.id, guest.nexa_customers?.full_name, guest.nexa_customers?.phone, guest.service, bookingPaid(data.id, guest.id)) : ""}
+          ${guest.status === "confirmed" ? guestPencil(guest.id, guest.name, guest.phone, guest.service, bookingPaid(data.id, guest.id)) : ""}
         </div></td>
       </tr>`).join("")}</tbody>
     </table></div>` : "<p>Đơn chưa có khách.</p>";
@@ -3308,14 +3311,58 @@ async function openGuestForms(orderId) {
     ${order.guests.filter((guest) => guest.status !== "Đã hủy").map((guest, index) => `<p>
       ${esc(guest.name || "Khách " + (index + 1))} · ${money(guest.price)} · ${guest.profile ? "Đã điền" : "Chưa điền"}
       <button type="button" class="alt" data-guest-booking="${esc(guest.id)}" aria-label="Form riêng khách ${index + 1}">Form riêng</button>
+      ${guest.status === "Xác nhận" && (!guest.trackingClearedAt || guest.profile || guest.phone)
+        ? `<button type="button" class="alt" data-clear-guest-profile="${esc(guest.id)}">Xóa thông tin khách</button>` : ""}
     </p>`).join("")}
     <button type="button" class="alt" onclick="$('dlg').close()">Đóng</button>`;
   for (const button of dialog.querySelectorAll("[data-guest-booking]")) {
     button.addEventListener("click", () => openForm(order.id, button.dataset.guestBooking));
   }
+  for (const button of dialog.querySelectorAll("[data-clear-guest-profile]")) {
+    button.addEventListener("click", () => confirmClearGuestProfile(order,
+      order.guests.find((guest) => guest.id === button.dataset.clearGuestProfile)));
+  }
   dialog.querySelector("[data-bulk-guest-notes]").onclick = () => openBulkGuestNotes(order);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
+}
+
+function confirmClearGuestProfile(order, guest) {
+  const dialog = $("dlg");
+  const revision = workspaceRevision;
+  dialog.innerHTML = `<h3>Xóa thông tin khách</h3>
+    <p>Xóa thông tin của <strong>${esc(guest.name || "khách này")}</strong> khỏi suất đã đặt?</p>
+    <p>Sau khi xác nhận, suất này sẽ trống trên Tracking để người khác điền. Văn bản đã ký chuyển vào lưu trữ nội bộ.</p>
+    <p role="status" aria-live="polite"></p>
+    <button type="button" class="alt" data-clear-back>Quay lại</button>
+    <button type="button" class="confirm-order-cancel" data-clear-confirm>Xác nhận xóa</button>`;
+  const back = dialog.querySelector("[data-clear-back]");
+  const submit = dialog.querySelector("[data-clear-confirm]");
+  const status = dialog.querySelector("[role=status]");
+  back.onclick = () => openGuestForms(order.id);
+  submit.onclick = async () => {
+    submit.disabled = back.disabled = true;
+    status.textContent = "Đang xóa thông tin khách…";
+    try {
+      const response = await workspaceFetch("/api/admin/workspace", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "clear_guest_profile", orderId: order.id, booking: guest.id, revision }),
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        if (response.status === 409) await loadWorkspace();
+        throw new Error(result.error);
+      }
+      await loadWorkspace({ savedMessage: "Đã xóa thông tin khách khỏi suất." });
+      if (order.online) await refreshSharedRoster(page);
+      if (dialog.open) await openGuestForms(order.id);
+    } catch (error) {
+      status.textContent = error.message || "Chưa xóa được thông tin khách.";
+    } finally {
+      back.disabled = false;
+      submit.disabled = revision !== workspaceRevision;
+    }
+  };
 }
 
 function openBulkGuestNotes(order) {

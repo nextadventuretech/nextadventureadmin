@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { customerPhone } from "../../customer-directory";
 import { reply } from "../../guest-links-db";
 import { companyDocumentSealUri } from "../../company-document-seal";
+import { trackingPrivacyNotice } from "../../tracking-privacy";
 
 import trackingFormConfig from "../../../public/tracking-form-config";
 import travelDocuments from "../../../public/travel-documents";
@@ -119,6 +120,10 @@ function trackingError(result, error) {
   }
   if (result.error) return reply({ error: "Thông tin hồ sơ không hợp lệ." }, 400);
   return null;
+}
+
+function noOpenSlot() {
+  return reply({ code: "slot-full", error: trackingFormConfig.noOpenSlotMessage }, 409);
 }
 
 function signatureImage(strokes) {
@@ -242,7 +247,7 @@ async function documentsAction(client, key, ticket, input) {
     }
     const { data: context, error } = await client.rpc("nexa_tracking_document_context", order);
     if (error) return trackingError(null, error);
-    if (!context) return reply({ error: "Đơn này không còn suất trống để ký." }, 409);
+    if (!context) return existing ? trackingError({ error: "changed" }) : noOpenSlot();
     const date = travelDocuments.documentDate();
     const { data: contractCode, error: codeError } = await client.rpc("nexa_read_business_code", {
       p_kind: "HD", p_key: context.booking,
@@ -263,6 +268,9 @@ async function documentsAction(client, key, ticket, input) {
     return reply({ code: "document-date-changed", error: "Đã sang ngày mới. Vui lòng mở lại hai văn bản trước khi ký." }, 409);
   }
   const signature = signatureImage(input.signature);
+  if (input.privacy !== true) {
+    return reply({ error: "Vui lòng xác nhận đồng ý xử lý dữ liệu cá nhân trước khi ký." }, 400);
+  }
   if (input.contract !== true || input.waiver !== true || !signature) {
     return reply({ error: "Đồng ý với cả hai văn bản và ký tên trước khi xác nhận." }, 400);
   }
@@ -279,8 +287,12 @@ async function documentsAction(client, key, ticket, input) {
     p_submission: input.submission, p_context: preview.context,
     ...(!documentsOnly && { p_profile: profile }),
     p_documents: { ...build(profile, { hideIdentity: true }), signature,
-      consent: { contract: true, waiver: true }, photo: false, source: "tracking" },
+      consent: { contract: true, waiver: true, privacy: trackingPrivacyNotice }, photo: false, source: "tracking" },
   });
+  if (!existing && (data?.error === "changed" || error?.code === "40001")) {
+    const availability = await client.rpc("nexa_tracking_document_context", order);
+    if (!availability.error && !availability.data) return noOpenSlot();
+  }
   return trackingError(data, error) || reply({ slot: data.slot });
 }
 
@@ -328,11 +340,17 @@ export async function POST(request) {
     return reply({ profile });
   }
   if (input.action === "slots") {
-    const { data, error } = await client.rpc("nexa_list_tracking_slots", { p_order: ticket.order, p_departure: ticket.departure });
-    if (error?.code === "PGRST202") {
-      return reply({ error: "Tính năng xem và sửa hồ sơ chưa được bật. Bạn vẫn có thể chọn Thêm thành viên." }, 503);
+    const args = { p_order: ticket.order, p_departure: ticket.departure };
+    const { data, error } = await client.rpc("nexa_tracking_slot_state", args);
+    if (!error) return reply(data);
+    if (error.code === "PGRST202") {
+      const [existing, availability] = await Promise.all([
+        client.rpc("nexa_list_tracking_slots", args),
+        client.rpc("nexa_tracking_document_context", { ...args, p_slot: null }),
+      ]);
+      if (!existing.error && !availability.error) return reply({ slots: existing.data, canAdd: Boolean(availability.data) });
     }
-    return error ? reply({ error: "Chưa tải được danh sách khách. Hãy thử lại." }, 503) : reply({ slots: data });
+    return reply({ error: "Chưa tải được danh sách khách. Hãy thử lại." }, 503);
   }
   if (input.action !== "verify-slot") return documentsAction(client, key, ticket, input);
   const parameters = slotParameters(ticket, input);

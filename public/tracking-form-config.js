@@ -39,6 +39,7 @@ const trackingFormConfig = (() => {
   const maxOptions = 30;
   const maxOptionLength = 120;
   const maxMultiLength = (maxOptions + 1) * (maxOptionLength + 1) - 1;
+  const noOpenSlotMessage = "Hiện đã đủ thông tin. Liên hệ Admin nếu bạn cần hỗ trợ thêm thông tin.";
   const isRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
 
   function validOptions(values) {
@@ -122,7 +123,7 @@ const trackingFormConfig = (() => {
       Number(departure.slice(5) < birth.slice(5)) < 16;
   }
 
-  return { personalFields, emergencyFields, tripInformationFields, healthFields, manifestFields, sheetOptions, configurable, multiValueFields, formats, maxOptions, maxOptionLength, maxMultiLength, optionsForRoute, routeCatalog, mergeScopedSettings, validSettings, isUnder16 };
+  return { personalFields, emergencyFields, tripInformationFields, healthFields, manifestFields, sheetOptions, configurable, multiValueFields, formats, maxOptions, maxOptionLength, maxMultiLength, noOpenSlotMessage, optionsForRoute, routeCatalog, mergeScopedSettings, validSettings, isUnder16 };
 })();
 
 if (typeof module === "object") module.exports = trackingFormConfig;

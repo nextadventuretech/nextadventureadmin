@@ -195,14 +195,18 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     return result;
   }
 
-  async function openSlots() {
+  async function openSlots({ addMember = false, checkCapacity = false } = {}) {
     chooseProfile();
-    setSlots(null);
+    if (!addMember) setSlots(null);
     setStep(1);
     setSending(true);
     try {
       const result = await trackingRequest("slots");
       setSlots(result.slots);
+      if (addMember && result.canAdd) chooseProfile("new");
+      if ((addMember || checkCapacity) && !result.canAdd) {
+        setSubmitError(trackingFormConfig.noOpenSlotMessage);
+      }
     } catch (error) {
       setSubmitError(error.message || "Chưa tải được danh sách khách.");
     } finally {
@@ -342,6 +346,10 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       setReview(prepared);
       return prepared;
     } catch (error) {
+      if (error.code === "slot-full") {
+        await openSlots({ checkCapacity: true });
+        return null;
+      }
       setSubmitError(error.message || "Chưa tạo được văn bản.");
     } finally {
       setSending(false);
@@ -363,6 +371,10 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
       submission.current = null;
       setStep(2);
     } catch (error) {
+      if (error.code === "slot-full") {
+        await openSlots({ checkCapacity: true });
+        return;
+      }
       if (error.code === "document-date-changed") invalidateReview();
       setSubmitError(error.message || "Chưa lưu được thông tin.");
     } finally {
@@ -500,10 +512,10 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" disabled={sending} onClick={() => setStep(0)}>Quay lại</button>
               {slots === null && !sending
-                ? <button type="button" className="tracking-secondary" onClick={openSlots}>Thử tải lại</button>
+                ? <button type="button" className="tracking-secondary" onClick={() => openSlots()}>Thử tải lại</button>
                 : null}
-              {!leader.singleGuest && <button type="button" className={slots?.length ? "tracking-secondary" : "tracking-primary"}
-                disabled={sending || slots === null} onClick={() => chooseProfile("new")}>Thêm thành viên</button>}
+              <button type="button" className={slots?.length ? "tracking-secondary" : "tracking-primary"}
+                disabled={sending || slots === null} onClick={() => openSlots({ addMember: true })}>Thêm thành viên</button>
             </div>
           </form>}
 
@@ -540,7 +552,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
             <p>Thông tin và hai văn bản đã ký đã được lưu vào suất <strong>Khách {confirmedSlot}</strong> của chuyến đi.</p>
             <div className="tracking-actions">
               <button type="button" className="tracking-secondary" onClick={reset}>Tìm chuyến khác</button>
-              <button type="button" className="tracking-primary" onClick={openSlots}>Về danh sách khách</button>
+              <button type="button" className="tracking-primary" onClick={() => openSlots()}>Về danh sách khách</button>
             </div>
           </div>}
         </div>
