@@ -135,7 +135,6 @@ function DocumentPaper({ title, source, signature, draftSignature, guestName, co
 export default function DocumentReview({ documents, guestName, sending, error, onPreview, onSign, onBack }) {
   const readOnly = Boolean(documents);
   const [active, setActive] = useState(null);
-  const [opened, setOpened] = useState({});
   const [accepted, setAccepted] = useState({});
   const [hasInk, setHasInk] = useState(false);
   const [draftSignature, setDraftSignature] = useState("");
@@ -152,7 +151,6 @@ export default function DocumentReview({ documents, guestName, sending, error, o
     setActive({ title: titles[key], source: content[key], companySeal: content.companySeal });
     if (!dialog.current.open) dialog.current.showModal();
     dialog.current.querySelector(".tracking-paper-scroll").scrollTop = 0;
-    setOpened((current) => ({ ...current, [key]: true }));
   }
 
   function ink(event) {
@@ -210,7 +208,7 @@ export default function DocumentReview({ documents, guestName, sending, error, o
       <legend>{readOnly ? "Văn bản đã ký" : "Điều khoản và chữ ký"}</legend>
       {Object.entries(titles).map(([key, title]) => (
         <div className="tracking-document-item" key={key}>
-          {!readOnly && <input type="checkbox" aria-labelledby={`tracking-agreement-${key}`} disabled={!opened[key] || sending}
+          {!readOnly && <input type="checkbox" aria-labelledby={`tracking-agreement-${key}`} disabled={sending}
             checked={Boolean(accepted[key])} onChange={(event) => setAccepted({ ...accepted, [key]: event.target.checked })} />}
           <span id={`tracking-agreement-${key}`}>
             {!readOnly && "Tôi đã đọc và đồng ý với "}

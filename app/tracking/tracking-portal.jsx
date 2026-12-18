@@ -310,8 +310,8 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
     setSubmitError("");
   }
 
-  async function previewProfile() {
-    if (review) return review.documents;
+  async function prepareReview() {
+    if (review) return review;
     if (sending || !leader || !profileForm.current?.reportValidity()) return null;
     const fields = new FormData(profileForm.current);
     const documentsOnly = edit?.readOnly === true;
@@ -338,8 +338,9 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
         ...(edit && { slot: chosenSlot, phone: editPhone, version: edit.version }),
       };
       const result = await trackingRequest("preview-documents", request);
-      setReview({ ...result, request });
-      return result.documents;
+      const prepared = { ...result, request };
+      setReview(prepared);
+      return prepared;
     } catch (error) {
       setSubmitError(error.message || "Chưa tạo được văn bản.");
     } finally {
@@ -348,11 +349,13 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
   }
 
   async function signDocuments(consent) {
-    if (sending || !review) return;
+    if (sending) return;
+    const prepared = await prepareReview();
+    if (!prepared) return;
     setSending(true);
     setSubmitError("");
     try {
-      const result = await trackingRequest("sign-documents", { ...review.request, proof: review.proof, ...consent });
+      const result = await trackingRequest("sign-documents", { ...prepared.request, proof: prepared.proof, ...consent });
       setReview(null);
       setEdit(null);
       setEditPhone("");
@@ -529,7 +532,7 @@ export default function TrackingPortal({ routes, catalogFailed = false }) {
               <fieldset disabled={sending || edit?.readOnly}><legend>Thông tin sức khỏe</legend><Fields fields={healthFields} values={edit?.profile} fieldOptions={route.trackingOptions} /></fieldset>
             </div>
             <DocumentReview key={reviewRevision} documents={edit?.documents} guestName={edit?.profile.name}
-              sending={sending} error={submitError} onPreview={previewProfile} onSign={signDocuments}
+              sending={sending} error={submitError} onPreview={async () => (await prepareReview())?.documents} onSign={signDocuments}
               onBack={() => chooseProfile()} />
           </form>}
 
